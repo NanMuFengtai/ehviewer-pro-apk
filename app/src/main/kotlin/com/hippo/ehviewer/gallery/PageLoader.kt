@@ -23,6 +23,7 @@ import kotlin.concurrent.write
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -37,6 +38,12 @@ private val progressScope = CoroutineScope(Dispatchers.IO)
 private const val TAG = "PageLoader"
 private const val PREVIEW_BATCH = 30
 private const val MAX_ERROR_PREVIEWS = 24
+
+/** 补页 worker 的扫描间隔：太密会抢预取的带宽，太疏翻页会等。 */
+private const val FILL_INTERVAL_MS = 1_200L
+
+/** 每轮最多补几页，避免一次性把并发打满再被图床限流。 */
+private const val FILL_BATCH = 4
 internal const val CANCELLED_MESSAGE = "Cancelled"
 private const val PREVIEW_WARMUP_LIMIT = 600
 private const val MAX_CACHE_SIZE = 512 * 1024 * 1024
@@ -91,6 +98,7 @@ abstract class PageLoader(val scope: CoroutineScope, val info: GalleryInfo?, sta
     val pages = (0 until size).map { Page(it) }
 
     private val prefetchPageCount = Settings.preloadImage.value
+    private var fillWorkerStarted = false
 
     fun restart() {
         lock.write { cache.evictAll() }
@@ -345,6 +353,31 @@ abstract class PageLoader(val scope: CoroutineScope, val info: GalleryInfo?, sta
                 jobs.forEach { it?.join() }
                 AppLog.i(TAG, "preview warmed ${from + 1}-$end/$size")
                 from = end
+            }
+        }
+    }
+
+    /**
+     * 后台补页：每 1.2 秒扫一遍还有哪些页需要原图，挑最靠前的几页补发请求。
+     *
+     * 原来的预取只由 [request] 触发，而 [request] 又只在页面首次进入组合时调用一次，
+     * 预取窗口只有 [prefetchPageCount] 页（默认 5）。滚动过程中一旦某几页没触发到、
+     * 或者请求在窗口内失败后没人再喊，就会出现「下十几页之后彻底没流量」，
+     * 只有退出阅读器重进才会重新排一批。这个 worker 独立于窗口，盯着整本书补。
+     */
+    fun startFillWorker() {
+        if (fillWorkerStarted) return
+        fillWorkerStarted = true
+        scope.launch {
+            while (true) {
+                delay(FILL_INTERVAL_MS)
+                // 只筛「还缺原图」的页；是否已经在飞由子类自己的请求表去重
+                val pending = pages.indices
+                    .filter { index -> pages[index].needsOriginal }
+                    .take(FILL_BATCH)
+                if (pending.isEmpty()) continue
+                AppLog.i(TAG, "fill worker: ${pending.joinToString(",") { "${it + 1}" }}")
+                pending.forEach { onRequest(it) }
             }
         }
     }

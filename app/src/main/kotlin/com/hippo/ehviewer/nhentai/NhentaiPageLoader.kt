@@ -27,7 +27,7 @@ class NhentaiPageLoader(
     startPage: Int,
 ) : PageLoader(scope, null, startPage, detail.pages.size) {
 
-    private val jobs = mutableMapOf<Int, Job>()
+    private val jobs = java.util.concurrent.ConcurrentHashMap<Int, Job>()
 
     override val title: String = detail.displayTitle.ifBlank { "nhentai #${detail.id}" }
 
@@ -61,7 +61,7 @@ class NhentaiPageLoader(
             NhentaiImages.file(detail.id, index, extension(index)).delete()
         }
         if (jobs[index]?.isActive == true) return
-        jobs[index] = scope.launch {
+        val job = scope.launch {
             runCatching {
                 NhentaiImages.ensure(detail.id, index, pathOf(index))
             }.onSuccess {
@@ -71,6 +71,9 @@ class NhentaiPageLoader(
                 notifyPageFailed(index, it.displayString())
             }
         }
+        jobs[index] = job
+        // 结束后把槽位清掉，否则 isActive 判断会把后续重试全部吞掉
+        job.invokeOnCompletion { jobs.remove(index, job) }
     }
 
     override fun prefetchPages(pages: List<Int>, bounds: IntRange) {

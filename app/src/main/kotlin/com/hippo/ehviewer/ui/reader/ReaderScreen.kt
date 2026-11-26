@@ -224,6 +224,8 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
     // 一进来就按 30 页一批铺预览图，翻到哪儿都有东西看
     LaunchedEffect(pageLoader) {
         pageLoader.startPreviewWarmup()
+        // 独立于预取窗口的后台补页，避免滚过窗口后彻底没流量
+        pageLoader.startFillWorker()
     }
     val webtoon = remember(info, pageLoader) {
         // Tags in database may or may not have the prefix "other:"
