@@ -1,5 +1,6 @@
 package com.hippo.ehviewer.gallery
 
+import android.os.SystemClock
 import androidx.collection.SieveCache
 import androidx.collection.mutableIntObjectMapOf
 import arrow.fx.coroutines.ExitCase
@@ -12,10 +13,13 @@ import com.hippo.ehviewer.image.Image
 import com.hippo.ehviewer.image.ImageSource
 import com.hippo.ehviewer.util.AppLog
 import com.hippo.ehviewer.util.FileUtils
+import com.hippo.ehviewer.util.NetStats
 import com.hippo.ehviewer.util.OSUtils
 import com.hippo.ehviewer.util.detectAds
 import com.hippo.ehviewer.util.displayString
 import java.util.WeakHashMap
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicIntegerArray
 import java.util.concurrent.locks.ReentrantReadWriteLock
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.read
@@ -44,6 +48,12 @@ private const val FILL_INTERVAL_MS = 1_200L
 
 /** 每轮最多补几页，避免一次性把并发打满再被图床限流。 */
 private const val FILL_BATCH = 4
+
+/** 同时下载的页数上限；补页和预取一起发也不会把图床打爆。 */
+private const val DOWNLOAD_SLOTS = 4
+
+/** 每隔多少轮打一次阅读快照（1.2s × 8 ≈ 10 秒）。 */
+private const val DIAG_EVERY_TICKS = 8
 internal const val CANCELLED_MESSAGE = "Cancelled"
 private const val PREVIEW_WARMUP_LIMIT = 600
 private const val MAX_CACHE_SIZE = 512 * 1024 * 1024
@@ -100,6 +110,31 @@ abstract class PageLoader(val scope: CoroutineScope, val info: GalleryInfo?, sta
     private val prefetchPageCount = Settings.preloadImage.value
     private var fillWorkerStarted = false
 
+    /**
+     * 原图是否曾经成功解码过。
+     *
+     * 内存缓存被 onTrimMemory 清空时，页会退回 Queued。如果补页 worker 把这些页
+     * 当成「还没下过」反复重排，就会一直围着前几页打转（磁盘上其实早就有图了），
+     * 用户正在看的新页反而永远排不上。这里记住真正拿到过原图的页。
+     */
+    private val originalLoaded = AtomicIntegerArray(size)
+
+    /** 每页连续失败次数，用来做退避：失败页不能每轮都占满补页名额。 */
+    private val failCount = ConcurrentHashMap<Int, Int>()
+
+    /** 这个时间点之前不再重试这一页（SystemClock.elapsedRealtime）。 */
+    private val retryAt = ConcurrentHashMap<Int, Long>()
+
+    /** 下载并发闸门，子类的 onRequest 里用 [withDownloadSlot] 包住真正的网络请求。 */
+    private val downloadSemaphore = Semaphore(DOWNLOAD_SLOTS)
+
+    /** 子类下载时套一层，保证同时在飞的页数不超过 [DOWNLOAD_SLOTS]。 */
+    protected suspend fun <T> withDownloadSlot(block: suspend () -> T): T =
+        downloadSemaphore.withPermit { block() }
+
+    protected val downloadSlotsFree: Int
+        get() = downloadSemaphore.availablePermits
+
     fun restart() {
         lock.write { cache.evictAll() }
         pages.forEach(Page::reset)
@@ -121,6 +156,9 @@ abstract class PageLoader(val scope: CoroutineScope, val info: GalleryInfo?, sta
     }
 
     fun retryPage(index: Int, orgImg: Boolean = false) {
+        // 用户手动点重试：清掉退避，立刻发
+        failCount.remove(index)
+        retryAt.remove(index)
         notifyPageWait(index)
         lock.write { cache.remove(index) }
         onRequest(index, true, orgImg)
@@ -155,6 +193,11 @@ abstract class PageLoader(val scope: CoroutineScope, val info: GalleryInfo?, sta
 
     fun notifyPageSucceed(index: Int, image: Image, replaceCache: Boolean = true) {
         forgetErrorPreview(index)
+        if (!image.isPreview) {
+            originalLoaded.set(index, 1)
+            failCount.remove(index)
+            retryAt.remove(index)
+        }
         if (replaceCache) lock.write { cache[index] = image }
         pages[index].statusFlow.update { current ->
             if (current is PageStatus.Ready && current.image !== image) {
@@ -187,7 +230,12 @@ abstract class PageLoader(val scope: CoroutineScope, val info: GalleryInfo?, sta
             notifyPageCancelled(index)
             return
         }
-        AppLog.w(TAG, "page ${index + 1} failed: ${error ?: "unknown"}")
+        // 连续失败要退避：否则一页永远失败的图会每轮都占住补页名额，
+        // 后面所有页都被饿死，表现就是「翻到二十几页之后再也不动了」。
+        val failures = failCount.merge(index, 1, Int::plus) ?: 1
+        val wait = backoffOf(failures)
+        retryAt[index] = SystemClock.elapsedRealtime() + wait
+        AppLog.w(TAG, "page ${index + 1} failed ${failures} 次: ${error ?: "unknown"}，${wait}ms 后重试")
         // 失败时把预览图留下来当底图（钉住引用，缓存移除后仍可用），错误提示叠在上面
         val preview = lock.read { cache[index] }?.takeIf { it.isPreview }
         if (preview != null && preview.pin()) {
@@ -318,7 +366,10 @@ abstract class PageLoader(val scope: CoroutineScope, val info: GalleryInfo?, sta
     /** 还差原图吗：没有图、报错、或者现在只有一张预览图。 */
     private val Page.needsOriginal: Boolean
         get() = when (val current = status) {
-            PageStatus.Queued, is PageStatus.Error -> true
+            // 从没成功过的才归补页管。曾经出过原图、只是被内存清理打回 Queued 的页，
+            // 交给翻页时的 request() 重建，否则补页会永远围着前面几十页打转。
+            PageStatus.Queued -> originalLoaded.get(index) == 0
+            is PageStatus.Error -> true
             is PageStatus.Ready -> current.image.isPreview
             else -> false
         }
@@ -358,28 +409,99 @@ abstract class PageLoader(val scope: CoroutineScope, val info: GalleryInfo?, sta
     }
 
     /**
-     * 后台补页：每 1.2 秒扫一遍还有哪些页需要原图，挑最靠前的几页补发请求。
+     * 后台补页：每 1.2 秒扫一遍还有哪些页缺原图，挑最该补的几页发请求。
      *
      * 原来的预取只由 [request] 触发，而 [request] 又只在页面首次进入组合时调用一次，
      * 预取窗口只有 [prefetchPageCount] 页（默认 5）。滚动过程中一旦某几页没触发到、
-     * 或者请求在窗口内失败后没人再喊，就会出现「下十几页之后彻底没流量」，
-     * 只有退出阅读器重进才会重新排一批。这个 worker 独立于窗口，盯着整本书补。
+     * 或者请求在窗口内失败后没人再喊，就会出现「下十几页之后彻底没流量」。
+     *
+     * 这个 worker 独立于预取窗口，盯着整本书补。三条规则缺一不可：
+     * 1. 按离当前阅读位置的远近排序——用户翻到第 30 页，最该补的是 31、32；
+     * 2. 失败页指数退避——一页永远失败的图不能每轮都占住名额把后面的页饿死；
+     * 3. 记住已经成功过的页——内存缓存被系统清掉回退 Queued 的页不算「缺原图」，
+     *    否则补页会永远围着前面几十页重解码，新页一动不动。
      */
     fun startFillWorker() {
         if (fillWorkerStarted) return
         fillWorkerStarted = true
         scope.launch {
+            var tick = 0
             while (true) {
                 delay(FILL_INTERVAL_MS)
-                // 只筛「还缺原图」的页；是否已经在飞由子类自己的请求表去重
-                val pending = pages.indices
-                    .filter { index -> pages[index].needsOriginal }
-                    .take(FILL_BATCH)
-                if (pending.isEmpty()) continue
-                AppLog.i(TAG, "fill worker: ${pending.joinToString(",") { "${it + 1}" }}")
-                pending.forEach { onRequest(it) }
+                // 一轮出问题不能把整个 worker 打死，更不能把 scope 带崩
+                runCatching { fillOnce(++tick) }.onFailure { error ->
+                    if (error is CancellationException) throw error
+                    AppLog.w(TAG, "fill worker 本轮异常", error)
+                }
             }
         }
+    }
+
+    private fun fillOnce(tick: Int) {
+        if (tick % DIAG_EVERY_TICKS == 0) logReaderSnapshot()
+        val now = SystemClock.elapsedRealtime()
+        val anchor = currentAnchor()
+        val slots = downloadSemaphore.availablePermits.coerceIn(1, FILL_BATCH)
+        val pending = pages.indices.asSequence()
+            .filter { pages[it].needsOriginal }
+            .filter { (retryAt[it] ?: 0L) <= now }
+            .sortedBy { fillPriority(it, anchor) }
+            .take(slots)
+            .toList()
+        if (pending.isEmpty()) {
+            val waiting = pages.indices.count { pages[it].needsOriginal }
+            if (waiting > 0) AppLog.i(TAG, "fill worker: $waiting 页待补但都在退避/占满，本轮跳过")
+            return
+        }
+        AppLog.i(TAG, "fill worker: ${pending.joinToString(",") { "${it + 1}" }}（锚点 ${anchor + 1}）")
+        pending.forEach(::onRequest)
+    }
+
+    /** 排序键：当前页之后由近及远；之前的页权重放大，只在名额富余时才补。 */
+    private fun fillPriority(index: Int, anchor: Int): Int =
+        if (index >= anchor) index - anchor else (anchor - index) * 4 + 10_000
+
+    private fun currentAnchor(): Int {
+        val prev = prevIndex.load()
+        val base = if (prev >= 0) prev else startPage
+        return base.coerceIn(0, (size - 1).coerceAtLeast(0))
+    }
+
+    /**
+     * 阅读快照：每 10 秒往日志写一行。
+     *
+     * 一看就知道卡在哪：`仅预览` 一直不降 = 原图没回来；`失败` 在涨 = 图床在踢；
+     * `排队` 不降而流量不动 = worker 没把请求发出去。
+     */
+    private fun logReaderSnapshot() {
+        var loaded = 0
+        var previewOnly = 0
+        var errors = 0
+        var queued = 0
+        var loading = 0
+        pages.forEach { page ->
+            if (originalLoaded.get(page.index) == 1) loaded++
+            when (val status = page.status) {
+                is PageStatus.Ready -> if (status.image.isPreview) previewOnly++
+                is PageStatus.Error -> errors++
+                PageStatus.Queued -> queued++
+                is PageStatus.Loading -> loading++
+                is PageStatus.Blocked -> Unit
+            }
+        }
+        AppLog.i(
+            TAG,
+            "reader tick: 当前 ${currentAnchor() + 1}/$size，已出原图 $loaded，仅预览 $previewOnly，" +
+                "失败 $errors，排队 $queued，加载中 $loading，${NetStats.briefLine()}",
+        )
+    }
+
+    private fun backoffOf(failures: Int): Long = when {
+        failures <= 1 -> 1_500L
+        failures == 2 -> 3_000L
+        failures == 3 -> 6_000L
+        failures == 4 -> 15_000L
+        else -> 60_000L
     }
 
     private fun requestPreview(index: Int) {
@@ -387,7 +509,7 @@ abstract class PageLoader(val scope: CoroutineScope, val info: GalleryInfo?, sta
         if (lock.read { cache[index] } != null) return
         // 原图已经报错了就别再贴预览图盖住重试按钮
         if (pages[index].status is PageStatus.Error) return
-        if (previewJobs[index]?.isActive == true) return
+        if (synchronized(previewJobs) { previewJobs[index]?.isActive } == true) return
         val fetch: suspend () -> Unit = {
             val preview = runCatching { loadPreview(index) }
                 .onFailure { if (it !is CancellationException) AppLog.w(TAG, "page ${index + 1} preview failed", it) }
@@ -407,7 +529,7 @@ abstract class PageLoader(val scope: CoroutineScope, val info: GalleryInfo?, sta
                 }
             }
         }
-        previewJobs[index] = scope.launch {
+        val job = scope.launch {
             // 当前正在看的那页不排队：否则首屏要等预热队列里其他页的预览
             if (index == prevIndex.load()) {
                 fetch()
@@ -415,17 +537,19 @@ abstract class PageLoader(val scope: CoroutineScope, val info: GalleryInfo?, sta
                 previewSemaphore.withPermit { fetch() }
             }
         }
+        synchronized(previewJobs) { previewJobs[index] = job }
+        job.invokeOnCompletion {
+            synchronized(previewJobs) { if (previewJobs[index] === job) previewJobs.remove(index) }
+        }
     }
 
-    fun cancelRequest(index: Int) {
-        jobs[index]?.cancel()
-    }
+    fun cancelRequest(index: Int) = synchronized(jobs) { jobs[index]?.cancel() }
 
     abstract fun save(index: Int, file: Path): Boolean
 
     fun notifySourceReady(index: Int) = synchronized(jobs) {
         if (jobs[index]?.isActive != true) {
-            jobs[index] = scope.launch {
+            val job = scope.launch {
                 try {
                     mutex.withLock(index) {
                         semaphore.withPermit {
@@ -440,6 +564,12 @@ abstract class PageLoader(val scope: CoroutineScope, val info: GalleryInfo?, sta
                         notifyPageFailed(index, e.displayString())
                     }
                 }
+            }
+            jobs[index] = job
+            // 结束就清槽位：卡在表里的 job 会让这页之后所有 notifySourceReady 被 isActive 吞掉，
+            // 表现是「图已经下到磁盘了，界面永远停在预览图」
+            job.invokeOnCompletion {
+                synchronized(jobs) { if (jobs[index] === job) jobs.remove(index) }
             }
         }
     }

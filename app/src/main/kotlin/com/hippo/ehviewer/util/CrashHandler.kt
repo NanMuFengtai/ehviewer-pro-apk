@@ -55,6 +55,11 @@ object CrashHandler {
         writer.write("\n")
         writer.write("\n")
 
+        // 崩之前网络在干什么：是图床超时、还是请求根本没发出去
+        writer.write("======== NetStats ========\n")
+        writer.write(NetStats.summary())
+        writer.write("\n\n")
+
         writer.flush()
     }
 

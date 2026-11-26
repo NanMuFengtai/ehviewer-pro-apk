@@ -711,6 +711,10 @@
     <string name="logs_view">查看最近日志</string>
     <string name="logs_copy">复制</string>
     <string name="logs_empty">还没有日志</string>
+    <string name="logs_net_diag">网络与加载诊断</string>
+    <string name="logs_net_diag_summary">流量、成功失败次数和各来源的加载速度</string>
+    <string name="logs_events">最近请求流水</string>
+    <string name="logs_events_summary">每一次图片和接口请求的结果与耗时</string>
     <string name="logs_export">导出日志包</string>
     <string name="logs_export_summary">日志、崩溃记录和设备信息打成一个 zip</string>
     <string name="logs_export_done">日志包已保存</string>

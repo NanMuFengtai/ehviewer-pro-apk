@@ -129,14 +129,16 @@ object FileUtils {
 }
 
 @OptIn(InternalAPI::class)
-suspend fun ByteReadChannel.copyTo(file: Path) {
+suspend fun ByteReadChannel.copyTo(file: Path): Long {
+    var total = 0L
     file.write {
         while (!isClosedForRead) {
-            transferFrom(readBuffer)
+            total += transferFrom(readBuffer).coerceAtLeast(0)
             awaitContent()
         }
         rethrowCloseCauseIfNeeded()
     }
+    return total
 }
 
 /** 断点续传用：把剩下的字节追加到已有文件末尾，不截断前面的内容。 */

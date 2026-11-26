@@ -729,6 +729,10 @@
     <string name="logs_view">View recent log</string>
     <string name="logs_copy">Copy</string>
     <string name="logs_empty">No logs yet</string>
+    <string name="logs_net_diag">Network &amp; loading diagnostics</string>
+    <string name="logs_net_diag_summary">Traffic, success/failure counts and speed per source</string>
+    <string name="logs_events">Recent requests</string>
+    <string name="logs_events_summary">Every image and API call with its result and time</string>
     <string name="logs_export">Export log bundle</string>
     <string name="logs_export_summary">ZIP with logs, crash dumps and device info</string>
     <string name="logs_export_done">Log bundle saved</string>

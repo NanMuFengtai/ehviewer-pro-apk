@@ -6,7 +6,9 @@ import com.ehviewer.core.files.mkdirs
 import com.ehviewer.core.files.moveTo
 import com.hippo.ehviewer.EhApplication.Companion.ktorClient
 import com.hippo.ehviewer.util.AppLog
+import com.hippo.ehviewer.util.NetStats
 import com.hippo.ehviewer.util.copyTo
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.isSuccess
@@ -25,6 +27,9 @@ private const val TAG = "NhentaiImages"
  *
  * 不参与下载管理，只是阅读用的磁盘缓存：`cacheDir/nhentai/<galleryId>/<页码>.<ext>`。
  * 服务端支持 Range，但这里一次拉完整张图、写完再原子改名，避免半截文件被解码。
+ *
+ * 每个请求都往 [NetStats] 记一笔（用途、目标、结果、耗时、字节），
+ * 出问题时日志里能直接看出是「没发」「发失败了」还是「发出去被取消」。
  */
 object NhentaiImages {
     private val root: Path = appCtx.cacheDir.toOkioPath() / "nhentai"
@@ -42,7 +47,7 @@ object NhentaiImages {
         val ext = extensionOf(path)
         val target = file(id, index, ext)
         if (target.exists()) return@withContext target
-        download(target, NhentaiCdn.imageCandidates(path))
+        download(target, NhentaiCdn.imageCandidates(path), NetStats.KIND_NHENTAI_IMAGE)
     }
 
     /**
@@ -62,7 +67,7 @@ object NhentaiImages {
                 addAll(NhentaiCdn.imageCandidates(path))
                 if (thumbnail.isNotBlank()) addAll(NhentaiCdn.thumbCandidates(thumbnail))
             }
-            download(target, candidates)
+            download(target, candidates, NetStats.KIND_NHENTAI_COVER)
         }.onFailure {
             if (it is CancellationException) throw it
             AppLog.w(TAG, "cover of $id failed: ${it.displayMessage()}", it)
@@ -75,26 +80,46 @@ object NhentaiImages {
             val ext = extensionOf(path)
             val target = root / "$id" / "preview-${index + 1}.$ext"
             if (target.exists()) return@runCatching target
-            download(target, NhentaiCdn.thumbCandidates(path))
+            download(target, NhentaiCdn.thumbCandidates(path), NetStats.KIND_NHENTAI_THUMB)
         }.getOrNull()
     }
 
-    internal suspend fun download(target: Path, urls: List<String>): Path {
+    internal suspend fun download(target: Path, urls: List<String>, kind: String): Path {
+        if (urls.isEmpty()) {
+            NetStats.skipped(kind, "没有可用图床")
+            throw IOException("No image server available")
+        }
         val dir = target.parent ?: root
         dir.mkdirs()
         var last: Throwable? = null
         for (url in urls) {
             val temp = dir / (target.name + ".part")
+            val started = NetStats.begin()
+            NetStats.request(kind, url)
             try {
-                val response = ktorClient.get(url)
+                // 全局客户端是 10 秒整包超时（接口够用），但一张原图 2-5MB，
+                // 慢网下十几秒很正常。按 10 秒卡会把「慢」判成「失败」，
+                // 翻到几十页图床开始限速后就是成片超时，看起来就是彻底不动了。
+                val response = ktorClient.get(url) {
+                    timeout {
+                        requestTimeoutMillis = 90_000
+                        connectTimeoutMillis = 15_000
+                        socketTimeoutMillis = 30_000
+                    }
+                }
                 if (!response.status.isSuccess()) throw IOException("HTTP ${response.status.value}")
-                response.bodyAsChannel().copyTo(temp)
+                val bytes = response.bodyAsChannel().copyTo(temp)
                 target.delete()
                 temp moveTo target
+                NetStats.success(kind, url, bytes, started)
                 return target
             } catch (throwable: Throwable) {
                 temp.delete()
-                if (throwable is CancellationException) throw throwable
+                if (throwable is CancellationException) {
+                    NetStats.interrupted(kind, url, started)
+                    throw throwable
+                }
+                NetStats.failure(kind, url, throwable.displayMessage(), started)
                 last = throwable
             }
         }

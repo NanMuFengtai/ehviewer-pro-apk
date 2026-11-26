@@ -63,7 +63,8 @@ class NhentaiPageLoader(
         if (jobs[index]?.isActive == true) return
         val job = scope.launch {
             runCatching {
-                NhentaiImages.ensure(detail.id, index, pathOf(index))
+                // 并发闸门：补页和预取同时发也不会一次几十个请求糊到图床上
+                withDownloadSlot { NhentaiImages.ensure(detail.id, index, pathOf(index)) }
             }.onSuccess {
                 notifySourceReady(index)
             }.onFailure {

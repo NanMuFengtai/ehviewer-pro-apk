@@ -42,6 +42,7 @@ import com.hippo.ehviewer.ui.Screen
 import com.hippo.ehviewer.ui.main.NavigationIcon
 import com.hippo.ehviewer.util.AppLog
 import com.hippo.ehviewer.util.CrashHandler
+import com.hippo.ehviewer.util.NetStats
 import com.hippo.ehviewer.util.ReadableTime
 import com.hippo.ehviewer.util.addTextToClipboard
 import com.hippo.ehviewer.util.displayPath
@@ -71,6 +72,9 @@ fun AnimatedVisibilityScope.LogScreen(navigator: DestinationsNavigator) = Screen
     var refreshKey by remember { mutableIntStateOf(0) }
     var showRecent by remember { mutableStateOf(false) }
     var recentText by remember { mutableStateOf("") }
+    // 网络诊断 / 请求流水共用一个弹窗
+    var diagText by remember { mutableStateOf<String?>(null) }
+    var diagTitle by remember { mutableStateOf("") }
     var showClearDialog by remember { mutableStateOf(false) }
     var folderName by remember { mutableStateOf(AppLog.mirrorName()) }
     var sizeKb by remember { mutableStateOf(AppLog.internalSizeKb()) }
@@ -128,6 +132,36 @@ fun AnimatedVisibilityScope.LogScreen(navigator: DestinationsNavigator) = Screen
                         addTextToClipboard(recentText, useToast = true)
                     },
                 ) {
+                    Text(text = stringResource(R.string.logs_copy))
+                }
+            },
+        )
+    }
+
+    diagText?.let { body ->
+        AlertDialog(
+            onDismissRequest = { diagText = null },
+            title = { Text(text = diagTitle) },
+            text = {
+                Box(
+                    modifier = Modifier
+                        .heightIn(max = 440.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    Text(
+                        text = body,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { diagText = null }) {
+                    Text(text = stringResource(android.R.string.ok))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { addTextToClipboard(body, useToast = true) }) {
                     Text(text = stringResource(R.string.logs_copy))
                 }
             },
@@ -204,6 +238,25 @@ fun AnimatedVisibilityScope.LogScreen(navigator: DestinationsNavigator) = Screen
                     showRecent = true
                 },
             )
+            Preference(
+                title = stringResource(R.string.logs_net_diag),
+                summary = stringResource(R.string.logs_net_diag_summary),
+                onClick = {
+                    val body = NetStats.summary()
+                    // 顺手写一份进日志文件，事后回看不用再点一遍
+                    AppLog.i("NetStats", "诊断快照\n$body")
+                    diagTitle = context.getString(R.string.logs_net_diag)
+                    diagText = body
+                },
+            )
+            Preference(
+                title = stringResource(R.string.logs_events),
+                summary = stringResource(R.string.logs_events_summary),
+                onClick = {
+                    diagTitle = context.getString(R.string.logs_events)
+                    diagText = NetStats.recentEvents(150)
+                },
+            )
             LauncherPreference(
                 title = stringResource(R.string.logs_export),
                 summary = stringResource(R.string.logs_export_summary),
@@ -263,6 +316,13 @@ private fun exportLogs(context: Context, uri: Uri) {
             CrashHandler.collectInfo(zip.writer())
             zip.putNextEntry(ZipEntry("recent-log.txt"))
             zip.write(AppLog.recent(500).toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+            // 导出包里也带上网络诊断，省得以后还要再问一遍"当时网络什么情况"
+            zip.putNextEntry(ZipEntry("net-stats.txt"))
+            zip.write(NetStats.summary().toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+            zip.putNextEntry(ZipEntry("net-events.txt"))
+            zip.write(NetStats.recentEvents(240).toByteArray(Charsets.UTF_8))
             zip.closeEntry()
         }
     }

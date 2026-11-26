@@ -4,6 +4,7 @@ import com.ehviewer.core.files.delete
 import com.ehviewer.core.files.exists
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.util.AppLog
+import com.hippo.ehviewer.util.NetStats
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -103,7 +104,13 @@ object NhentaiDownloads {
                             ensureActive()
                             val target = pageFile(detail.id, index, page.path)
                             if (!target.exists()) {
-                                runCatching { NhentaiImages.download(target, NhentaiCdn.imageCandidates(page.path)) }
+                                runCatching {
+                                    NhentaiImages.download(
+                                        target,
+                                        NhentaiCdn.imageCandidates(page.path),
+                                        NetStats.KIND_NHENTAI_IMAGE,
+                                    )
+                                }
                                     .onFailure { AppLog.w(TAG, "page ${index + 1} of ${detail.id} failed: ${it.message}", it) }
                             }
                             if (target.exists()) {
