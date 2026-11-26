@@ -46,7 +46,8 @@ COMMIT: $commitSha
 $notesFile = Join-Path $env:TEMP "ehviewer-release-$buildTime.md"
 [System.IO.File]::WriteAllText($notesFile, $body, (New-Object System.Text.UTF8Encoding($false)))
 
-$assetName = "EhViewer-$commitSha-arm64.apk"
+# 资产名固定：客户端只取第一个 .apk 结尾的资产，名字老变就会堆出一串旧包
+$assetName = "default.apk"
 # 注意：PowerShell 5.1 下原生命令往 stderr 写东西会触发 NativeCommandError，
 # 这里临时把 ErrorActionPreference 放宽，只看退出码
 $prevEap = $ErrorActionPreference
@@ -55,15 +56,37 @@ $ErrorActionPreference = 'Continue'
 $exists = ($LASTEXITCODE -eq 0)
 $ErrorActionPreference = $prevEap
 
+$ErrorActionPreference = 'Continue'
 if ($exists) {
     if (-not $Force) { throw "Release $tag 已存在；要覆盖上传请加 -Force" }
     Write-Host "覆盖上传到已有 Release $tag ..." -ForegroundColor Cyan
+    # 清掉名字不同的旧 apk 资产，否则客户端 firstOrNull 可能拿到旧包；
+    # 同名的走 --clobber 原地替换，不会留空窗期
+    $stale = & gh release view $tag --repo $Repo --json assets --jq '.assets[] | select(.name | endswith(".apk")) | .name'
+    foreach ($n in $stale) {
+        if (-not [string]::IsNullOrWhiteSpace($n) -and $n -ne $assetName) {
+            & gh release delete-asset $tag $n --repo $Repo --yes *> $null
+        }
+    }
     & gh release upload $tag "$Apk#$assetName" --repo $Repo --clobber
 } else {
     Write-Host "创建 Release $tag ..." -ForegroundColor Cyan
     & gh release create $tag "$Apk#$assetName" --repo $Repo --title "很太之家 $tag" --notes-file $notesFile
 }
 if ($LASTEXITCODE -ne 0) { throw "gh 发布失败（exit $LASTEXITCODE）" }
+
+# 正文必须跟着资产一起更新。只覆盖资产不刷正文时，客户端会用旧 SHA256
+# 去校验新包，结果就是「下載的檔案校驗失敗，已丟棄」。
+& gh release edit $tag --repo $Repo --title "很太之家 $tag" --notes-file $notesFile
+if ($LASTEXITCODE -ne 0) { throw "刷新 Release 正文失败（exit $LASTEXITCODE）" }
+
+# 以 GitHub 自己算的 digest 回读核对，确认线上就是本地这个包
+$jq = '.assets[] | select(.name == "' + $assetName + '") | .digest'
+$remoteDigest = (& gh api "repos/$Repo/releases/tags/$tag" --jq $jq).Trim()
+$ErrorActionPreference = $prevEap
+if ($remoteDigest -ne "sha256:$sha") {
+    throw "线上资产与本地包不一致：本地 sha256:$sha，线上 $remoteDigest"
+}
 
 Write-Host ""
 Write-Host "已发布：https://github.com/$Repo/releases/tag/$tag" -ForegroundColor Green
