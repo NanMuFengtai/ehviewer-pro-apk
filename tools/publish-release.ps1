@@ -62,7 +62,8 @@ if ($exists) {
     Write-Host "覆盖上传到已有 Release $tag ..." -ForegroundColor Cyan
     # 清掉名字不同的旧 apk 资产，否则客户端 firstOrNull 可能拿到旧包；
     # 同名的走 --clobber 原地替换，不会留空窗期
-    $stale = & gh release view $tag --repo $Repo --json assets --jq '.assets[] | select(.name | endswith(".apk")) | .name'
+    $stale = (& gh release view $tag --repo $Repo --json assets | ConvertFrom-Json).assets |
+        Where-Object { $_.name -like "*.apk" } | ForEach-Object { $_.name }
     foreach ($n in $stale) {
         if (-not [string]::IsNullOrWhiteSpace($n) -and $n -ne $assetName) {
             & gh release delete-asset $tag $n --repo $Repo --yes *> $null
@@ -80,9 +81,12 @@ if ($LASTEXITCODE -ne 0) { throw "gh 发布失败（exit $LASTEXITCODE）" }
 & gh release edit $tag --repo $Repo --title "很太之家 $tag" --notes-file $notesFile
 if ($LASTEXITCODE -ne 0) { throw "刷新 Release 正文失败（exit $LASTEXITCODE）" }
 
-# 以 GitHub 自己算的 digest 回读核对，确认线上就是本地这个包
-$jq = '.assets[] | select(.name == "' + $assetName + '") | .digest'
-$remoteDigest = (& gh api "repos/$Repo/releases/tags/$tag" --jq $jq).Trim()
+# 以 GitHub 自己算的 digest 回读核对，确认线上就是本地这个包。
+# 注意：不要用 --jq 传带双引号的表达式——PowerShell 5.1 调原生命令会把引号吃掉，
+# jq 收到 select(.name == default.apk) 就报 "function not defined"。
+$info = & gh api "repos/$Repo/releases/tags/$tag" | ConvertFrom-Json
+$asset = $info.assets | Where-Object { $_.name -eq $assetName } | Select-Object -First 1
+$remoteDigest = if ($null -ne $asset) { [string]$asset.digest } else { "" }
 $ErrorActionPreference = $prevEap
 if ($remoteDigest -ne "sha256:$sha") {
     throw "线上资产与本地包不一致：本地 sha256:$sha，线上 $remoteDigest"
