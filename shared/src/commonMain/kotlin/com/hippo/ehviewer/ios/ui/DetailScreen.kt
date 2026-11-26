@@ -1,6 +1,7 @@
 package com.hippo.ehviewer.ios.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +28,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,9 +40,11 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.hippo.ehviewer.ios.source.EhDetail
 import com.hippo.ehviewer.ios.source.EhSource
+import com.hippo.ehviewer.ios.source.JmSource
 import com.hippo.ehviewer.ios.source.NhentaiApi
 import com.hippo.ehviewer.ios.source.NhentaiCdn
 import com.hippo.ehviewer.ios.source.Site
+import kotlinx.coroutines.launch
 
 /**
  * 阅读器的一页。
@@ -63,12 +67,17 @@ fun DetailScreen(
     fallbackTitle: String,
     onBack: () -> Unit,
     onRead: (Site, Long, String, List<PageRef>) -> Unit,
+    onTagClick: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var eh by remember { mutableStateOf<EhDetail?>(null) }
     var nh by remember { mutableStateOf<NhentaiApi.Detail?>(null) }
+    var jm by remember { mutableStateOf<JmSource.Album?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
+    val scope = rememberCoroutineScope()
+    var favorited by remember { mutableStateOf(false) }
+    var favBusy by remember { mutableStateOf(false) }
 
     LaunchedEffect(site, galleryId) {
         loading = true
@@ -80,18 +89,25 @@ fun DetailScreen(
                     NhentaiCdn.refresh()
                     nh = NhentaiApi.detail(galleryId)
                 }
-                Site.JMCOMIC -> error = "禁漫还没接"
+                Site.JMCOMIC -> jm = JmSource.album(galleryId)
             }
         }.onFailure { error = it.message ?: it.toString() }
         loading = false
     }
 
-    val title = eh?.item?.title ?: nh?.displayTitle ?: fallbackTitle
-    val cover = eh?.item?.thumbUrl ?: nh?.let { NhentaiCdn.image(it.cover.path) } ?: ""
-    val pageCount = eh?.item?.pages ?: nh?.num_pages ?: 0
+    val title = eh?.item?.title ?: nh?.displayTitle ?: jm?.name?.ifBlank { fallbackTitle } ?: fallbackTitle
+    val cover = eh?.item?.thumbUrl
+        ?: nh?.let { NhentaiCdn.image(it.cover.path) }
+        ?: jm?.let { JmSource.coverUrl(it.albumId) }
+        ?: ""
+    val pageCount = eh?.item?.pages ?: nh?.num_pages ?: jm?.pageCount ?: 0
     val tagGroups: List<Pair<String, List<Pair<String, String>>>> = when {
         eh != null -> eh!!.tagGroups.map { (ns, tags) -> ns to tags.map { it.namespace to it.name } }
         nh != null -> listOf("tag" to nh!!.tags.map { it.type to it.name })
+        jm != null -> listOf(
+            "author" to jm!!.author.map { "author" to it },
+            "tag" to jm!!.tags.map { "tag" to it },
+        ).filter { it.second.isNotEmpty() }
         else -> emptyList()
     }
 
@@ -139,28 +155,132 @@ fun DetailScreen(
                             MetaChip("${d.num_favorites} 收藏")
                             d.scanlator?.takeIf { it.isNotBlank() }?.let { MetaChip(it) }
                         }
+                        jm?.let { d ->
+                            if (d.authorText.isNotBlank()) MetaChip(d.authorText)
+                            if (d.likes.isNotBlank()) MetaChip("${d.likes} 喜欢")
+                        }
                     }
 
                     if (tagGroups.isNotEmpty()) {
-                        TagFlow(tagGroups)
+                        TagFlow(tagGroups, onTagClick)
+                    }
+
+                    eh?.let { d ->
+                        if (d.comments.isNotEmpty()) {
+                            Text(
+                                "评论（${d.comments.size}）",
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
+                            d.comments.forEach { c ->
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(
+                                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
+                                            RoundedCornerShape(10.dp),
+                                        )
+                                        .padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text(
+                                            c.user.ifBlank { "匿名" },
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                        Text(
+                                            if (c.score != 0) "评分 ${c.score}" else c.time,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    Text(c.content, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
                     }
 
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                        horizontalArrangement = Arrangement.End,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        androidx.compose.material3.OutlinedButton(
+                            enabled = !favBusy,
+                            onClick = {
+                                favBusy = true
+                                scope.launch {
+                                    runCatching {
+                                        when (site) {
+                                            Site.EHENTAI -> EhSource.addFavorite(galleryId, token)
+                                            Site.NHENTAI -> NhentaiApi.setFavorite(galleryId, !favorited)
+                                            Site.JMCOMIC -> JmSource.setFavorite(galleryId, !favorited)
+                                        }
+                                    }.onSuccess { ok ->
+                                        if (ok) {
+                                            favorited = !favorited
+                                            error = null
+                                        } else {
+                                            error = "收藏失败，先登录"
+                                        }
+                                    }.onFailure { error = it.message ?: it.toString() }
+                                    favBusy = false
+                                }
+                            },
+                        ) { Text(if (favorited) "已收藏" else "收藏") }
                         Button(
                             onClick = {
-                                val pages: List<PageRef> = when {
-                                    eh != null -> eh!!.previews.map {
-                                        PageRef(it.pageUrl, 0, 0, isPageUrl = true)
+                                when {
+                                    eh != null -> {
+                                        val pages = eh!!.previews.map {
+                                            PageRef(it.pageUrl, 0, 0, isPageUrl = true)
+                                        }
+                                        if (pages.isNotEmpty()) {
+                                            onRead(site, galleryId, title, pages)
+                                        }
                                     }
-                                    nh != null -> nh!!.pages.map {
-                                        PageRef(NhentaiCdn.image(it.path), it.width, it.height)
+
+                                    nh != null -> {
+                                        val pages = nh!!.pages.map {
+                                            PageRef(NhentaiCdn.image(it.path), it.width, it.height)
+                                        }
+                                        if (pages.isNotEmpty()) {
+                                            onRead(site, galleryId, title, pages)
+                                        }
                                     }
-                                    else -> emptyList()
+
+                                    jm != null -> {
+                                        val album = jm!!
+                                        scope.launch {
+                                            // 多话本取第一话，单话本直接用专辑 id 当章节 id
+                                            val chapterId =
+                                                album.series.firstOrNull()?.chapterId
+                                                    ?: album.albumId
+                                            runCatching { JmSource.chapter(chapterId) }
+                                                .onSuccess { cp ->
+                                                    val refs = cp.images.map { file ->
+                                                        PageRef(
+                                                            JmSource.imageUrl(chapterId, file),
+                                                            0,
+                                                            0,
+                                                        )
+                                                    }
+                                                    if (refs.isNotEmpty()) {
+                                                        onRead(site, chapterId, album.name, refs)
+                                                    } else {
+                                                        error = "这一话没有图片"
+                                                    }
+                                                }
+                                                .onFailure {
+                                                    error = it.message ?: it.toString()
+                                                }
+                                        }
+                                    }
                                 }
-                                if (pages.isNotEmpty()) onRead(site, galleryId, title, pages)
                             },
                         ) { Text("开始阅读（$pageCount 页）") }
                     }
@@ -172,7 +292,10 @@ fun DetailScreen(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TagFlow(groups: List<Pair<String, List<Pair<String, String>>>>) {
+private fun TagFlow(
+    groups: List<Pair<String, List<Pair<String, String>>>>,
+    onTagClick: (String) -> Unit,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         groups.forEach { (ns, tags) ->
             Text(
@@ -184,7 +307,7 @@ private fun TagFlow(groups: List<Pair<String, List<Pair<String, String>>>>) {
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                tags.take(40).forEach { (t, name) -> TagPill(t, name) }
+                tags.take(40).forEach { (t, name) -> TagPill(t, name) { onTagClick(name) } }
             }
         }
     }
@@ -200,7 +323,7 @@ private fun MetaChip(text: String) {
 }
 
 @Composable
-private fun TagPill(type: String, name: String) {
+private fun TagPill(type: String, name: String, onClick: () -> Unit = {}) {
     val bg = when (type.lowercase()) {
         "language" -> Color(0xFF5B8DEF)
         "artist" -> Color(0xFFE0678A)
@@ -214,6 +337,7 @@ private fun TagPill(type: String, name: String) {
         modifier = Modifier
             .clip(RoundedCornerShape(50))
             .background(bg.copy(alpha = 0.16f))
+            .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 4.dp),
     ) {
         Text(text = name, style = MaterialTheme.typography.labelSmall, color = bg)

@@ -7,6 +7,9 @@ import com.hippo.ehviewer.ios.util.Html
 import com.hippo.ehviewer.ios.util.HtmlTag
 import io.ktor.client.request.get
 import io.ktor.client.request.header
+import io.ktor.client.request.parameter
+import io.ktor.client.request.request
+import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.isSuccess
 
@@ -39,6 +42,14 @@ data class EhPreview(val pageUrl: String, val thumbUrl: String)
 
 data class EhTag(val namespace: String, val name: String)
 
+data class EhComment(
+    val id: Long,
+    val user: String,
+    val time: String,
+    val content: String,
+    val score: Int,
+)
+
 data class EhDetail(
     val item: EhGalleryItem,
     val size: String?,
@@ -46,6 +57,7 @@ data class EhDetail(
     val favoriteCount: Int,
     val tagGroups: List<Pair<String, List<EhTag>>>,
     val previews: List<EhPreview>,
+    val comments: List<EhComment>,
 )
 
 /**
@@ -64,6 +76,9 @@ object EhSource {
     /** 登录 exhentai 后置 true。 */
     var useExHentai: Boolean = false
 
+    /** 登录后的 cookie，表站和里站都用它。 */
+    var cookie: String = ""
+
     val host: String get() = if (useExHentai) EX_BASE else EH_BASE
 
     private val tokenAndGid = Regex("""/(?:g|mpv)/(\d+)/([0-9a-f]{10})""")
@@ -75,6 +90,7 @@ object EhSource {
         val response = httpClient.get(url) {
             header("User-Agent", IOS_USER_AGENT)
             header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
+            if (cookie.isNotBlank()) header("Cookie", cookie)
         }
         val text = response.bodyAsText()
         if (!response.status.isSuccess()) {
@@ -94,6 +110,12 @@ object EhSource {
             if (params.isNotEmpty()) append('?').append(params.joinToString("&"))
         }
         val html = fetchHtml(url)
+        return parseList(html)
+    }
+
+    /** 收藏夹。结构和普通列表页一样，直接复用解析。 */
+    suspend fun favorites(page: Int): EhListResult {
+        val html = fetchHtml("$host/favorites.php?page=$page")
         return parseList(html)
     }
 
@@ -316,7 +338,56 @@ object EhSource {
             favoriteCount = favoriteCount,
             tagGroups = tagGroups,
             previews = previews,
+            comments = parseComments(html),
         )
+    }
+
+    /** 评论区。#cdiv 里每块 .c1 是一条。 */
+    private fun parseComments(html: String): List<EhComment> {
+        val cdiv = Html.findById(html, "cdiv") ?: return emptyList()
+        val result = mutableListOf<EhComment>()
+        Html.findAllByClass(cdiv.inner, "c1").forEach { block ->
+            val idText = Regex("""comment_?(\d+)""").find(
+                Html.firstByClass(block.inner, "c2")?.inner ?: "",
+            )?.groupValues?.get(1)
+            val timeText = Html.firstByClass(block.inner, "c2")?.text()
+                ?.replace(Regex("""\s+"""), " ")?.trim() ?: ""
+            val user = Html.firstTagByClass(block.inner, "a", "c4")
+                ?.text()
+                ?: Regex("""by\s*<a[^>]*>([^<]+)</a>""").find(block.inner)
+                    ?.groupValues?.get(1) ?: ""
+            val content = Html.firstByClass(block.inner, "c6")?.text() ?: ""
+            val score = Regex("""score:\s*(-?\d+)""").find(block.inner)
+                ?.groupValues?.get(1)?.toIntOrNull() ?: 0
+            if (content.isNotBlank() || user.isNotBlank()) {
+                result.add(
+                    EhComment(
+                        id = idText?.toLongOrNull() ?: 0,
+                        user = Html.unescape(user).trim(),
+                        time = timeText,
+                        content = content,
+                        score = score,
+                    ),
+                )
+            }
+        }
+        return result.take(30)
+    }
+
+    /** 加入默认收藏夹。需要登录。 */
+    suspend fun addFavorite(gid: Long, token: String): Boolean {
+        if (cookie.isBlank()) return false
+        val response = httpClient.request("$host/gallerypopups.php") {
+            method = io.ktor.http.HttpMethod.Post
+            parameter("gid", gid)
+            parameter("t", token)
+            parameter("act", "addfav")
+            header("User-Agent", IOS_USER_AGENT)
+            header("Cookie", cookie)
+            header("Content-Type", "application/x-www-form-urlencoded")
+            setBody("favcat=0&favnote=&apply=Add+to+Favorites")
+        }
+        return response.status.isSuccess()
     }
 
     // ---------- 阅读器 ----------
