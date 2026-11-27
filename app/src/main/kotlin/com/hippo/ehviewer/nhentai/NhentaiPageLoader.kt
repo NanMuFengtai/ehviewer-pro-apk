@@ -88,6 +88,15 @@ class NhentaiPageLoader(
     }
 
     /**
+     * 这一页是不是已经有一个请求在飞（下载中或解码中）。
+     *
+     * 补页按这个跳过在飞的页，才能每轮都挑到真正空闲的页把并发填满；
+     * 否则会反复挑中正在下载的那几页、被去重掉，并发永远只有一路。
+     */
+    override fun isRequestInFlight(index: Int): Boolean =
+        jobs[index]?.isActive == true || isDecoding(index)
+
+    /**
      * 看门狗回调：把所有在飞的下载掐掉。
      *
      * 网络请求挂死时（服务器握手后不返回响应头），协程会永远停在等待里，

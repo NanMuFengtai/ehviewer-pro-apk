@@ -168,6 +168,18 @@ abstract class PageLoader(val scope: CoroutineScope, val info: GalleryInfo?, sta
     /** 子类实现：把所有在飞的下载请求掐掉，看门狗发现集体卡死时用。 */
     protected open fun cancelAllRequests() = Unit
 
+    /**
+     * 这一页现在是不是已经有一个请求在飞（下载中或解码中）。
+     *
+     * 补页必须知道这个：不然每轮都挑出「最该补的那 4 页」，而它们正好都在下载中，
+     * 补页调用被去重掉，这一轮等于空转——表现就是并发永远上不去，
+     * 一张图 1 秒就能下完，一分钟却只出三四十张。
+     */
+    protected open fun isRequestInFlight(index: Int): Boolean = false
+
+    /** 基类自己的解码任务是否占着这一页。 */
+    protected fun isDecoding(index: Int): Boolean = synchronized(jobs) { jobs[index]?.isActive == true }
+
     private fun markProgress() {
         lastProgressAt = SystemClock.elapsedRealtime()
     }
@@ -481,35 +493,43 @@ abstract class PageLoader(val scope: CoroutineScope, val info: GalleryInfo?, sta
         if (tick % DIAG_EVERY_TICKS == 0) logReaderSnapshot()
         val now = SystemClock.elapsedRealtime()
         val anchor = currentAnchor()
-        val free = downloadSemaphore.availablePermits
-        if (free <= 0) {
-            // 槽位全满。正常情况十几秒内会陆续释放；一直不释放就是有几个请求挂在网络上了
-            // （服务器握手后不返回响应头，既不成功也不失败），这时候必须主动掐掉重发，
-            // 否则整本书永远卡在这里，既没有流量也没有报错。
-            val waiting = pages.indices.count { pages[it].needsOriginal }
+
+        // 扫一遍整本书：哪些还缺原图、其中哪些已经在飞
+        var waiting = 0
+        var inFlight = 0
+        val candidates = ArrayList<Int>()
+        pages.forEach { page ->
+            if (!page.needsOriginal) return@forEach
+            waiting++
+            if (isRequestInFlight(page.index)) {
+                inFlight++
+            } else if ((retryAt[page.index] ?: 0L) <= now) {
+                candidates += page.index
+            }
+        }
+
+        // 看门狗：还有页要补，却连续很久没有任何推进，说明请求集体挂住了
+        if (waiting > 0) {
             val idle = now - lastProgressAt
             if (idle >= STALL_TIMEOUT_MS) {
-                AppLog.w(TAG, "补页卡死：${idle}ms 无任何进展，$waiting 页待补，掐掉全部在飞请求重来")
+                if (inFlight > 0) {
+                    AppLog.w(TAG, "补页卡死：${idle}ms 无进展，待补 $waiting，在飞 $inFlight，掐掉全部请求重来")
+                    cancelAllRequests()
+                } else {
+                    AppLog.w(TAG, "补页停滞：${idle}ms 无进展，待补 $waiting，但没有任何请求在飞")
+                }
                 markProgress()
-                cancelAllRequests()
-            } else if (waiting > 0) {
-                AppLog.i(TAG, "补页等待：槽位全满，$waiting 页待补，静止 ${idle}ms")
             }
-            return
         }
-        val slots = free.coerceAtMost(FILL_BATCH)
-        val pending = pages.indices.asSequence()
-            .filter { pages[it].needsOriginal }
-            .filter { (retryAt[it] ?: 0L) <= now }
-            .sortedBy { fillPriority(it, anchor) }
-            .take(slots)
-            .toList()
-        if (pending.isEmpty()) {
-            val waiting = pages.indices.count { pages[it].needsOriginal }
-            if (waiting > 0) AppLog.i(TAG, "fill worker: $waiting 页待补但都在退避，本轮跳过")
-            return
-        }
-        AppLog.i(TAG, "fill worker: ${pending.joinToString(",") { "${it + 1}" }}（锚点 ${anchor + 1}）")
+
+        if (candidates.isEmpty()) return
+        candidates.sortBy { fillPriority(it, anchor) }
+        val pending = candidates.take(FILL_BATCH)
+        AppLog.i(
+            TAG,
+            "fill worker: ${pending.joinToString(",") { "${it + 1}" }}" +
+                "（锚点 ${anchor + 1}，待补 $waiting，在飞 $inFlight）",
+        )
         pending.forEach(::onRequest)
     }
 
