@@ -15,6 +15,9 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import okio.Path
 
+/** 在飞 + 排队的请求上限，防止网络卡死时无限堆积协程。 */
+private const val MAX_QUEUED_REQUESTS = 12
+
 /**
  * nhentai 的阅读器页加载器。
  *
@@ -61,6 +64,9 @@ class NhentaiPageLoader(
             NhentaiImages.file(detail.id, index, extension(index)).delete()
         }
         if (jobs[index]?.isActive == true) return
+        // 排队上限：网络卡死的时候不能无限堆协程，否则内存和线程表都会被占爆。
+        // 超出的交给下一轮补页（那时看门狗应该已经把槽位解开了）。
+        if (jobs.size >= MAX_QUEUED_REQUESTS) return
         val job = scope.launch {
             runCatching {
                 // 并发闸门：补页和预取同时发也不会一次几十个请求糊到图床上
@@ -79,6 +85,18 @@ class NhentaiPageLoader(
 
     override fun prefetchPages(pages: List<Int>, bounds: IntRange) {
         pages.forEach { onRequest(it) }
+    }
+
+    /**
+     * 看门狗回调：把所有在飞的下载掐掉。
+     *
+     * 网络请求挂死时（服务器握手后不返回响应头），协程会永远停在等待里，
+     * 占着下载槽位不放。取消能让槽位立刻恢复，下一次补页重新发。
+     */
+    override fun cancelAllRequests() {
+        val snapshot = jobs.values.toList()
+        jobs.clear()
+        snapshot.forEach { it.cancel() }
     }
 
     override fun openSource(index: Int): ImageSource = object : PathSource {

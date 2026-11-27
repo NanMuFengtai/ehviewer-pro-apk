@@ -54,6 +54,15 @@ private const val DOWNLOAD_SLOTS = 4
 
 /** 每隔多少轮打一次阅读快照（1.2s × 8 ≈ 10 秒）。 */
 private const val DIAG_EVERY_TICKS = 8
+
+/**
+ * 多久没有任何页面推进就认为「请求集体卡死」。
+ *
+ * 网络层偶发挂起（服务器握手后不响应），请求既不成功也不失败，协程永远挂着，
+ * 下载槽位被占满，后面所有页排队——没有流量、没有报错、界面停在预览图。
+ * 这种状态光靠超时救不了（超时本身也可能被引擎忽略），必须有看门狗主动掐掉重来。
+ */
+private const val STALL_TIMEOUT_MS = 25_000L
 internal const val CANCELLED_MESSAGE = "Cancelled"
 private const val PREVIEW_WARMUP_LIMIT = 600
 private const val MAX_CACHE_SIZE = 512 * 1024 * 1024
@@ -135,6 +144,22 @@ abstract class PageLoader(val scope: CoroutineScope, val info: GalleryInfo?, sta
     protected val downloadSlotsFree: Int
         get() = downloadSemaphore.availablePermits
 
+    /**
+     * 最近一次「原图真正推进」的时刻（成功/失败/取消都算）。
+     *
+     * 只认原图：预览图铺开的时候每页都会成功，如果那些也更新这个时间，
+     * 原图卡死了看门狗也永远不会醒。
+     */
+    @Volatile
+    private var lastProgressAt = SystemClock.elapsedRealtime()
+
+    /** 子类实现：把所有在飞的下载请求掐掉，看门狗发现集体卡死时用。 */
+    protected open fun cancelAllRequests() = Unit
+
+    private fun markProgress() {
+        lastProgressAt = SystemClock.elapsedRealtime()
+    }
+
     fun restart() {
         lock.write { cache.evictAll() }
         pages.forEach(Page::reset)
@@ -194,6 +219,7 @@ abstract class PageLoader(val scope: CoroutineScope, val info: GalleryInfo?, sta
     fun notifyPageSucceed(index: Int, image: Image, replaceCache: Boolean = true) {
         forgetErrorPreview(index)
         if (!image.isPreview) {
+            markProgress()
             originalLoaded.set(index, 1)
             failCount.remove(index)
             retryAt.remove(index)
@@ -213,6 +239,7 @@ abstract class PageLoader(val scope: CoroutineScope, val info: GalleryInfo?, sta
 
     /** 请求被取消（翻走、换页、退出）不是失败：能显示预览就继续显示，回来再拉原图。 */
     private fun notifyPageCancelled(index: Int) {
+        markProgress()
         val preview = lock.read { cache[index] }?.takeIf { it.isPreview }
         pages[index].statusFlow.update { current ->
             when {
@@ -232,6 +259,7 @@ abstract class PageLoader(val scope: CoroutineScope, val info: GalleryInfo?, sta
         }
         // 连续失败要退避：否则一页永远失败的图会每轮都占住补页名额，
         // 后面所有页都被饿死，表现就是「翻到二十几页之后再也不动了」。
+        markProgress()
         val failures = failCount.merge(index, 1, Int::plus) ?: 1
         val wait = backoffOf(failures)
         retryAt[index] = SystemClock.elapsedRealtime() + wait
@@ -441,7 +469,23 @@ abstract class PageLoader(val scope: CoroutineScope, val info: GalleryInfo?, sta
         if (tick % DIAG_EVERY_TICKS == 0) logReaderSnapshot()
         val now = SystemClock.elapsedRealtime()
         val anchor = currentAnchor()
-        val slots = downloadSemaphore.availablePermits.coerceIn(1, FILL_BATCH)
+        val free = downloadSemaphore.availablePermits
+        if (free <= 0) {
+            // 槽位全满。正常情况十几秒内会陆续释放；一直不释放就是有几个请求挂在网络上了
+            // （服务器握手后不返回响应头，既不成功也不失败），这时候必须主动掐掉重发，
+            // 否则整本书永远卡在这里，既没有流量也没有报错。
+            val waiting = pages.indices.count { pages[it].needsOriginal }
+            val idle = now - lastProgressAt
+            if (idle >= STALL_TIMEOUT_MS) {
+                AppLog.w(TAG, "补页卡死：${idle}ms 无任何进展，$waiting 页待补，掐掉全部在飞请求重来")
+                markProgress()
+                cancelAllRequests()
+            } else if (waiting > 0) {
+                AppLog.i(TAG, "补页等待：槽位全满，$waiting 页待补，静止 ${idle}ms")
+            }
+            return
+        }
+        val slots = free.coerceAtMost(FILL_BATCH)
         val pending = pages.indices.asSequence()
             .filter { pages[it].needsOriginal }
             .filter { (retryAt[it] ?: 0L) <= now }
@@ -450,7 +494,7 @@ abstract class PageLoader(val scope: CoroutineScope, val info: GalleryInfo?, sta
             .toList()
         if (pending.isEmpty()) {
             val waiting = pages.indices.count { pages[it].needsOriginal }
-            if (waiting > 0) AppLog.i(TAG, "fill worker: $waiting 页待补但都在退避/占满，本轮跳过")
+            if (waiting > 0) AppLog.i(TAG, "fill worker: $waiting 页待补但都在退避，本轮跳过")
             return
         }
         AppLog.i(TAG, "fill worker: ${pending.joinToString(",") { "${it + 1}" }}（锚点 ${anchor + 1}）")
@@ -492,7 +536,8 @@ abstract class PageLoader(val scope: CoroutineScope, val info: GalleryInfo?, sta
         AppLog.i(
             TAG,
             "reader tick: 当前 ${currentAnchor() + 1}/$size，已出原图 $loaded，仅预览 $previewOnly，" +
-                "失败 $errors，排队 $queued，加载中 $loading，${NetStats.briefLine()}",
+                "失败 $errors，排队 $queued，加载中 $loading，槽位 ${downloadSemaphore.availablePermits}/$DOWNLOAD_SLOTS，" +
+                "${NetStats.briefLine()}",
         )
     }
 

@@ -4,23 +4,38 @@ import com.ehviewer.core.files.delete
 import com.ehviewer.core.files.exists
 import com.ehviewer.core.files.mkdirs
 import com.ehviewer.core.files.moveTo
-import com.hippo.ehviewer.EhApplication.Companion.ktorClient
+import com.hippo.ehviewer.ktor.CHROME_MOBILE_USER_AGENT
 import com.hippo.ehviewer.util.AppLog
 import com.hippo.ehviewer.util.NetStats
 import com.hippo.ehviewer.util.copyTo
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.okhttp.OkHttp
+import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.get
+import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsChannel
+import io.ktor.http.HttpHeaders
 import io.ktor.http.isSuccess
 import java.io.IOException
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import okio.Path
 import okio.Path.Companion.toOkioPath
 import splitties.init.appCtx
 
 private const val TAG = "NhentaiImages"
+
+/** 单张图的最长等待时间（协程级，与网络引擎无关）。慢网大图留足余量，但绝不无限等。 */
+private const val REQUEST_TIMEOUT_MS = 60_000L
+
+/** 备用图床的超时：第一个都超时了，镜像大概率也不通，别让一页拖几分钟。 */
+private const val RETRY_TIMEOUT_MS = 15_000L
 
 /**
  * nhentai 的图片缓存。
@@ -33,6 +48,35 @@ private const val TAG = "NhentaiImages"
  */
 object NhentaiImages {
     private val root: Path = appCtx.cacheDir.toOkioPath() / "nhentai"
+
+    /**
+     * 图片专用客户端。
+     *
+     * 不用全局的 ktorClient：那台默认走 Cronet，而 Cronet 过代理时对 HTTP/2 有已知问题
+     * （同一个地址会抛 `net::ERR_HTTP2_PROTOCOL_ERROR`，更糟的是握手后干脆不返回响应头）。
+     * 图片是纯二进制下载，不需要 cookie、不需要拦截器，用 OkHttp 最稳；
+     * OkHttp 自身的 readTimeout 覆盖「等响应头」这一阶段，不会像 Cronet 那样无限挂住。
+     */
+    private val imageClient: HttpClient by lazy {
+        HttpClient(OkHttp) {
+            engine {
+                config {
+                    connectTimeout(15, TimeUnit.SECONDS)
+                    readTimeout(60, TimeUnit.SECONDS)
+                    retryOnConnectionFailure(true)
+                }
+            }
+            install(HttpTimeout) {
+                requestTimeoutMillis = REQUEST_TIMEOUT_MS
+                connectTimeoutMillis = 15_000
+                socketTimeoutMillis = 30_000
+            }
+            // 图床会检查 UA，没带就是 403；和全局客户端保持同一个
+            defaultRequest {
+                header(HttpHeaders.UserAgent, CHROME_MOBILE_USER_AGENT)
+            }
+        }
+    }
 
     fun file(id: Long, index: Int, ext: String): Path = root / "$id" / "${index + 1}.$ext"
 
@@ -92,27 +136,41 @@ object NhentaiImages {
         val dir = target.parent ?: root
         dir.mkdirs()
         var last: Throwable? = null
-        for (url in urls) {
+        // 第一个域名给足时间（慢网大图），后面几个是同一个 CDN 的镜像，
+        // 第一个都超时了后面大概率也超时，给短一点，免得一页卡掉好几分钟。
+        for ((attempt, url) in urls.withIndex()) {
+            val budget = if (attempt == 0) REQUEST_TIMEOUT_MS else RETRY_TIMEOUT_MS
             val temp = dir / (target.name + ".part")
             val started = NetStats.begin()
             NetStats.request(kind, url)
             try {
-                // 全局客户端是 10 秒整包超时（接口够用），但一张原图 2-5MB，
-                // 慢网下十几秒很正常。按 10 秒卡会把「慢」判成「失败」，
-                // 翻到几十页图床开始限速后就是成片超时，看起来就是彻底不动了。
-                val response = ktorClient.get(url) {
-                    timeout {
-                        requestTimeoutMillis = 90_000
-                        connectTimeoutMillis = 15_000
-                        socketTimeoutMillis = 30_000
+                // 注意：这里必须用协程超时兜底，不能只信 ktor 的 timeout {}。
+                // Cronet 引擎声明支持 HttpTimeout，但实际只实现了 socketTimeout，
+                // 而且只在「已经收到响应头、正在读 body」时才生效。如果服务器握手后
+                // 一直不返回响应头，onResponseStarted 永远不触发，请求就永久挂起，
+                // 把下载槽位占死——表现就是下到二十几张之后彻底没动静，没有失败、
+                // 没有流量、也没有新请求。withTimeout 与网络引擎无关，一定会回来。
+                val bytes = withTimeout(budget) {
+                    val response = imageClient.get(url) {
+                        timeout {
+                            requestTimeoutMillis = budget
+                            connectTimeoutMillis = 15_000
+                            socketTimeoutMillis = 30_000
+                        }
                     }
+                    if (!response.status.isSuccess()) throw IOException("HTTP ${response.status.value}")
+                    response.bodyAsChannel().copyTo(temp)
                 }
-                if (!response.status.isSuccess()) throw IOException("HTTP ${response.status.value}")
-                val bytes = response.bodyAsChannel().copyTo(temp)
                 target.delete()
                 temp moveTo target
                 NetStats.success(kind, url, bytes, started)
                 return target
+            } catch (timeout: TimeoutCancellationException) {
+                // 超时是失败，不是用户取消。如果当成 CancellationException 往上抛，
+                // 调用方会理解成「翻页翻走了」而静默收场，页就再也补不回来了。
+                temp.delete()
+                NetStats.failure(kind, url, "超时 ${budget / 1000}s", started)
+                last = IOException("timeout ${budget / 1000}s")
             } catch (throwable: Throwable) {
                 temp.delete()
                 if (throwable is CancellationException) {
