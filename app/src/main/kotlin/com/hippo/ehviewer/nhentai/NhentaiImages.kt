@@ -49,6 +49,19 @@ private const val HEADER_TIMEOUT_MS = 10_000L
  */
 private const val STALL_TIMEOUT_MS = 5_000L
 
+/** 下载跑满这么久之后才开始看速率，避免刚连上就误判。 */
+private const val SLOW_WATCH_MS = 10_000L
+
+/**
+ * 单条连接低于这个速率就认为被限死了。
+ *
+ * 4 路并发下，总带宽 24 KB/s 才够每路 6 KB/s。比这还慢的话，一张 100 KB 的图
+ * 要 17 秒以上才出得来，用户看到的就是「一直在转圈但永远不出图」。
+ * 这种连接字节一直在挤，断流检测抓不到，只能靠速率判断。
+ * 换一条连接通常能拿到新的 TCP 窗口，或者换到没被限速的 CDN 节点。
+ */
+private const val MIN_SPEED_BYTES_PER_SEC = 6.0 * 1024
+
 /**
  * nhentai 的图片缓存。
  *
@@ -149,9 +162,13 @@ object NhentaiImages {
         dir.mkdirs()
         var last: Throwable? = null
         // 第一个域名给足时间（慢网大图），后面几个是同一个 CDN 的镜像，
-        // 第一个都超时了后面大概率也超时，给短一点，免得一页卡掉好几分钟。
+        // 第一个都超时了后面大概率也不通，给短一点，免得一页卡掉好几分钟。
         for ((attempt, url) in urls.withIndex()) {
             val budget = if (attempt == 0) REQUEST_TIMEOUT_MS else RETRY_TIMEOUT_MS
+            // 只有第一次尝试才做「太慢」判定：掐过一次之后就算还慢也老实等完，
+            // 否则总带宽本来就低的时候会陷入无限重发，永远出不来图。
+            val allowSlowReject = attempt == 0
+            var slowRejected = false
             val temp = dir / (target.name + ".part")
             val started = NetStats.begin()
             NetStats.request(kind, url)
@@ -164,7 +181,7 @@ object NhentaiImages {
                 // 没有流量、也没有新请求。withTimeout 与网络引擎无关，一定会回来。
                 val bytes = withTimeout(budget) {
                     // 等响应头单独卡 10 秒：连上了却一直不返回状态码的那种，
-                    // 34 秒的读超时都未必拦得住
+                    // 读超时都未必拦得住
                     val response = withTimeout(HEADER_TIMEOUT_MS) {
                         imageClient.get(url) {
                             timeout {
@@ -175,9 +192,30 @@ object NhentaiImages {
                         }
                     }
                     if (!response.status.isSuccess()) throw IOException("HTTP ${response.status.value}")
-                    // 关键的一层：传 body 时一旦连续 5 秒一个字节都没来，立刻判死重发。
-                    // 只要还在持续收数据就不动，正常慢速下载不会被误杀。
-                    response.bodyAsChannel().copyTo(temp, STALL_TIMEOUT_MS)
+                    val totalBytes = response.headers[HttpHeaders.ContentLength]?.toLongOrNull() ?: -1L
+                    // 两层判定，缺一不可：
+                    // 1) 断流：连续 5 秒一个字节都没来 → 卡死
+                    // 2) 太慢：跑了 10 秒以上，平均速率还低于 6 KB/s → 这条连接被限死了，
+                    //    虽然一直在挤数据，但按这个速度这张图要几分钟才出得来，等于没加载。
+                    //    只对每张图的第一次尝试判定，重发之后就算慢也老实等，避免死循环重发。
+                    val check: (Long, Long) -> Boolean = { downloaded, elapsed ->
+                        var keepGoing = true
+                        if (allowSlowReject && totalBytes > 0 && elapsed >= SLOW_WATCH_MS) {
+                            val speed = downloaded * 1000.0 / elapsed
+                            if (speed < MIN_SPEED_BYTES_PER_SEC) {
+                                val percent = (downloaded * 100 / totalBytes).coerceIn(0, 100)
+                                AppLog.w(
+                                    TAG,
+                                    "${target.name} 已下 $percent%（${elapsed / 1000}s），" +
+                                        "速率 ${(speed / 1024).toInt()} KB/s，判定太慢，换连接重发",
+                                )
+                                slowRejected = true
+                                keepGoing = false
+                            }
+                        }
+                        keepGoing
+                    }
+                    response.bodyAsChannel().copyTo(temp, STALL_TIMEOUT_MS, check)
                 }
                 target.delete()
                 temp moveTo target
@@ -187,15 +225,17 @@ object NhentaiImages {
                 // 超时是失败，不是用户取消。如果当成 CancellationException 往上抛，
                 // 调用方会理解成「翻页翻走了」而静默收场，页就再也补不回来了。
                 temp.delete()
-                NetStats.failure(kind, url, "超时 ${budget / 1000}s", started)
-                last = IOException("timeout ${budget / 1000}s")
+                val reason = if (slowRejected) "太慢，已换连接" else "超时 ${budget / 1000}s"
+                NetStats.failure(kind, url, reason, started)
+                last = IOException(reason)
             } catch (throwable: Throwable) {
                 temp.delete()
                 if (throwable is CancellationException) {
                     NetStats.interrupted(kind, url, started)
                     throw throwable
                 }
-                NetStats.failure(kind, url, throwable.displayMessage(), started)
+                val reason = if (slowRejected) "太慢，已换连接" else throwable.displayMessage()
+                NetStats.failure(kind, url, reason, started)
                 last = throwable
             }
         }

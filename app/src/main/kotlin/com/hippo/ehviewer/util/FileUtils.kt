@@ -15,6 +15,7 @@
  */
 package com.hippo.ehviewer.util
 
+import android.os.SystemClock
 import com.ehviewer.core.files.SystemFileSystem
 import com.ehviewer.core.files.read
 import com.ehviewer.core.files.write
@@ -134,16 +135,30 @@ object FileUtils {
  *
  * [stallTimeoutMs] 大于 0 时启用「断流检测」：连接看着还在，但连续这么久一个字节都没来，
  * 就判定卡死直接抛异常交给上层重发。图片卡住不动、重进阅读器又好了，基本都是这个形态——
- * 连接没断，只是数据不再往下走，任何基于总时长的超时都救不了（慢网正常下载又会被误杀）。
+ * 连接没断，只是数据不再往下走，任何基于总时长的超时都救不了。
+ *
+ * [onChunk] 每收到一段数据回调一次，返回 false 就中止下载。用来做「进度太慢」判定：
+ * 有些连接不死，但被限速到几 KB/s，光看"有没有数据"永远等不到头。
  */
 @OptIn(InternalAPI::class)
-suspend fun ByteReadChannel.copyTo(file: Path, stallTimeoutMs: Long = 0): Long {
+suspend fun ByteReadChannel.copyTo(
+    file: Path,
+    stallTimeoutMs: Long = 0,
+    onChunk: ((downloaded: Long, elapsedMs: Long) -> Boolean)? = null,
+): Long {
+    val startedAt = SystemClock.elapsedRealtime()
     var total = 0L
     file.write {
         while (!isClosedForRead) {
             val n = transferFrom(readBuffer)
             if (n > 0) {
                 total += n
+                if (onChunk != null) {
+                    val elapsed = SystemClock.elapsedRealtime() - startedAt
+                    if (!onChunk(total, elapsed)) {
+                        throw IOException("下载速度过低，主动放弃这条连接")
+                    }
+                }
                 continue
             }
             if (stallTimeoutMs > 0) {
