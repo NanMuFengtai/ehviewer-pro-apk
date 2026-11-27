@@ -27,6 +27,7 @@ import java.io.IOException
 import java.security.MessageDigest
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.io.Sink
 import okio.buffer
 import okio.Path
@@ -128,13 +129,29 @@ object FileUtils {
     fun getNameFromFilename(filename: String?) = filename?.substringBeforeLast('.')?.ifEmpty { null }
 }
 
+/**
+ * 把响应体写进文件。
+ *
+ * [stallTimeoutMs] 大于 0 时启用「断流检测」：连接看着还在，但连续这么久一个字节都没来，
+ * 就判定卡死直接抛异常交给上层重发。图片卡住不动、重进阅读器又好了，基本都是这个形态——
+ * 连接没断，只是数据不再往下走，任何基于总时长的超时都救不了（慢网正常下载又会被误杀）。
+ */
 @OptIn(InternalAPI::class)
-suspend fun ByteReadChannel.copyTo(file: Path): Long {
+suspend fun ByteReadChannel.copyTo(file: Path, stallTimeoutMs: Long = 0): Long {
     var total = 0L
     file.write {
         while (!isClosedForRead) {
-            total += transferFrom(readBuffer).coerceAtLeast(0)
-            awaitContent()
+            val n = transferFrom(readBuffer)
+            if (n > 0) {
+                total += n
+                continue
+            }
+            if (stallTimeoutMs > 0) {
+                val got = withTimeoutOrNull(stallTimeoutMs) { awaitContent() }
+                if (got == null) throw IOException("网络 ${stallTimeoutMs}ms 没有收到新数据")
+            } else {
+                awaitContent()
+            }
         }
         rethrowCloseCauseIfNeeded()
     }

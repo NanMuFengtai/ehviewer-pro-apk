@@ -37,6 +37,18 @@ private const val REQUEST_TIMEOUT_MS = 60_000L
 /** 备用图床的超时：第一个都超时了，镜像大概率也不通，别让一页拖几分钟。 */
 private const val RETRY_TIMEOUT_MS = 15_000L
 
+/** 等响应头的最长时间。连接建立成功却一直不给状态码，多半链路有问题，10 秒足够判断。 */
+private const val HEADER_TIMEOUT_MS = 10_000L
+
+/**
+ * 断流判定：连续这么久一个字节都没收到，就掐掉重发。
+ *
+ * 这是「卡住」和「慢」的分界：只要字节还在增长，多慢都继续等；
+ * 5 秒一个字节都不来，这条连接基本已经废了，重发一次通常立刻就好
+ * （用户手动退出阅读器再进能恢复，就是这个道理，这里把它自动化）。
+ */
+private const val STALL_TIMEOUT_MS = 5_000L
+
 /**
  * nhentai 的图片缓存。
  *
@@ -151,15 +163,21 @@ object NhentaiImages {
                 // 把下载槽位占死——表现就是下到二十几张之后彻底没动静，没有失败、
                 // 没有流量、也没有新请求。withTimeout 与网络引擎无关，一定会回来。
                 val bytes = withTimeout(budget) {
-                    val response = imageClient.get(url) {
-                        timeout {
-                            requestTimeoutMillis = budget
-                            connectTimeoutMillis = 15_000
-                            socketTimeoutMillis = 30_000
+                    // 等响应头单独卡 10 秒：连上了却一直不返回状态码的那种，
+                    // 34 秒的读超时都未必拦得住
+                    val response = withTimeout(HEADER_TIMEOUT_MS) {
+                        imageClient.get(url) {
+                            timeout {
+                                requestTimeoutMillis = budget
+                                connectTimeoutMillis = 15_000
+                                socketTimeoutMillis = 30_000
+                            }
                         }
                     }
                     if (!response.status.isSuccess()) throw IOException("HTTP ${response.status.value}")
-                    response.bodyAsChannel().copyTo(temp)
+                    // 关键的一层：传 body 时一旦连续 5 秒一个字节都没来，立刻判死重发。
+                    // 只要还在持续收数据就不动，正常慢速下载不会被误杀。
+                    response.bodyAsChannel().copyTo(temp, STALL_TIMEOUT_MS)
                 }
                 target.delete()
                 temp moveTo target
