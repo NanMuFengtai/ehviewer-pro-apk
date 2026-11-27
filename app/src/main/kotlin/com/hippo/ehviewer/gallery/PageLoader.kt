@@ -64,7 +64,13 @@ private const val DIAG_EVERY_TICKS = 8
  */
 private const val STALL_TIMEOUT_MS = 25_000L
 internal const val CANCELLED_MESSAGE = "Cancelled"
-private const val PREVIEW_WARMUP_LIMIT = 600
+/**
+ * 一次预热铺多少页。
+ *
+ * 原来铺 600 页：一本书从头到尾的缩略图全抢着下，翻到二十几页时后台还在猛拉第 300 页的缩略图，
+ * 把本来就紧张的带宽全吃掉了。改成只铺当前位置附近 90 页，更远的部分靠翻页时的 request() 随走随补。
+ */
+private const val PREVIEW_WARMUP_LIMIT = 90
 private const val MAX_CACHE_SIZE = 512 * 1024 * 1024
 private const val MIN_CACHE_SIZE = 256 * 1024 * 1024
 private val activeLoaders = WeakHashMap<PageLoader, Unit>()
@@ -80,8 +86,14 @@ abstract class PageLoader(val scope: CoroutineScope, val info: GalleryInfo?, sta
     private val jobs = mutableIntObjectMapOf<Job>()
     private val previewJobs = mutableIntObjectMapOf<Job>()
 
-    /** 预览图同时下载的数量：30 页一批，真正并发的控制在 12 个（预览图小，快一点更跟手）。 */
-    private val previewSemaphore = Semaphore(12)
+    /**
+     * 预览图同时下载的数量。
+     *
+     * 原来是 12，太贪了：低带宽下（实测 100-200 KB/s 很常见）预览会把带宽吃光，
+     * 原图要么等到超时、要么一张要几十秒，用户看到的就是「翻页之后一直停在预览图」。
+     * 预览只是垫底，原图才是要看的，所以这里只留 3 路。
+     */
+    private val previewSemaphore = Semaphore(3)
 
     @Volatile
     private var previewWarmupStarted = false

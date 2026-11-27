@@ -136,6 +136,7 @@ object NetStats {
         val cut = buckets.values.sumOf { it.interrupted.get() }
         append("总流量 ").append(formatBytes(totalBytes.get()))
         append("（成功 ").append(ok).append("，失败 ").append(bad).append("，中断 ").append(cut).append("）\n")
+        append("平均速率 ").append(formatBytes(averageBytesPerSecond())).append("/s\n")
         val lines = buckets.values.map { it.line() }.filter { it.isNotEmpty() }
         if (lines.isEmpty()) {
             append("\n还没有记录到任何请求。")
@@ -162,7 +163,15 @@ object NetStats {
         val ok = buckets.values.sumOf { it.succeeded.get() }
         val bad = buckets.values.sumOf { it.failed.get() }
         val cut = buckets.values.sumOf { it.interrupted.get() }
-        return "net: 流量 ${formatBytes(totalBytes.get())} 成功 $ok 失败 $bad 中断 $cut"
+        val seconds = ((SystemClock.elapsedRealtime() - bootAt) / 1000).coerceAtLeast(1)
+        val rate = formatBytes(totalBytes.get() / seconds) + "/s"
+        return "net: 流量 ${formatBytes(totalBytes.get())} 平均 $rate 成功 $ok 失败 $bad 中断 $cut"
+    }
+
+    /** 平均下载速率（字节/秒），用来判断到底是不是带宽卡住了。 */
+    fun averageBytesPerSecond(): Long {
+        val seconds = ((SystemClock.elapsedRealtime() - bootAt) / 1000).coerceAtLeast(1)
+        return totalBytes.get() / seconds
     }
 
     private fun push(line: String) {
