@@ -116,6 +116,9 @@ class NhentaiPageLoader(
 
     override val autoSaveProgress: Boolean get() = true
 
+    /** nhentai 按页懒加载，可以随时把没下好的页重新请求一遍。 */
+    override val supportsManualRefresh: Boolean get() = true
+
     override fun saveReadProgress(index: Int) {
         NhentaiHistory.saveProgress(detail, index)
     }

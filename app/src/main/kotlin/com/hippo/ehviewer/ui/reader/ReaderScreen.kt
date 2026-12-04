@@ -106,6 +106,16 @@ import eu.kanade.tachiyomi.ui.reader.ReaderAppBars
 import eu.kanade.tachiyomi.ui.reader.ReaderContentOverlay
 import eu.kanade.tachiyomi.ui.reader.ReaderPageSheetMeta
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingModeType
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Icon
+import androidx.compose.ui.draw.clip
+import moe.tarsin.snackbar
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.awaitCancellation
@@ -383,6 +393,19 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
                 )
             }
         }
+        // N 站：右下角刷新键。点一下把当前页前后各 10 页里还没出原图的重新拉一遍，
+        // 已经是原图的跳过，连点几次也不会白白重下看过的页。
+        if (pageLoader.supportsManualRefresh) {
+            ReaderRefreshButton(
+                visible = !appbarVisible,
+                onClick = {
+                    val count = pageLoader.refreshAround(syncState.sliderValue - 1, REFRESH_RADIUS)
+                    launch {
+                        snackbar(if (count > 0) "已刷新 $count 页" else "附近的图都已经加载好了")
+                    }
+                },
+            )
+        }
         // 多话本：滚/翻到两头时，左右边缘浮出「上一話 / 下一話」，点一下就换话
         val atStart by remember(isWebtoon, pageLoader) {
             derivedStateOf {
@@ -596,6 +619,47 @@ private fun collectBackgroundColorAsState(): State<Color> {
             2 -> grey
             3 -> if (dark) grey else Color.White
             else -> Color.Black
+        }
+    }
+}
+
+/** 手动刷新覆盖当前页前后多少页。 */
+private const val REFRESH_RADIUS = 10
+
+/**
+ * 阅读器右下角的半透明刷新键。
+ *
+ * 只放在 N 站，因为那边是逐页懒加载：翻太快时后面的页经常停在预览图上，
+ * 手动刷一下比等自动补页快得多。已经是原图的页不会被重下。
+ */
+@Composable
+private fun BoxScope.ReaderRefreshButton(
+    visible: Boolean,
+    onClick: () -> Unit,
+) {
+    AnimatedVisibility(
+        visible = visible,
+        modifier = Modifier
+            .align(Alignment.BottomEnd)
+            .navigationBarsPadding()
+            .padding(end = 12.dp, bottom = 96.dp),
+        enter = fadeIn(),
+        exit = fadeOut(),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(46.dp)
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.34f))
+                .clickable(onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Default.Refresh,
+                contentDescription = "刷新附近页面",
+                tint = Color.White.copy(alpha = 0.92f),
+                modifier = Modifier.size(24.dp),
+            )
         }
     }
 }

@@ -622,6 +622,37 @@ abstract class PageLoader(val scope: CoroutineScope, val info: GalleryInfo?, sta
 
     fun cancelRequest(index: Int) = synchronized(jobs) { jobs[index]?.cancel() }
 
+    /** 自动保存进度时用不到外部刷新；只给按页懒加载、能重新请求的源打开。 */
+    open val supportsManualRefresh: Boolean get() = false
+
+    /**
+     * 手动刷新：把 [center] 前后 [radius] 页里还没出原图的重新请求一遍。
+     *
+     * 已经是原图的页一律跳过——用户要的是「把没下好的补上」，不是把看过的重下一遍。
+     * 只有预览图的页不改显示状态，预览继续留在屏幕上，原图在后台替换，不会闪回转圈。
+     *
+     * @return 实际发出刷新的页数
+     */
+    fun refreshAround(center: Int, radius: Int): Int {
+        val from = (center - radius).coerceAtLeast(0)
+        val to = (center + radius).coerceAtMost(size - 1)
+        if (from > to) return 0
+        var count = 0
+        for (index in from..to) {
+            val status = pages[index].status
+            if (status is PageStatus.Ready && !status.image.isPreview) continue
+            count++
+            if (status is PageStatus.Ready) {
+                // 只有预览图：不动状态，预览继续显示，原图后台换
+                onRequest(index, force = true, orgImg = true)
+            } else {
+                retryPage(index, orgImg = true)
+            }
+        }
+        AppLog.i(TAG, "手动刷新第 ${center + 1} 页前后 $radius 页：实际刷新 $count 页")
+        return count
+    }
+
     abstract fun save(index: Int, file: Path): Boolean
 
     fun notifySourceReady(index: Int) = synchronized(jobs) {
