@@ -127,7 +127,18 @@ class Image private constructor(
             }
         }
 
-        suspend fun decode(src: ImageSource, checkExtraneousAds: Boolean = false): Image {
+        /**
+         * 解码一张图。
+         *
+         * [isPreview] 必须和实际内容对得上：预览图（缩略图放大、sprite 裁切）要传 true，
+         * 否则它会被当成原图——补页认为这页不缺原图不再下载，手动刷新也会跳过，
+         * 用户看到的就是「图一直很糊，但提示已经全部加载好了」。
+         */
+        suspend fun decode(
+            src: ImageSource,
+            checkExtraneousAds: Boolean = false,
+            isPreview: Boolean = false,
+        ): Image {
             val image = when (src) {
                 is PathSource -> {
                     if (isAtLeastP && !isAtLeastU) {
@@ -151,7 +162,7 @@ class Image private constructor(
                     src.left().decodeCoil(checkExtraneousAds)
                 }
             }
-            return Image(image, src).apply {
+            return Image(image, src, isPreview = isPreview).apply {
                 if (innerImage is BitmapImage) src.close()
             }
         }

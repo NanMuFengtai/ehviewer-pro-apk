@@ -143,6 +143,9 @@ class NhentaiPageLoader(
                     override val type = NhentaiImages.extensionOf(page.thumbnail)
                     override fun close() = Unit
                 },
+                // 这必须是 true：缩略图只是垫底用的低清图，标成原图的话
+                // 补页会认为这页不缺原图、手动刷新也会跳过，永远出不来高清
+                isPreview = true,
             )
         }.getOrNull()
     }
