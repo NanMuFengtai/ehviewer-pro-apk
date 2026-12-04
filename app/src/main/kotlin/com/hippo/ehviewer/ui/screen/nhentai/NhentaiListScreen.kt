@@ -27,16 +27,28 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.NoAccounts
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.InputChip
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ShapeDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -76,6 +88,9 @@ import com.hippo.ehviewer.ui.screen.SearchBarScreen
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -95,6 +110,7 @@ fun AnimatedVisibilityScope.NhentaiListScreen(
     val gridState = rememberLazyGridState()
     val searchFieldState = rememberTextFieldState()
     var searchBarExpanded by rememberSaveable { mutableStateOf(false) }
+    var showDateFilter by remember { mutableStateOf(false) }
     val accessToken by Settings.nhentaiAccessToken.collectAsState()
     val signedIn = accessToken.isNotBlank()
     val showProgress by Settings.showReadingProgress.collectAsState()
@@ -105,8 +121,34 @@ fun AnimatedVisibilityScope.NhentaiListScreen(
 
     DrawerHandle(!searchBarExpanded)
 
+    if (showDateFilter) {
+        NhentaiDateFilterDialog(
+            initialFrom = vm.dateFrom,
+            initialTo = vm.dateTo,
+            onDismiss = { showDateFilter = false },
+            onApply = { from, to ->
+                showDateFilter = false
+                vm.setDateRange(from, to)
+            },
+            onClear = {
+                showDateFilter = false
+                vm.clearDateRange()
+            },
+        )
+    }
+
     // 只有第一次进入才请求；从详情页返回时 ViewModel 还在，列表原样保留
     LaunchedEffect(Unit) { vm.ensureLoaded() }
+
+    // 时间筛选时可能出现「这一页 25 条全落在区间外」的空列表，自动接着往后翻，
+    // 不然用户会看到一个空网格又不知道要下拉
+    var emptyRounds by remember { mutableIntStateOf(0) }
+    LaunchedEffect(vm.items.size, vm.hasMore, vm.loading) {
+        if (vm.items.isEmpty() && vm.hasMore && !vm.loading && emptyRounds < 30) {
+            emptyRounds++
+            vm.loadMore()
+        }
+    }
 
     LaunchedEffect(gridState, vm) {
         snapshotFlow { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
@@ -138,6 +180,17 @@ fun AnimatedVisibilityScope.NhentaiListScreen(
             ) {
                 Icon(imageVector = Icons.Default.Refresh, contentDescription = null)
             }
+            // 时间段筛选：nhentai 接口没有日期参数，靠 gallery id 与上传时间的对应关系在本地筛
+            IconButton(
+                onClick = { showDateFilter = true },
+                shapes = IconButtonDefaults.shapes(),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.DateRange,
+                    contentDescription = stringResource(R.string.nhentai_date_filter),
+                    tint = if (vm.hasDateFilter) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             // 和 E 站搜索栏右上角一样：账号/登录入口
             IconButton(
                 onClick = { navigator.navigate(NhentaiAccountScreenDestination) },
@@ -147,6 +200,30 @@ fun AnimatedVisibilityScope.NhentaiListScreen(
                     imageVector = if (signedIn) Icons.Default.Person else Icons.Default.NoAccounts,
                     contentDescription = stringResource(R.string.settings_nhentai_account),
                 )
+            }
+        },
+        filter = {
+            if (vm.hasDateFilter) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                ) {
+                    InputChip(
+                        selected = true,
+                        onClick = { showDateFilter = true },
+                        label = { Text(text = dateRangeText(vm.dateFrom, vm.dateTo)) },
+                        trailingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = null,
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .clickable { vm.clearDateRange() },
+                            )
+                        },
+                    )
+                }
             }
         },
     ) { contentPadding ->
@@ -178,6 +255,23 @@ fun AnimatedVisibilityScope.NhentaiListScreen(
                             modifier = Modifier
                                 .clip(MaterialTheme.shapes.small)
                                 .clickable { vm.reload() }
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+                vm.items.isEmpty() && vm.hasDateFilter -> Centered {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = stringResource(R.string.nhentai_date_empty),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            text = stringResource(R.string.nhentai_date_clear),
+                            modifier = Modifier
+                                .clip(MaterialTheme.shapes.small)
+                                .clickable { vm.clearDateRange() }
                                 .padding(horizontal = 16.dp, vertical = 8.dp),
                             color = MaterialTheme.colorScheme.primary,
                         )
@@ -338,5 +432,116 @@ fun AnimatedVisibilityScope.NhentaiTagsScreen(navigator: DestinationsNavigator) 
                 }
             }
         }
+    }
+}
+
+/* ---------- 时间段筛选 ---------- */
+
+private fun dateRangeText(from: Long, to: Long): String {
+    val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+    return "${fmt.format(Date(from * 1000))} ~ ${fmt.format(Date(to * 1000))}"
+}
+
+/**
+ * 时间段筛选对话框。
+ *
+ * nhentai 的搜索接口没有日期参数，这里是选定区间后由客户端按 gallery id 过滤，
+ * 真正的换算在 NhentaiDateIndex 里做。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun NhentaiDateFilterDialog(
+    initialFrom: Long,
+    initialTo: Long,
+    onDismiss: () -> Unit,
+    onApply: (Long, Long) -> Unit,
+    onClear: () -> Unit,
+) {
+    val now = remember { System.currentTimeMillis() / 1000 }
+    var from by remember { mutableStateOf(initialFrom.takeIf { it > 0 } ?: (now - 30L * 86400)) }
+    var to by remember { mutableStateOf(initialTo.takeIf { it > 0 } ?: now) }
+    var picking by remember { mutableIntStateOf(0) } // 1 = 起始，2 = 结束
+    val pickerState = rememberDatePickerState()
+    val fmt = remember { SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(text = stringResource(R.string.nhentai_date_filter)) },
+        text = {
+            Column {
+                Text(
+                    text = stringResource(R.string.nhentai_date_filter_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(7, 30, 90, 365).forEach { days ->
+                        OutlinedButton(
+                            onClick = {
+                                from = now - days * 86400L
+                                to = now
+                            },
+                            shapes = ButtonDefaults.shapes(),
+                        ) {
+                            Text(text = stringResource(R.string.nhentai_date_recent_days, days))
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedButton(onClick = { picking = 1 }, shapes = ButtonDefaults.shapes()) {
+                        Text(text = fmt.format(Date(from * 1000)))
+                    }
+                    Text(text = "~")
+                    OutlinedButton(onClick = { picking = 2 }, shapes = ButtonDefaults.shapes()) {
+                        Text(text = fmt.format(Date(to * 1000)))
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val a = minOf(from, to)
+                    // 结束日期含当天：补到 23:59:59
+                    val b = maxOf(from, to) + 86400 - 1
+                    onApply(a, b)
+                },
+            ) { Text(text = stringResource(android.R.string.ok)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onClear) {
+                Text(text = stringResource(R.string.nhentai_date_clear))
+            }
+        },
+    )
+
+    if (picking != 0) {
+        LaunchedEffect(picking) {
+            pickerState.selectedDateMillis = (if (picking == 1) from else to) * 1000
+        }
+        DatePickerDialog(
+            onDismissRequest = { picking = 0 },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pickerState.selectedDateMillis?.let { millis ->
+                            val sec = millis / 1000
+                            if (picking == 1) from = sec else to = sec
+                        }
+                        picking = 0
+                    },
+                ) { Text(text = stringResource(android.R.string.ok)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { picking = 0 }) {
+                    Text(text = stringResource(android.R.string.cancel))
+                }
+            },
+        ) { DatePicker(state = pickerState) }
     }
 }

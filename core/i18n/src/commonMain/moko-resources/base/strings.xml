@@ -652,6 +652,11 @@
     <string name="nhentai_tags">Tags</string>
     <string name="nhentai_search">Search</string>
     <string name="nhentai_search_hint">Keyword or tag</string>
+    <string name="nhentai_date_filter">Date filter</string>
+    <string name="nhentai_date_filter_hint">Only show entries uploaded in the chosen range. Combine with a tag to narrow further.</string>
+    <string name="nhentai_date_recent_days">%1$dd</string>
+    <string name="nhentai_date_clear">Clear</string>
+    <string name="nhentai_date_empty">Nothing uploaded in this range, try another window</string>
     <string name="nhentai_read">Start reading</string>
     <string name="nhentai_pages">%1$d pages</string>
     <string name="nhentai_favorites">%1$d favorites</string>

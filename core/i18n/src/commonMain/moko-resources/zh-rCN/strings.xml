@@ -634,6 +634,11 @@
     <string name="nhentai_tags">标签</string>
     <string name="nhentai_search">搜索</string>
     <string name="nhentai_search_hint">关键词或标签</string>
+    <string name="nhentai_date_filter">时间筛选</string>
+    <string name="nhentai_date_filter_hint">只显示这段时间内上传的本子。和标签一起用可以进一步收窄，比如「兔子 + 最近 90 天」。</string>
+    <string name="nhentai_date_recent_days">%1$d 天</string>
+    <string name="nhentai_date_clear">清除</string>
+    <string name="nhentai_date_empty">这段时间没有找到本子，换个范围试试</string>
     <string name="nhentai_read">开始阅读</string>
     <string name="nhentai_pages">%1$d 页</string>
     <string name="nhentai_favorites">%1$d 收藏</string>
