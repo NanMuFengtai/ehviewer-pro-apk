@@ -27,4 +27,7 @@ interface ProgressDao {
 
     @Query("DELETE FROM PROGRESS")
     suspend fun deleteAll()
+
+    @Query("DELETE FROM PROGRESS WHERE SITE = :site AND GID = :gid")
+    suspend fun delete(site: String, gid: Long)
 }

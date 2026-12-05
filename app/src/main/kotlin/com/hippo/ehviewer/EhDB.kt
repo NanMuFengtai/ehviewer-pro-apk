@@ -365,6 +365,35 @@ object EhDB {
         historyList.forEach { runCatching { db.galleryDao().deleteByKey(it.site, it.gid) } }
     }
 
+    // ---------- WebDAV 同步用：按站点隔离的批量读写 ----------
+    // 只给 sync 包用：它需要「整表快照」和「按 (site, gid) 精确写回」，不是给 UI 用的通用接口。
+
+    suspend fun syncGalleryRows(): List<GalleryEntity> = db.galleryDao().list()
+
+    suspend fun syncFavoriteRows() = db.localFavoritesDao().list()
+
+    suspend fun syncHistoryRows() = db.historyDao().list()
+
+    suspend fun syncProgressRows() = db.progressDao().list()
+
+    suspend fun syncUpsertGallery(entity: GalleryEntity) = db.galleryDao().upsert(entity)
+
+    suspend fun syncGalleryExists(site: String, gid: Long): Boolean = db.galleryDao().load(site, gid) != null
+
+    suspend fun syncPutFavorite(site: String, gid: Long, time: Long) = db.localFavoritesDao().upsert(LocalFavoriteInfo(site = site, gid = gid, time = time))
+
+    suspend fun syncDeleteFavorite(site: String, gid: Long) = db.localFavoritesDao().deleteByKey(site, gid)
+
+    suspend fun syncPutHistory(site: String, gid: Long, time: Long) = db.historyDao().upsert(HistoryInfo(site = site, gid = gid, time = time))
+
+    suspend fun syncDeleteHistory(site: String, gid: Long) = db.historyDao().deleteByKey(site, gid)
+
+    suspend fun syncPutProgress(site: String, gid: Long, page: Int) = db.progressDao().upsert(ProgressInfo(site = site, gid = gid, page = page))
+
+    suspend fun syncDeleteProgress(site: String, gid: Long) = db.progressDao().delete(site, gid)
+
+    suspend fun syncDeleteGallery(site: String, gid: Long) = db.galleryDao().deleteByKey(site, gid)
+
     suspend fun getAllFilter() = db.filterDao().list()
 
     suspend fun addFilter(filter: Filter): Boolean {
