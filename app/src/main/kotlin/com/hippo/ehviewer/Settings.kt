@@ -209,6 +209,15 @@ object Settings : DataStorePreferences(null) {
 
     /** 双页模式：第一页（封面）单独占一屏，不跟第二页拼。 */
     val twoPageCoverAlone = boolPref("reader_two_page_cover_alone", true)
+
+    /** 自动翻页：进入阅读器后是否自动开始（也可以在阅读器底栏手动开关）。默认关。 */
+    val autoPage = boolPref("reader_auto_page", false)
+
+    /** 自动翻页间隔（秒），3..60。 */
+    val autoPageInterval = intPref("reader_auto_page_interval", 5)
+
+    /** 自动翻页到最后一页后循环回第一页；默认停止。 */
+    val autoPageLoop = boolPref("reader_auto_page_loop", false)
     val orientationMode = intPref("pref_default_orientation_type_key", OrientationType.DEFAULT.prefValue)
     val showReaderSeekbar = boolPref("pref_show_reader_seekbar", true)
     val showPageNumber = boolPref("pref_show_page_number_key", true)

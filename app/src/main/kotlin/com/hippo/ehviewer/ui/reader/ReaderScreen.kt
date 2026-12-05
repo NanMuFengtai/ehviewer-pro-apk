@@ -34,6 +34,7 @@ import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.BottomSheetDefaults
@@ -71,6 +72,9 @@ import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import arrow.core.Either
 import arrow.core.Either.Companion.catch
 import arrow.core.raise.ensure
@@ -119,6 +123,7 @@ import eu.kanade.tachiyomi.ui.reader.setting.ReadingModeType
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.sample
@@ -307,13 +312,80 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
     val syncState = rememberSliderPagerDoubleSyncState(lazyListState, pagerState, pageLoader)
     var appbarVisible by remember { mutableStateOf(false) }
     val isWebtoon by rememberUpdatedState(ReadingModeType.isWebtoon(effectiveReadingMode))
+    // 自动翻页：进入阅读器时按设置决定要不要直接开跑；底栏也有开关
+    val autoPageInterval by Settings.autoPageInterval.collectAsState()
+    val autoPageLoop by Settings.autoPageLoop.collectAsState()
+    val autoPageController = remember {
+        AutoPageController(Settings.autoPageInterval.value * 1000L, Settings.autoPageLoop.value).apply {
+            if (Settings.autoPage.value) start()
+        }
+    }
+    LaunchedEffect(autoPageInterval, autoPageLoop) {
+        autoPageController.setIntervalMs(autoPageInterval * 1000L)
+        autoPageController.setLoop(autoPageLoop)
+    }
+    val autoPagePlaying = autoPageController.playing
+    var autoPageHint by remember { mutableStateOf<String?>(null) }
+    fun stopAutoPage(message: String) {
+        autoPageController.pause()
+        autoPageHint = message
+    }
+    val isAutoPagePlaying by rememberUpdatedState(autoPagePlaying)
+    LaunchedEffect(autoPagePlaying, autoPageInterval, autoPageLoop, isWebtoon) {
+        if (!autoPagePlaying) return@LaunchedEffect
+        autoPageHint = "自动翻页已开始"
+        val reachedEnd = autoPageController.run(
+            // 单页/双页用 pager 的页号（双页时是屏幕号），条漫用滚动
+            current = { if (isWebtoon) 0 else pagerState.currentPage },
+            last = { if (isWebtoon) Int.MAX_VALUE else pagerState.pageCount - 1 },
+            onNext = {
+                if (isWebtoon) {
+                    if (!lazyListState.canScrollForward) {
+                        false
+                    } else {
+                        lazyListState.scrollDown()
+                        true
+                    }
+                } else {
+                    pagerState.moveToNext()
+                    true
+                }
+            },
+            onLoop = {
+                if (isWebtoon) {
+                    false
+                } else {
+                    pagerState.scrollToPage(0)
+                    true
+                }
+            },
+        )
+        if (reachedEnd) autoPageHint = "已到最后一页"
+    }
+    // 熄屏 / 切后台自动暂停：ON_PAUSE 同时覆盖这两种情况
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE && isAutoPagePlaying) {
+                stopAutoPage("已切到后台，自动翻页暂停")
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val focusRequester = remember { FocusRequester() }
     Box(
         Modifier.keyEventHandler(
             volumeKeysEnabled = { volumeKeysEnabled && !appbarVisible },
             volumeKeysInverted = { volumeKeysInverted },
-            movePrevious = { launch { if (isWebtoon) lazyListState.scrollUp() else pagerState.moveToPrevious() } },
-            moveNext = { launch { if (isWebtoon) lazyListState.scrollDown() else pagerState.moveToNext() } },
+            movePrevious = {
+                if (autoPagePlaying) stopAutoPage("自动翻页已暂停")
+                launch { if (isWebtoon) lazyListState.scrollUp() else pagerState.moveToPrevious() }
+            },
+            moveNext = {
+                if (autoPagePlaying) stopAutoPage("自动翻页已暂停")
+                launch { if (isWebtoon) lazyListState.scrollDown() else pagerState.moveToNext() }
+            },
         ).focusRequester(focusRequester).focusable().thenIf(keepScreenOn) { keepScreenOn() },
     ) {
         LaunchedEffect(Unit) {
@@ -394,6 +466,8 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
                         waitForUpOrCancellation()
                         syncState.reset()
                         showNavigationOverlay = false
+                        // 用户一碰屏幕就暂停自动翻页，别和手动翻页打架
+                        if (isAutoPagePlaying) stopAutoPage("自动翻页已暂停")
                     }
                 }.fillMaxSize().windowInsetsPadding(insets),
             )
@@ -411,6 +485,20 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
                 4 -> BlendMode.Lighten
                 5 -> BlendMode.Darken
                 else -> unreachable()
+            }
+        }
+        autoPageHint?.let { hint ->
+            LaunchedEffect(hint) {
+                delay(2_000)
+                autoPageHint = null
+            }
+            Box(
+                Modifier.align(Alignment.TopCenter)
+                    .padding(top = 24.dp)
+                    .background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(20.dp))
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+            ) {
+                Text(text = hint, color = Color.White, style = MaterialTheme.typography.labelLarge)
             }
         }
         ReaderContentOverlay(
@@ -481,6 +569,10 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
         }
         ReaderAppBars(
             visible = appbarVisible,
+            autoPagePlaying = autoPagePlaying,
+            onToggleAutoPage = {
+                if (autoPagePlaying) stopAutoPage("自动翻页已暂停") else autoPageController.start()
+            },
             title = pageLoader.title,
             isRtl = effectiveReadingMode == ReadingModeType.RIGHT_TO_LEFT ||
                 effectiveReadingMode == ReadingModeType.TWO_PAGE_REVERSED,

@@ -561,6 +561,10 @@
     <string name="two_page_viewer">雙頁</string>
     <string name="two_page_reversed_viewer">雙頁（從右至左）</string>
     <string name="two_page_cover_alone">首頁單獨一屏</string>
+    <string name="pref_auto_page">自動翻頁</string>
+    <string name="pref_auto_page_summary">進入閱讀器自動開始；閱讀器底欄也可以隨時開關</string>
+    <string name="pref_auto_page_interval">間隔</string>
+    <string name="pref_auto_page_loop">到最後一頁後循環回第一頁</string>
     <string name="gray_background">灰色</string>
     <string name="viewer">閱讀模式</string>
     <string name="tapping_inverted_both">水平 + 垂直</string>

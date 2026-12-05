@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExposedDropdownMenu
@@ -43,6 +45,8 @@ import eu.kanade.tachiyomi.ui.reader.setting.ReadingModeType
 fun BottomReaderBar(
     onClickSettings: () -> Unit,
     containerColor: Color,
+    autoPagePlaying: Boolean,
+    onToggleAutoPage: () -> Unit,
     onClickChapters: (() -> Unit)? = null,
 ) = FlexibleBottomAppBar(
     containerColor = containerColor,
@@ -82,6 +86,11 @@ fun BottomReaderBar(
             contentDescription = "章節",
         )
     }
+    ActionButton(
+        onClick = onToggleAutoPage,
+        imageVector = if (autoPagePlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+        contentDescription = "自动翻页",
+    )
     ActionButton(
         onClick = onClickSettings,
         imageVector = Icons.Outlined.Settings,

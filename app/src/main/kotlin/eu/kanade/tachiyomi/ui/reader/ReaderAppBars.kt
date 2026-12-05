@@ -35,6 +35,8 @@ fun BoxScope.ReaderAppBars(
     title: String,
     isRtl: Boolean,
     showSeekBar: Boolean,
+    autoPagePlaying: Boolean,
+    onToggleAutoPage: () -> Unit,
     currentPage: Int,
     totalPages: Int,
     onSliderValueChange: (Int) -> Unit,
@@ -75,6 +77,8 @@ fun BoxScope.ReaderAppBars(
             BottomReaderBar(
                 onClickSettings = onClickSettings,
                 onClickChapters = onClickChapters,
+                autoPagePlaying = autoPagePlaying,
+                onToggleAutoPage = onToggleAutoPage,
                 containerColor = backgroundColor,
             )
         }

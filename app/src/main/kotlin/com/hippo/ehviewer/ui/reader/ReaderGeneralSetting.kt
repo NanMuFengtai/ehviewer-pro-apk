@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -83,5 +84,26 @@ fun ReaderGeneralSetting() = Column(modifier = Modifier.verticalScroll(rememberS
             title = stringResource(id = R.string.settings_read_reverse_volume),
             field = Settings.readWithVolumeKeysInverted.asMutableState(),
         )
+    }
+    val autoPage = Settings.autoPage.asMutableState()
+    SwitchChoice(
+        title = stringResource(id = R.string.pref_auto_page),
+        description = stringResource(id = R.string.pref_auto_page_summary),
+        field = autoPage,
+    )
+    AnimatedVisibility(visible = autoPage.value) {
+        Column {
+            val interval = Settings.autoPageInterval.asMutableState()
+            SliderChoice(
+                startSlot = { Text(text = stringResource(id = R.string.pref_auto_page_interval)) },
+                endSlot = { Text(text = "${interval.value}s") },
+                range = AutoPageController.MIN_INTERVAL_MS.toInt() / 1000..AutoPageController.MAX_INTERVAL_SECONDS,
+                field = interval,
+            )
+            SwitchChoice(
+                title = stringResource(id = R.string.pref_auto_page_loop),
+                field = Settings.autoPageLoop.asMutableState(),
+            )
+        }
     }
 }
