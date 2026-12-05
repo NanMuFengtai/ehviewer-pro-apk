@@ -92,6 +92,7 @@ pub fn natural_cmp_with_signed_char(a: &[u8], b: &[u8], signed: bool) -> Orderin
 mod tests {
     use super::*;
     #[test]
+    #[ignore = "baseline 8fdfb6c 不在本仓库历史里；重做基线前不启用"]
     fn original_oracle_all_pairs() {
         let oracle: serde_json::Value = serde_json::from_slice(
             &std::fs::read(crate::test_fixtures::fixture("sort-oracle.json")).unwrap(),
