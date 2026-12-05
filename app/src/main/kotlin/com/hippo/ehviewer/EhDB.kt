@@ -26,12 +26,14 @@ import com.ehviewer.core.database.EhDatabase
 import com.ehviewer.core.database.Schema17to18
 import com.ehviewer.core.database.Schema23to24
 import com.ehviewer.core.database.Schema24to25
+import com.ehviewer.core.database.Schema25to26
 import com.ehviewer.core.database.getDatabasePath
 import com.ehviewer.core.database.model.DownloadArtist
 import com.ehviewer.core.database.model.DownloadDirname
 import com.ehviewer.core.database.model.DownloadEntity
 import com.ehviewer.core.database.model.DownloadInfo
 import com.ehviewer.core.database.model.DownloadLabel
+import com.ehviewer.core.database.model.ExportJobEntity
 import com.ehviewer.core.database.model.Filter
 import com.ehviewer.core.database.model.GalleryEntity
 import com.ehviewer.core.database.model.HistoryInfo
@@ -74,7 +76,7 @@ object EhDB {
         val backup = backupBeforeMigration()
         return try {
             roomDb<EhDatabase>(DB_NAME) {
-                addMigrations(Schema17to18(), Schema23to24(), Schema24to25())
+                addMigrations(Schema17to18(), Schema23to24(), Schema24to25(), Schema25to26())
             }
         } catch (t: Throwable) {
             val dir = quarantineUnmigratableDatabase(t, backup)
@@ -423,6 +425,18 @@ object EhDB {
     suspend fun syncDeleteGallery(site: String, gid: Long) = db.galleryDao().deleteByKey(site, gid)
 
     suspend fun getAllFilter() = db.filterDao().list()
+
+    // ---------- 批量导出任务 ----------
+
+    suspend fun insertExportJob(job: ExportJobEntity): Long = db.exportJobDao().insert(job)
+
+    suspend fun updateExportJob(job: ExportJobEntity) = db.exportJobDao().upsert(job)
+
+    suspend fun loadExportJob(id: Long) = db.exportJobDao().load(id)
+
+    suspend fun recentExportJobs(limit: Int = 5) = db.exportJobDao().recent(limit)
+
+    suspend fun deleteExportJob(id: Long) = db.exportJobDao().delete(id)
 
     suspend fun addFilter(filter: Filter): Boolean {
         val existFilter = runCatching { db.filterDao().load(filter.text, filter.mode.field) }.getOrNull()

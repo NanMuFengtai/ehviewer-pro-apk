@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.NewLabel
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Reorder
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.CardDefaults
@@ -81,6 +82,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.stringResource
@@ -132,6 +134,7 @@ import com.hippo.ehviewer.ui.tools.awaitInputText
 import com.hippo.ehviewer.ui.tools.awaitSelectAction
 import com.hippo.ehviewer.ui.tools.awaitSelectItemWithCheckBox
 import com.hippo.ehviewer.ui.tools.awaitSingleChoice
+import com.hippo.ehviewer.util.awaitActivityResult
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
@@ -159,6 +162,40 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
     var fabHidden by remember { mutableStateOf(false) }
     val checkedInfoMap = remember { mutableStateMapOf<Long, DownloadInfo>() }
     val selectMode by rememberUpdatedState(checkedInfoMap.isNotEmpty())
+    val exportContext = LocalContext.current
+
+    // 批量导出：选目录 → 建任务 → 交给 WorkManager 跑，页面退出也不会断
+    suspend fun exportSelected(infoList: List<DownloadInfo>) {
+        val uri = with(exportContext) {
+            awaitActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree(), null)
+        } ?: return
+        runCatching {
+            exportContext.contentResolver.takePersistableUriPermission(
+                uri,
+                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            )
+        }
+        val items = infoList.map {
+            com.ehviewer.core.export.ExportItem(
+                site = it.site,
+                gid = it.gid,
+                title = it.title,
+                dirname = it.dirname,
+                pages = it.pages,
+            )
+        }
+        val jobId = com.hippo.ehviewer.export.ExportRunner.createJob(
+            items,
+            uri,
+            com.ehviewer.core.export.ConflictPolicy.RENAME,
+        )
+        com.hippo.ehviewer.export.ExportWorker.enqueue(exportContext, jobId)
+        android.widget.Toast.makeText(
+            exportContext,
+            "已排队导出 ${items.size} 本，可在「下载设置 → 导出记录」看进度与失败清单",
+            android.widget.Toast.LENGTH_LONG,
+        ).show()
+    }
     DrawerHandle(!selectMode && !searchBarExpanded)
 
     val density = LocalDensity.current
@@ -739,6 +776,10 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
                 val infoList = checkedInfoMap.takeAndClear()
                 confirmRemoveDownloadRange(infoList)
                 list.removeAll(infoList)
+            }
+            onClick(Icons.Default.Save) {
+                val infoList = checkedInfoMap.takeAndClear()
+                if (infoList.isNotEmpty()) runCatching { exportSelected(infoList.toList()) }
             }
             onClick(Icons.AutoMirrored.Default.DriveFileMove) {
                 val infoList = checkedInfoMap.takeAndClear()
