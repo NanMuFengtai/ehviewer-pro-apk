@@ -1,8 +1,5 @@
-package com.hippo.ehviewer.ui.reader
+package com.ehviewer.core.reader
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
 
 /**
@@ -12,6 +9,9 @@ import kotlinx.coroutines.delay
  * 单页、双页、双页反向都由 pager 自己保证方向，这里不需要知道阅读模式。
  *
  * [run] 的 [sleep] 参数是给单测注入假时钟的，生产走 [delay]。
+ *
+ * [playing] 是普通可变字段，不是 Compose state：core 不引 Compose，
+ * UI 侧（Android `ReaderScreen` / iOS）自己持有 `mutableStateOf` 并同步。
  */
 class AutoPageController(
     private var intervalMs: Long,
@@ -28,7 +28,7 @@ class AutoPageController(
         STOP,
     }
 
-    var playing by mutableStateOf(false)
+    var playing: Boolean = false
         private set
 
     fun start() {

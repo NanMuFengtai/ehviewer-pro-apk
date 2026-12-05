@@ -81,6 +81,8 @@ import arrow.core.raise.ensure
 import arrow.core.right
 import com.ehviewer.core.i18n.R
 import com.ehviewer.core.model.BaseGalleryInfo
+import com.ehviewer.core.reader.AutoPageController
+import com.ehviewer.core.reader.TwoPagePager
 import com.ehviewer.core.ui.util.Await
 import com.ehviewer.core.ui.util.asyncInVM
 import com.ehviewer.core.ui.util.rememberSystemUiController
@@ -324,10 +326,17 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
         autoPageController.setIntervalMs(autoPageInterval * 1000L)
         autoPageController.setLoop(autoPageLoop)
     }
-    val autoPagePlaying = autoPageController.playing
+    // core 的 AutoPageController 是纯逻辑（playing 是普通 var，不带 Compose state），
+    // 这里镜像一份 Compose state 供 UI 重组
+    var autoPagePlaying by remember { mutableStateOf(autoPageController.playing) }
     var autoPageHint by remember { mutableStateOf<String?>(null) }
+    fun startAutoPage() {
+        autoPageController.start()
+        autoPagePlaying = true
+    }
     fun stopAutoPage(message: String) {
         autoPageController.pause()
+        autoPagePlaying = false
         autoPageHint = message
     }
     val isAutoPagePlaying by rememberUpdatedState(autoPagePlaying)
@@ -361,6 +370,8 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
             },
         )
         if (reachedEnd) autoPageHint = "已到最后一页"
+        // run 结束时控制器自己已经 pause 了（到末尾或被暂停），这里同步 UI state
+        autoPagePlaying = false
     }
     // 音量键：Compose 的 onPreviewKeyEvent 收不到系统音量键（WindowManager 先消费），
     // 所以在 MainActivity.dispatchKeyEvent 里拦，这里只负责注册/注销和翻页动作。
@@ -370,7 +381,10 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
             if (!volumeKeysEnabled || appbarVisible) return false
             val direction = volumeKeyAction(keyCode, volumeKeysInverted) ?: return false
             // 音量键翻页算手动操作：先暂停自动翻页
-            if (autoPageController.playing) autoPageController.pause()
+            if (autoPagePlaying) {
+                autoPageController.pause()
+                autoPagePlaying = false
+            }
             if (volumeKeyHintEnabled) {
                 autoPageHint = if (direction == PageTurnDirection.NEXT) "音量键：下一页" else "音量键：上一页"
             }
@@ -597,7 +611,7 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
             visible = appbarVisible,
             autoPagePlaying = autoPagePlaying,
             onToggleAutoPage = {
-                if (autoPagePlaying) stopAutoPage("自动翻页已暂停") else autoPageController.start()
+                if (autoPagePlaying) stopAutoPage("自动翻页已暂停") else startAutoPage()
             },
             title = pageLoader.title,
             isRtl = effectiveReadingMode == ReadingModeType.RIGHT_TO_LEFT ||
