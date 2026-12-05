@@ -573,6 +573,7 @@
     <string name="pref_auto_page_summary">Start automatically when opening the reader. You can also toggle it in the reader\'s bottom bar.</string>
     <string name="pref_auto_page_interval">Interval</string>
     <string name="pref_auto_page_loop">Loop back to the first page</string>
+    <string name="pref_volume_key_hint">Show a hint when turning pages with volume keys</string>
     <string name="pager_viewer">Paged</string>
     <string name="pref_fullscreen">Fullscreen</string>
     <string name="pref_cutout_short">Show content in cutout area</string>

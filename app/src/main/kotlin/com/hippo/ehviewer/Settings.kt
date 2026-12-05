@@ -230,6 +230,9 @@ object Settings : DataStorePreferences(null) {
     val pageTransitions = boolPref("pref_enable_transitions_key", true)
     val readWithVolumeKeys = boolPref("reader_volume_keys", false)
     val readWithVolumeKeysInverted = boolPref("reader_volume_keys_inverted", false)
+
+    /** 音量键翻页时在顶部闪一条提示（「音量键：上一页/下一页」）。 */
+    val volumeKeyHint = boolPref("reader_volume_key_hint", true)
     val grayScale = boolPref("pref_grayscale", false)
     val invertedColors = boolPref("pref_inverted_colors", false)
     val readerWebtoonNav = intPref("reader_navigation_mode_webtoon", 0)
