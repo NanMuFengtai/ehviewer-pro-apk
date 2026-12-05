@@ -87,19 +87,55 @@ join: ('eh', 102, '中文测试画廊二 巨乳')
 - 详情 4380650：18 頁 / 作者 fei / english / doujinshi。
 - 阅读器：`1/18` → **向右滑（150→950）→ `2/18`** → **点左缘 → `3/18`**，与渔夫修复分支的口径一致。
 
-## 七、CI（run 47558279923）
+## 七、CI（run 47558279923）：签名那步修好了，但构建步骤红在两个别的原因
 
-签名那步的修复生效：
+签名修复**生效**：
 
 ```
 ✓ Detect signing secrets
 - Restore original signing for trusted builds      ← 无 secrets 时跳过，不再挂
-* Check, test, lint and build                      ← 真跑起来了
+X Check, test, lint and build                      ← 真跑起来了，跑了 10m49s
 ```
 
-前面几步（Rust format/测试/Clippy、verification 工具、架构检查）全绿。
+`Check, test, lint and build` 失败（15m34s 整体失败），两个原因：
 
-## 八、复现
+### 7.1 `:app:lintRelease` 6 个 lint error（代码问题）
+
+```
+app/src/main/kotlin/com/hippo/ehviewer/ui/screen/UpdateScreen.kt:148
+  Error: Reading locale in a non-observable way in a composable function [NonObservableLocale]
+app/src/main/kotlin/com/hippo/ehviewer/ui/settings/LogScreen.kt:182 / 229 / 248 / 256 / 269
+  Error: Querying resource values using LocalContext.current is not configuration-aware
+  [LocalContextGetResourceValueCall]
+```
+
+共 6 errors / 72 warnings / 14 hints，全文在 `qa-evidence/ci-artifacts/app/build/reports/lint-results-release.txt`（从 CI 的 verification-reports artifact 拉的）。
+修法：`Locale.getDefault()` 换 `LocalLocale.current.platformLocale`；`LocalContext.current.resources.getString(...)` 换 `LocalResources.current`/`stringResource`。
+
+### 7.2 配置缓存阶段 `git` 退出 128（版本号基准提交不在远端）
+
+```
+Configuration cache problems found in this build.
+- Build file 'app/build.gradle.kts': failed to compute value with custom source
+  'ProcessOutputValueSource' (output of the external process 'git'):
+  Process 'command 'git'' finished with non-zero exit value 128
+```
+
+`app/build.gradle.kts` 用 `git rev-list --count e32f0d6..HEAD` 算 versionCode。
+`e32f0d6` 这个对象**只在本地存在**（`git branch -r --contains e32f0d6` 为空），CI 上 `git rev-list` 直接 128 → 配置缓存报错 → 整个构建失败。
+修法二选一：把 `e32f0d6` 所在历史推到远端；或 CI 传 `-PciBuild`（`app/build.gradle.kts` 里有这个开关，传了就不查 git、用固定值）。
+
+> 注意：`runCatching{}.getOrDefault(0)` 挡不住这个错误——它是配置缓存对 provider 的求值失败，不是普通异常。
+
+## 八、FTS 的验证口径（说明白）
+
+数据库层逐项验证通过（中文整词 `巨乳`、前缀 `中文*`、整串、join 取标题都对，见第四节）。
+App 层这轮没走到本地搜索：历史页/收藏页顶栏的搜索框接的是**全局搜索**（输入后弹出 `o:/p:/g:` 建议并跳 E 站结果），不是本地 FTS 过滤。
+代码里 `HistoryScreen.kt:87` 确实调 `EhDB.searchHistory(keyword)`（走 `GALLERIES_FTS MATCH`），但没找到能触发它的独立入口。
+即：**迁移后的 FTS 数据是好的，UI 上暂时没有可点的本地搜索入口**——要仓库确认这是设计如此还是漏了入口。
+
+
+## 九、复现
 
 ```powershell
 # 1) 旧包装好、造数据（本次用 SQLite 直写，字段见 v23 建表语句）
