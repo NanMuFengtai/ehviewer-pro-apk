@@ -10,7 +10,7 @@ import kotlin.io.path.fileSize
 import kotlin.io.path.writeText
 
 fun snapshotPlan(metadata: Map<String, Any?>): List<Pair<ApkInput, String>> {
-    val inputs = apkInputs(metadata, "moe.tarsin.ehviewer")
+    val inputs = apkInputs(metadata, APP_ID)
     val version = inputs.first().version
     require(Regex("(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)-SNAPSHOT").matches(version)) { "Expected a CI SNAPSHOT version" }
     val base = version.removeSuffix("-SNAPSHOT")
