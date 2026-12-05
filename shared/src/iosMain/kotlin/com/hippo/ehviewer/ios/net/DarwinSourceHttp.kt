@@ -39,8 +39,16 @@ class DarwinSourceHttp(
             client.get(url) {
                 defaultHeaders.forEach { (name, value) -> header(name, value) }
                 headers.forEach { (name, value) -> header(name, value) }
-                // 契约要求头名小写；这里只在发送时统一，取值仍由 core 用 header() 读
-                if (range != null) header("Range", "bytes=${range.first}-${range.last}")
+                if (range != null) {
+                    // 契约要求头名小写；这里只在发送时统一，取值仍由 core 用 header() 读
+                    header("Range", "bytes=${range.first}-${range.last}")
+                    // 关键：带 Range 时必须显式关掉压缩。
+                    // NSURLSession 默认会协商 gzip，而服务端对压缩后的字节做区间切片，
+                    // 拿回来的是半截 gzip 流 —— 轻则只解出几字节（nozomi 返回 206/5B），
+                    // 重则直接 NSURLError -1015「无法解码原始数据」。
+                    // OkHttp 是自动在 Range 请求上去掉 Accept-Encoding 的，所以 Android 侧没这个问题。
+                    header("Accept-Encoding", "identity")
+                }
             }
         } catch (e: CancellationException) {
             throw e
