@@ -1,6 +1,8 @@
 # hitomi 在 iOS 侧：接入状态与双端差异清单
 
-状态：**接入骨架已完成，端到端等 core 的 hitomi 实现合入**（2026-12-06，分支 `feat/hitomi-ios-shared`）。
+状态：**已接入并在 macOS runner 上跑通**（2026-12-06，main = debdfc2，分支 `chore/ios-sync-20261206`）。
+列表 25 本、详情 4380650（18 页）、阅读器第 1 页、`female:sole female` 搜索四项都有模拟器实拍。
+
 这份文档回答两件事：iOS 侧这轮到底做了什么；Android 与 iOS 在 hitomi 上哪些地方必然不一样。
 
 ---
@@ -150,7 +152,7 @@ D:/dev/android-toolchain/gradle/gradle-9.7.1/bin/gradle.bat \
 
 `ios-hitomi-smoke.yml`（本批新增，专验 H 站）：
 Kotlin framework（simulator arm64）→ XcodeGen → xcodebuild → 模拟器里依次用
-`DSH_SMOKE_ROUTE=hitomi / hitomi-detail / hitomi-read` 启动三次，各自截图，并抓
+`DSH_SMOKE_ROUTE=hitomi / hitomi-detail / hitomi-read / hitomi-search` 依次启动四次，各自截图，并抓
 `ios-diag.log`（`DSH_DIAG=1` 时记录每条 hitomi 请求的状态/字节数/耗时/异常）。
 
 ```bash
@@ -159,7 +161,6 @@ gh run view <run-id> --log
 ```
 
 **本批实测记录（run 47556985764，SUCCESS）**
-
 | 检查 | 结果 |
 |---|---|
 | `:shared:linkDebugFrameworkIosSimulatorArm64` | BUILD SUCCESSFUL |
@@ -170,6 +171,22 @@ gh run view <run-id> --log
 | 阅读器 | 第 1 页原图整幅渲染（说明 `SourceImage.headers` 的 Referer 在阅读器同样生效） |
 | 请求统计（ios-diag.log） | `galleries/*.js` 26 次（列表 25 + 详情 1），**0 错误** |
 | nozomi Range | `range=0..99 → 206 100B 252ms`（修 Accept-Encoding 前是 `206 5B`） |
+
+**同步新 main 后的复验（run 47565379665，main = debdfc2，SUCCESS）**
+
+main 这轮合入了 core 的 hitomi 搜索语法（`female:` / `artist:` / `language:` 命名空间）、封面磁盘缓存、Room v24。
+iOS 走同一份 core，所以整条链重跑了一遍，并新增搜索冒烟：
+
+| 检查 | 结果 |
+|---|---|
+| `:shared:linkDebugFrameworkIosSimulatorArm64` | `BUILD SUCCESSFUL in 13m 02s` |
+| 四次启动 | `PROCESS_ALIVE(hitomi)` / `hitomi-detail` / `hitomi-read` / `hitomi-search` |
+| H 站列表 | 25 本 2 列网格，封面全部出图 |
+| 详情 4380650 | 18 页 / fei / original / english / doujinshi |
+| 阅读器 | 第 1 页整幅 |
+| **搜索 `female:sole female`** | 搜索框预填、结果整屏出卡，走的是 `n/tag/female%3Asole%20female-all.nozomi`（1.96 MB，496ms），说明 **core 的命名空间语法在 iOS 上是通的** |
+| 请求统计（ios-diag.log） | `galleries/*.js` 52 次（列表 25 + 详情 1 + 搜索 25 + 阅读器 1），**0 错误** |
+| 崩溃报告 | 无 |
 
 **Android 没被 core 改动带崩**（上一批实测）：`:app:compileDebugKotlin` BUILD SUCCESSFUL 2m 31s。
 
