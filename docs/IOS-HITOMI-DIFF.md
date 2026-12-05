@@ -133,8 +133,11 @@ D:/dev/android-toolchain/gradle/gradle-9.7.1/bin/gradle.bat \
 | 1 | CI run 47545069718 里 `:core:common:compileKotlinIosSimulatorArm64` = **NO-SOURCE**；shared 里 `import com.ehviewer.core.*` 全部 `Unresolved reference: ehviewer`（macOS 上与 Windows 上一样报） | `MultiplatformLibraryConventionPlugin` 用的 `applyHierarchyTemplate {}` 是**从零定义一套层级模板**，只声明了 `common → jvm`，`native/ios` 的源集关联被丢掉了 | 换成 `applyDefaultHierarchyTemplate {}`（在默认模板上追加 jvm 组） |
 | 2 | 修完 #1 后立刻露出：`No matching variant of com.squareup.logcat:logcat:0.4`（consumer 要 `platform.type=native`） | `core/common` 的 commonMain 依赖了只有 JVM 变体的 `logcat` | `Logcat.kt` 挪到 `core/common/src/androidMain`（core 零调用、只有 app 用），依赖从 commonMain 移到 androidMain |
 
-两个修法都在 commit `5510492`，只碰 `build-logic` 和 `core/common`，app 侧 import 路径不变。
+| 3 | 修完 #1/#2 后 core 第一次开始编 iOS 源文件，又露出存量问题（CI run 47546084414）：`SourceHttp.kt:29` `ByteArray.toString(Charsets.UTF_8)` 是 JVM 扩展、`CoroutinesExtensions.kt:20,27` `Dispatchers.IO` 在 Native 上是 internal、`Paths.ios.kt` 拿 okio 的 `FileSystem.source()` 去接 `kotlinx.io` 的 `Source/Sink`（类型对不上） | core 的 `iosMain` / commonMain 从没被真正编译过，写的时候没验证 | `decodeToString()`；新增 `expect/actual ioDispatcher`（android=IO，ios=Default）；`Paths.ios.kt` 改用 `kotlinx.io.files.SystemFileSystem` |
+
+两个修法都在 commit `5510492` + `1959957`，只碰 `build-logic` 和 `core/common`，app 侧 import 路径不变、Android 行为不变（`ioDispatcher` 在 android 上仍是 `Dispatchers.IO`）。
 **这是 shared ↔ core 协作的前提**：不修，iOS 侧一行 core 代码都引用不了，任何「iOS 复用 core」的方案都不成立。
+建议这两个 commit 单独 cherry-pick 先合，和 hitomi 功能代码解耦。
 
 > 本地 Windows 还有一个只属于本机的问题：aliyun 镜像缺 `arrow-resilience-iosarm64-2.2.3-metadata.jar`
 > （Maven Central 上有这个文件，CI 直连能解析），所以本地 `compileCommonMainKotlinMetadata` 仍会被它挡住。
@@ -149,6 +152,24 @@ gh workflow run ios-smoke.yml --ref feat/hitomi-ios-shared
 gh run list --workflow=ios-smoke.yml --limit 1
 gh run view <run-id> --log-failed
 ```
+
+**本轮实测记录（run 47546893216，SUCCESS）**
+
+| 检查 | 结果 |
+|---|---|
+| `:shared:linkDebugFrameworkIosSimulatorArm64` | `BUILD SUCCESSFUL in 10m 32s`（含 core:common 的 iOS 编译） |
+| xcodebuild（simulator, Debug） | 通过，产出 `EhViewer.app` |
+| 模拟器安装 + 启动 | `PROCESS_ALIVE`（启动 25s 后进程仍在） |
+| 崩溃报告 | 无（`DiagnosticReports` 与模拟器 `.ips` 均为空） |
+| 截图 | 列表页正常渲染，E 站首屏 6 张封面出图，分类角标正常 |
+
+失败的三轮也留了记录，可供对照：
+
+| run | 失败点 | 结论 |
+|---|---|---|
+| 47545069718 | `import com.ehviewer.core` 全部未解析 | core 的 iOS 编译是 NO-SOURCE（§6.2 #1） |
+| 47546084414 | `logcat` 无 native 变体 | §6.2 #2 |
+| （中间一轮本地） | `arrow-resilience-iosarm64` metadata jar | 仅本机镜像缺，Central 有 |
 
 ### 6.3 真机/模拟器上人工点验（需要一台 Mac 或能装包的设备）
 
