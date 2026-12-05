@@ -20,7 +20,9 @@ object HitomiHttp : SourceHttp {
     private val client = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
-        .callTimeout(30, TimeUnit.SECONDS)
+        // 单条命名空间查询已改成按页 Range（一页 100 字节），但多词/排除仍可能拉整份
+        // index（chinese 约 800KB），慢链路 + 代理下 30s 会顶到 callTimeout，放到 45s。
+        .callTimeout(45, TimeUnit.SECONDS)
         .followRedirects(true)
         .build()
 
