@@ -9,10 +9,10 @@ fun main(args: Array<String>) {
         "bytecode" -> verifyBytecode()
         "native-sources" -> verifyNativeSources()
         "apks" -> {
-            if (options.has("--test-signing")) require(apkInputs(readJson(root.resolve(options.positional.single()).resolve("output-metadata.json")), "moe.tarsin.ehviewer").all { it.version.endsWith("-SNAPSHOT") }) { "Test signing is allowed only for CI snapshots" }
-            verifyApks(root.resolve(options.positional.single()), tools(), options.get("--application-id", "moe.tarsin.ehviewer"), !options.has("--debug") && !options.has("--test-signing"), if (options.has("--version-code")) options.get("--version-code").toInt() else null, if (options.has("--abi")) setOf(options.get("--abi")) else abis.keys + "universal")
+            if (options.has("--test-signing")) require(apkInputs(readJson(root.resolve(options.positional.single()).resolve("output-metadata.json")), APP_ID).all { it.version.endsWith("-SNAPSHOT") }) { "Test signing is allowed only for CI snapshots" }
+            verifyApks(root.resolve(options.positional.single()), tools(), options.get("--application-id", APP_ID), !options.has("--debug") && !options.has("--test-signing"), if (options.has("--version-code")) options.get("--version-code").toInt() else null, if (options.has("--abi")) setOf(options.get("--abi")) else abis.keys + "universal")
         }
-        "diagnostics" -> verifyDiagnostics(options.path("--symbols", "app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip"), options.path("--apk-dir", "app/build/outputs/apk/release"), tools())
+        "diagnostics" -> verifyDiagnostics(options.path("--symbols", "app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip"), options.path("--apk-dir", "app/build/outputs/apk/release"), tools(), applicationId = options.get("--application-id", APP_ID))
         "prepare-release" -> prepareRelease(options.path("--apk-dir", "app/build/outputs/apk/release"), tools(), options.path("--output"), options.path("--private-dir"), options.get("--tag"), options.get("--retention-days", "180").toInt(), if (options.has("--abi")) setOf(options.get("--abi")) else abis.keys + "universal")
         "prepare-snapshot" -> prepareSnapshot(options.path("--apk-dir", "app/build/outputs/apk/release"), tools(), options.path("--output"), options.has("--test-signing"), if (options.has("--private-dir")) options.path("--private-dir") else null)
         "combine-release" -> combineRelease(options.path("--parts"), tools(), options.path("--output"), options.get("--tag"))

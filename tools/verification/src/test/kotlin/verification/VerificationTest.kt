@@ -57,7 +57,7 @@ class VerificationTest {
     }
     private fun metadata(): MutableMap<String, Any?> = mutableMapOf(
         "artifactType" to mapOf("type" to "APK"),
-        "applicationId" to "moe.tarsin.ehviewer",
+        "applicationId" to APP_ID,
         "elements" to (abis.keys + "universal").map { abi ->
             mutableMapOf<String, Any?>(
                 "filters" to if (abi == "universal") emptyList<Any>() else listOf(mapOf("filterType" to "ABI", "value" to abi)),
@@ -126,9 +126,9 @@ class VerificationTest {
         (abis.keys + "universal").forEach { abi ->
             val data = metadata()
             data["elements"] = elements(data).filter { it["outputFile"] == "app-$abi-release.apk" }
-            assertEquals(abi, apkInputs(data, "moe.tarsin.ehviewer", setOf(abi)).single().abi)
-            rejects { apkInputs(data, "moe.tarsin.ehviewer") }
-            rejects { apkInputs(data, "moe.tarsin.ehviewer", setOf("x86")) }
+            assertEquals(abi, apkInputs(data, APP_ID, setOf(abi)).single().abi)
+            rejects { apkInputs(data, "other.app") }
+            rejects { apkInputs(data, APP_ID, setOf("x86")) }
         }
     }
 

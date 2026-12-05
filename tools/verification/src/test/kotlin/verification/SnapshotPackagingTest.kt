@@ -7,7 +7,7 @@ import org.junit.Test
 class SnapshotPackagingTest {
     private fun metadata(version: String = "2.34.56-SNAPSHOT", architectures: Set<String> = abis.keys + "universal"): Map<String, Any?> = mapOf(
         "artifactType" to mapOf("type" to "APK"),
-        "applicationId" to "moe.tarsin.ehviewer",
+        "applicationId" to APP_ID,
         "elements" to architectures.map { abi ->
             mapOf("filters" to if (abi == "universal") emptyList() else listOf(mapOf("filterType" to "ABI", "value" to abi)), "outputFile" to "app-$abi-release.apk", "versionName" to version, "versionCode" to 123)
         },
