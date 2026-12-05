@@ -1,0 +1,138 @@
+package com.hippo.ehviewer.ui.reader
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class TwoPagePagerTest {
+    @Test
+    fun emptyGalleryHasNoScreens() {
+        val pager = TwoPagePager(pageCount = 0)
+        assertEquals(0, pager.screenCount)
+        assertEquals(emptyList<Int>(), pager.pagesAt(0))
+        assertEquals(0, pager.pageToScreen(0))
+    }
+
+    @Test
+    fun singlePageCoverAlone() {
+        val pager = TwoPagePager(pageCount = 1)
+        assertEquals(1, pager.screenCount)
+        assertEquals(listOf(0), pager.pagesAt(0))
+        assertEquals(0, pager.pageToScreen(0))
+    }
+
+    @Test
+    fun twoPagesCoverAlone() {
+        val pager = TwoPagePager(pageCount = 2)
+        assertEquals(2, pager.screenCount)
+        assertEquals(listOf(0), pager.pagesAt(0))
+        assertEquals(listOf(1), pager.pagesAt(1))
+        assertEquals(1, pager.pageToScreen(1))
+    }
+
+    @Test
+    fun threePagesCoverAlone() {
+        val pager = TwoPagePager(pageCount = 3)
+        assertEquals(2, pager.screenCount)
+        assertEquals(listOf(0), pager.pagesAt(0))
+        assertEquals(listOf(1, 2), pager.pagesAt(1))
+        assertEquals(1, pager.pageToScreen(1))
+        assertEquals(1, pager.pageToScreen(2))
+    }
+
+    @Test
+    fun eighteenPagesCoverAlone() {
+        val pager = TwoPagePager(pageCount = 18)
+        assertEquals(10, pager.screenCount)
+        assertEquals(listOf(0), pager.pagesAt(0))
+        assertEquals(listOf(1, 2), pager.pagesAt(1))
+        assertEquals(listOf(3, 4), pager.pagesAt(2))
+        assertEquals(listOf(17), pager.pagesAt(9))
+        assertEquals(9, pager.pageToScreen(17))
+    }
+
+    @Test
+    fun eighteenPagesNoCoverAlone() {
+        val pager = TwoPagePager(pageCount = 18, coverAlone = false)
+        assertEquals(9, pager.screenCount)
+        assertEquals(listOf(0, 1), pager.pagesAt(0))
+        assertEquals(listOf(16, 17), pager.pagesAt(8))
+        assertEquals(0, pager.pageToScreen(1))
+        assertEquals(8, pager.pageToScreen(16))
+    }
+
+    @Test
+    fun nineteenPagesNoCoverAloneTailIsSingle() {
+        val pager = TwoPagePager(pageCount = 19, coverAlone = false)
+        assertEquals(10, pager.screenCount)
+        assertEquals(listOf(18), pager.pagesAt(9))
+        assertEquals(9, pager.pageToScreen(18))
+    }
+
+    @Test
+    fun reversedSwapsOrderWithinScreen() {
+        val ltr = TwoPagePager(pageCount = 18, reversed = false)
+        val rtl = TwoPagePager(pageCount = 18, reversed = true)
+        assertEquals(listOf(1, 2), ltr.pagesAt(1))
+        assertEquals(listOf(2, 1), rtl.pagesAt(1))
+        // 封面和末屏只有一页，反转不影响
+        assertEquals(listOf(0), rtl.pagesAt(0))
+        assertEquals(listOf(17), rtl.pagesAt(9))
+        // 分屏本身不受反转影响
+        assertEquals(ltr.screenCount, rtl.screenCount)
+        assertEquals(ltr.pageToScreen(7), rtl.pageToScreen(7))
+    }
+
+    @Test
+    fun pageToScreenRoundTrip() {
+        listOf(true, false).forEach { coverAlone ->
+            listOf(false, true).forEach { reversed ->
+                val pager = TwoPagePager(pageCount = 37, coverAlone = coverAlone, reversed = reversed)
+                (0 until 37).forEach { page ->
+                    val screen = pager.pageToScreen(page)
+                    assertTrue(
+                        "page $page (coverAlone=$coverAlone, reversed=$reversed) 应落在 $screen 屏",
+                        page in pager.pagesAt(screen),
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun everyScreenCoveredExactlyOnce() {
+        listOf(true, false).forEach { coverAlone ->
+            val pageCount = 37
+            val pager = TwoPagePager(pageCount = pageCount, coverAlone = coverAlone)
+            val seen = mutableListOf<Int>()
+            (0 until pager.screenCount).forEach { screen -> seen += pager.pagesAt(screen) }
+            assertEquals((0 until pageCount).toList(), seen.sorted())
+            assertEquals(pageCount, seen.size)
+            assertEquals(pageCount, seen.distinct().size)
+        }
+    }
+
+    @Test
+    fun outOfRangeScreensAreEmpty() {
+        val pager = TwoPagePager(pageCount = 18)
+        assertEquals(emptyList<Int>(), pager.pagesAt(-1))
+        assertEquals(emptyList<Int>(), pager.pagesAt(10))
+    }
+
+    @Test
+    fun pageToScreenClampsOutOfRange() {
+        val pager = TwoPagePager(pageCount = 18)
+        assertEquals(0, pager.pageToScreen(-5))
+        assertEquals(9, pager.pageToScreen(999))
+    }
+
+    @Test
+    fun screenToFirstPageUsesReadingOrder() {
+        val rtl = TwoPagePager(pageCount = 18, reversed = true)
+        // 反向阅读时 pagesAt(1) = [2, 1]，进度仍取逻辑上靠前的第 1 页（0-based 的 1）
+        assertEquals(1, rtl.screenToFirstPage(1))
+        assertEquals(0, rtl.screenToFirstPage(0))
+        val empty = TwoPagePager(pageCount = 0)
+        assertEquals(0, empty.screenToFirstPage(0))
+    }
+}
