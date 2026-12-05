@@ -1,5 +1,7 @@
 package com.hippo.ehviewer
 
+import com.ehviewer.core.model.SiteKey
+
 /**
  * 内容源常量。
  *
@@ -19,4 +21,16 @@ object Sites {
     fun isJm(value: Int) = value == JM
 
     fun isHitomi(value: Int) = value == HITOMI
+
+    /**
+     * 内容源 Int → 数据库里的站点标识（[com.ehviewer.core.model.SiteKey]）。
+     *
+     * 所有「按 gid 查库」的调用点都要经过它拿 site，不要手写字符串常量。
+     */
+    fun keyOf(value: Int) = when (value) {
+        NHENTAI -> SiteKey.NHENTAI
+        JM -> SiteKey.JM
+        HITOMI -> SiteKey.HITOMI
+        else -> SiteKey.EH
+    }
 }

@@ -477,7 +477,7 @@ object EhEngine {
         if (needApi) fillGalleryListByApi(this@fillInfo, url)
         if (filter) removeAllSuspend { filterUploader(it) || filterTag(it) || filterTagNamespace(it) }
         forEach {
-            if (it.favoriteSlot == GalleryInfo.NOT_FAVORITED && EhDB.containLocalFavorites(it.gid)) {
+            if (it.favoriteSlot == GalleryInfo.NOT_FAVORITED && EhDB.containLocalFavorites(it.site, it.gid)) {
                 it.favoriteSlot = GalleryInfo.LOCAL_FAVORITED
             }
             if (!needApi) it.generateSLang()

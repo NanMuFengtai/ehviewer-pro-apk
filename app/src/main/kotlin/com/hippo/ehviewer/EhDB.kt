@@ -15,6 +15,7 @@
  */
 package com.hippo.ehviewer
 
+import android.database.sqlite.SQLiteDatabase
 import androidx.room.execSQL
 import androidx.room.immediateTransaction
 import androidx.room.useWriterConnection
@@ -23,6 +24,7 @@ import arrow.fx.coroutines.resourceScope
 import com.ehviewer.core.data.model.asEntity
 import com.ehviewer.core.database.EhDatabase
 import com.ehviewer.core.database.Schema17to18
+import com.ehviewer.core.database.Schema23to24
 import com.ehviewer.core.database.getDatabasePath
 import com.ehviewer.core.database.model.DownloadArtist
 import com.ehviewer.core.database.model.DownloadDirname
@@ -39,15 +41,115 @@ import com.ehviewer.core.database.roomDb
 import com.ehviewer.core.files.delete
 import com.ehviewer.core.files.sendTo
 import com.ehviewer.core.model.GalleryInfo
+import com.ehviewer.core.util.logcat
 import com.hippo.ehviewer.download.DownloadManager
+import java.io.File
 import kotlinx.coroutines.flow.Flow
 import okio.Path
+import splitties.init.appCtx
 
 object EhDB {
     private const val DB_NAME = "eh.db"
-    private val db = roomDb<EhDatabase>(DB_NAME) {
-        addMigrations(Schema17to18())
+
+    /** 迁移前的备份目录（filesDir 下，不占用户可见空间）。 */
+    private const val BACKUP_DIR = "migration-backup"
+
+    private val db: EhDatabase by lazy { openDatabase() }
+
+    /**
+     * 迁移失败时的现场。
+     *
+     * 不做「失败就崩在启动页」：先尽力把旧库整份备份，再把无法升级的库文件挪进备份目录、
+     * 用空库顶上。这样 App 还能启动，用户可以在「高级设置 → 导入数据库」里把备份导回来，
+     * 日志里也能看到真正的原因。真丢了数据也不是无解——备份就在底下。
+     */
+    @Volatile
+    var migrationFailure: MigrationFailure? = null
+        private set
+
+    data class MigrationFailure(val message: String, val backupDir: String)
+
+    private fun openDatabase(): EhDatabase {
+        val backup = backupBeforeMigration()
+        return try {
+            roomDb<EhDatabase>(DB_NAME) {
+                addMigrations(Schema17to18(), Schema23to24())
+            }
+        } catch (t: Throwable) {
+            val dir = quarantineUnmigratableDatabase(t, backup)
+            migrationFailure = MigrationFailure(
+                message = t.message ?: t.javaClass.simpleName,
+                backupDir = dir,
+            )
+            logcat(TAG) { "Database migration failed: ${t.message}; backup at $dir" }
+            roomDb<EhDatabase>(DB_NAME) {
+                addMigrations(Schema17to18(), Schema23to24())
+            }
+        }
     }
+
+    /**
+     * 迁移前把当前库整份拷走。
+     *
+     * 顺序很重要：先 `PRAGMA wal_checkpoint(FULL)` 把 WAL 里的新数据并回主文件，再拷 `.db`，
+     * 否则备份出来的是「少最后一截」的库。拷不动就跳过——备份失败不能挡住 App 启动。
+     */
+    private fun backupBeforeMigration(): String? {
+        val dbFile = getDatabasePath(DB_NAME).toFile()
+        if (!dbFile.exists()) return null
+        val version = readUserVersion(dbFile)
+        // 只在「确实需要升级」时备份；已是 24 或空库不折腾
+        if (version < 1 || version > 23) return null
+        return runCatching {
+            checkpointWal(dbFile)
+            val root = File(appCtx.filesDir, BACKUP_DIR)
+            if (!root.isDirectory) root.mkdirs()
+            val target = File(root, "v$version-${System.currentTimeMillis()}")
+            if (!target.isDirectory) target.mkdirs()
+            dbFile.copyTo(File(target, DB_NAME), overwrite = true)
+            // WAL/SHM 一起拷：恢复时三个文件要在同一个目录里，单拷主文件会丢最后几次提交
+            File("${dbFile.path}-wal").takeIf { it.exists() }?.copyTo(File(target, "$DB_NAME-wal"), overwrite = true)
+            File("${dbFile.path}-shm").takeIf { it.exists() }?.copyTo(File(target, "$DB_NAME-shm"), overwrite = true)
+            // 只留最近两份，别把用户存储吃满
+            root.listFiles()?.sortedByDescending { it.name }?.drop(2)?.forEach { it.deleteRecursively() }
+            target.absolutePath
+        }.onFailure {
+            logcat(TAG) { "Pre-migration backup failed: ${it.message}" }
+        }.getOrNull()
+    }
+
+    private fun readUserVersion(dbFile: File): Int = runCatching {
+        SQLiteDatabase.openDatabase(dbFile.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+            db.rawQuery("PRAGMA user_version", null).use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else 0 }
+        }
+    }.getOrDefault(0)
+
+    private fun checkpointWal(dbFile: File) {
+        runCatching {
+            SQLiteDatabase.openDatabase(dbFile.absolutePath, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+                db.rawQuery("PRAGMA wal_checkpoint(FULL)", null).use { it.moveToFirst() }
+            }
+        }.onFailure { logcat(TAG) { "wal_checkpoint failed: ${it.message}" } }
+    }
+
+    /** 把升级不了的库挪进备份目录（保留现场），返回目录路径。 */
+    private fun quarantineUnmigratableDatabase(t: Throwable, backup: String?): String {
+        val dir = backup?.let(::File) ?: File(appCtx.filesDir, BACKUP_DIR).apply { mkdirs() }
+        val stamp = File(dir, "failed-${System.currentTimeMillis()}")
+        return runCatching {
+            stamp.mkdirs()
+            val dbFile = getDatabasePath(DB_NAME).toFile()
+            dbFile.takeIf { it.exists() }?.renameTo(File(stamp, DB_NAME))
+            File("${dbFile.path}-wal").takeIf { it.exists() }?.renameTo(File(stamp, "$DB_NAME-wal"))
+            File("${dbFile.path}-shm").takeIf { it.exists() }?.renameTo(File(stamp, "$DB_NAME-shm"))
+            stamp.absolutePath
+        }.getOrElse {
+            logcat(TAG) { "Quarantine failed: ${it.message}; original due to ${t.message}" }
+            dir.absolutePath
+        }
+    }
+
+    private const val TAG = "EhDB"
 
     suspend fun putGalleryInfo(galleryInfo: GalleryEntity) {
         db.galleryDao().upsert(galleryInfo)
@@ -61,18 +163,14 @@ object EhDB {
         db.galleryDao().update(galleryInfoList)
     }
 
-    suspend fun updateGalleryPageCount(gid: Long, pages: Int) = db.galleryDao().updatePageCount(gid, pages)
+    suspend fun updateGalleryPageCount(site: String, gid: Long, pages: Int) = db.galleryDao().updatePageCount(site, gid, pages)
 
-    fun getReadProgressFlow(gid: Long) = db.progressDao().getPageFlow(gid)
-    suspend fun getReadProgress(gid: Long) = db.progressDao().getPage(gid)
-    suspend fun putReadProgress(gid: Long, page: Int) = db.progressDao().upsert(ProgressInfo(gid, page))
+    fun getReadProgressFlow(site: String, gid: Long) = db.progressDao().getPageFlow(site, gid)
+    suspend fun getReadProgress(site: String, gid: Long) = db.progressDao().getPage(site, gid)
+    suspend fun putReadProgress(site: String, gid: Long, page: Int) = db.progressDao().upsert(ProgressInfo(site = site, gid = gid, page = page))
     suspend fun clearProgressInfo() = db.progressDao().deleteAll()
 
-    suspend fun getAllDownloadInfo() = db.downloadsDao().joinList().onEach {
-        if (it.state == DownloadInfo.STATE_WAIT || it.state == DownloadInfo.STATE_DOWNLOAD) {
-            it.state = DownloadInfo.STATE_NONE
-        }
-    }
+    suspend fun getAllDownloadInfo() = db.loadDownloadInfo().onEach { it.settleTransientState() }
 
     suspend fun updateDownloadInfo(downloadInfo: Collection<DownloadInfo>) {
         val dao = db.downloadsDao()
@@ -96,7 +194,7 @@ object EhDB {
         deleteGalleryInfo(downloadInfo.galleryInfo)
     }
 
-    suspend fun randomLocalFav() = db.localFavoritesDao().random()
+    suspend fun randomLocalFav(site: String) = db.localFavoritesDao().random(site)
 
     suspend fun removeDownloadInfo(downloadInfo: List<DownloadInfo>) {
         if (downloadInfo.isEmpty()) return
@@ -104,20 +202,20 @@ object EhDB {
         downloadInfo.forEach { deleteGalleryInfo(it.galleryInfo) }
     }
 
-    suspend fun getDownloadDirname(gid: Long): String? {
+    suspend fun getDownloadDirname(site: String, gid: Long): String? {
         val dao = db.downloadDirnameDao()
-        val raw = dao.load(gid)
+        val raw = dao.load(site, gid)
         return raw?.dirname
     }
 
-    suspend fun putDownloadDirname(gid: Long, dirname: String) {
+    suspend fun putDownloadDirname(site: String, gid: Long, dirname: String) {
         val dao = db.downloadDirnameDao()
-        dao.upsert(DownloadDirname(gid, dirname))
+        dao.upsert(DownloadDirname(site = site, gid = gid, dirname = dirname))
     }
 
-    suspend fun removeDownloadDirname(gid: Long) {
+    suspend fun removeDownloadDirname(site: String, gid: Long) {
         val dao = db.downloadDirnameDao()
-        dao.deleteByKey(gid)
+        dao.deleteByKey(site, gid)
     }
 
     private suspend fun importDownloadDirname(downloadDirnameList: List<DownloadDirname>) {
@@ -159,16 +257,16 @@ object EhDB {
 
     suspend fun searchDownloadLabel(keyword: String, limit: Int) = db.downloadLabelDao().search("%$keyword%", limit)
 
-    suspend fun putDownloadArtist(gid: Long, artists: List<DownloadArtist>) {
+    suspend fun putDownloadArtist(site: String, gid: Long, artists: List<DownloadArtist>) {
         if (artists.isNotEmpty()) {
             val dao = db.downloadArtistDao()
-            dao.deleteByGid(gid)
+            dao.deleteByGid(site, gid)
             dao.insertOrIgnore(artists)
         }
     }
 
     suspend fun removeLocalFavorites(galleryInfo: GalleryInfo) {
-        db.localFavoritesDao().deleteByKey(galleryInfo.gid)
+        db.localFavoritesDao().deleteByKey(galleryInfo.site, galleryInfo.gid)
         deleteGalleryInfo(galleryInfo.asEntity())
     }
 
@@ -178,14 +276,14 @@ object EhDB {
         }
     }
 
-    suspend fun containLocalFavorites(gid: Long): Boolean {
+    suspend fun containLocalFavorites(site: String, gid: Long): Boolean {
         val dao = db.localFavoritesDao()
-        return dao.contains(gid)
+        return dao.contains(site, gid)
     }
 
     suspend fun putLocalFavorites(galleryInfo: GalleryInfo) {
         putGalleryInfo(galleryInfo.asEntity())
-        db.localFavoritesDao().upsert(LocalFavoriteInfo(galleryInfo.gid))
+        db.localFavoritesDao().upsert(LocalFavoriteInfo(site = galleryInfo.site, gid = galleryInfo.gid))
     }
 
     suspend fun putLocalFavorites(galleryInfoList: Collection<GalleryInfo>) {
@@ -221,27 +319,29 @@ object EhDB {
         dao.update(quickSearchList)
     }
 
-    val historyLazyList
-        get() = db.historyDao().joinListLazy()
+    fun historyLazyList(site: String) = db.historyDao().joinListLazy(site)
 
-    fun searchHistory(keyword: String) = db.historyDao().joinListLazy(gallerySearchExpression(keyword))
+    fun searchHistory(site: String, keyword: String) = db.historyDao().joinListLazy(site, gallerySearchExpression(keyword))
 
-    val localFavLazyList
-        get() = db.localFavoritesDao().joinListLazy()
+    fun localFavLazyList(site: String) = db.localFavoritesDao().joinListLazy(site)
 
-    val localFavCount: Flow<Int>
-        get() = db.localFavoritesDao().count()
+    /** 本地收藏总数；[site] 为 null 时统计所有站点。 */
+    fun localFavCount(site: String? = null): Flow<Int> = if (site == null) {
+        db.localFavoritesDao().count()
+    } else {
+        db.localFavoritesDao().count(site)
+    }
 
-    fun searchLocalFav(keyword: String) = db.localFavoritesDao().joinListLazy(gallerySearchExpression(keyword))
+    fun searchLocalFav(site: String, keyword: String) = db.localFavoritesDao().joinListLazy(site, gallerySearchExpression(keyword))
 
     suspend fun putHistoryInfo(galleryInfo: GalleryInfo) {
         putGalleryInfo(galleryInfo.asEntity())
-        db.historyDao().upsert(HistoryInfo(galleryInfo.gid))
+        db.historyDao().upsert(HistoryInfo(site = galleryInfo.site, gid = galleryInfo.gid))
     }
 
-    suspend fun updateFavoriteSlot(gid: Long, slot: Int) {
+    suspend fun updateFavoriteSlot(site: String, gid: Long, slot: Int) {
         val dao = db.galleryDao()
-        dao.load(gid)?.let {
+        dao.load(site, gid)?.let {
             it.favoriteSlot = slot
             dao.update(it)
         }
@@ -254,7 +354,7 @@ object EhDB {
 
     suspend fun deleteHistoryInfo(galleryInfo: GalleryEntity) {
         val dao = db.historyDao()
-        dao.deleteByKey(galleryInfo.gid)
+        dao.deleteByKey(galleryInfo.site, galleryInfo.gid)
         deleteGalleryInfo(galleryInfo)
     }
 
@@ -262,7 +362,7 @@ object EhDB {
         val dao = db.historyDao()
         val historyList = dao.list()
         dao.deleteAll()
-        historyList.forEach { runCatching { db.galleryDao().deleteByKey(it.gid) } }
+        historyList.forEach { runCatching { db.galleryDao().deleteByKey(it.site, it.gid) } }
     }
 
     suspend fun getAllFilter() = db.filterDao().list()
@@ -301,7 +401,7 @@ object EhDB {
         file sendTo dbFile
         val oldDB = resource {
             roomDb<EhDatabase>(tempDBName) {
-                addMigrations(Schema17to18())
+                addMigrations(Schema17to18(), Schema23to24())
             }
         } release { db ->
             db.close()
@@ -318,7 +418,7 @@ object EhDB {
             importDownloadDirname(it)
         }
 
-        val downloadInfoList = oldDB.downloadsDao().joinList().asReversed()
+        val downloadInfoList = oldDB.loadDownloadInfo().asReversed()
         DownloadManager.addDownload(downloadInfoList)
 
         val historyInfoList = oldDB.historyDao().list()
@@ -345,13 +445,44 @@ object EhDB {
     }
 }
 
+/**
+ * 把所有下载条目组装成 UI 用的 [DownloadInfo]。
+ *
+ * 走「先查扁平行、再按 (site, gid) 配对元数据和画师」，不用 Room 的 `@Relation`：
+ * 它只支持单列关联，E 站和 hitomi 同 gid 时会互相配出对方的数据（详见 DownloadInfo 注释）。
+ */
+internal suspend fun EhDatabase.loadDownloadInfo(): List<DownloadInfo> {
+    val rows = downloadsDao().rows()
+    if (rows.isEmpty()) return emptyList()
+    val artists = downloadsDao().allArtists().groupBy { it.site to it.gid }
+    val galleries = rows.groupBy { it.site }
+        .flatMap { (site, group) -> galleryDao().listByGids(site, group.map { it.gid }) }
+        .associateBy { it.site to it.gid }
+    return rows.mapNotNull { row ->
+        val key = row.site to row.gid
+        val gallery = galleries[key] ?: return@mapNotNull null
+        DownloadInfo(
+            galleryInfo = gallery,
+            dirname = row.dirname,
+            artistInfoList = artists[key].orEmpty(),
+            downloadInfo = row.toEntity(),
+        )
+    }
+}
+
+private fun DownloadInfo.settleTransientState() {
+    if (state == DownloadInfo.STATE_WAIT || state == DownloadInfo.STATE_DOWNLOAD) {
+        state = DownloadInfo.STATE_NONE
+    }
+}
+
 internal suspend fun EhDatabase.importDownloadWithArtists(info: DownloadInfo) {
     useWriterConnection { writer ->
         writer.immediateTransaction {
             galleryDao().upsert(info.galleryInfo)
             downloadsDao().upsert(info.downloadInfo)
             if (info.artistInfoList.isNotEmpty()) {
-                downloadArtistDao().deleteByGid(info.gid)
+                downloadArtistDao().deleteByGid(info.site, info.gid)
                 downloadArtistDao().insertOrIgnore(info.artistInfoList)
             }
         }

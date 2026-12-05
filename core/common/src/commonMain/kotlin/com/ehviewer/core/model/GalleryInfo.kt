@@ -16,6 +16,13 @@
 package com.ehviewer.core.model
 
 interface GalleryInfo {
+    /**
+     * 站点标识，见 [SiteKey]。
+     *
+     * 三个站的 gallery id 都是纯数字，会撞号；数据库主键是 (SITE, GID)，
+     * 所以凡是「拿 gid 去查库」的地方都必须同时带上它。
+     */
+    var site: String
     var gid: Long
     var token: String
     var title: String?

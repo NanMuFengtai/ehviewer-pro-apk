@@ -127,7 +127,7 @@ fun GalleryInfoListItem(
                     }
                     if (info.pages != 0 && showPages) {
                         val readProgress = if (showProgress) {
-                            remember { EhDB.getReadProgressFlow(info.gid) }.collectAsState(0).value
+                            remember { EhDB.getReadProgressFlow(info.site, info.gid) }.collectAsState(0).value
                         } else {
                             0
                         }
@@ -198,7 +198,7 @@ fun GalleryInfoGridItem(
             val shouldShowLanguage = showLanguage && info.simpleLanguage != null
             if (showPages && info.pages > 0) {
                 val readProgress = if (showProgress) {
-                    remember { EhDB.getReadProgressFlow(info.gid) }.collectAsState(0).value
+                    remember { EhDB.getReadProgressFlow(info.site, info.gid) }.collectAsState(0).value
                 } else {
                     0
                 }

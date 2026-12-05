@@ -52,6 +52,7 @@ import com.ehviewer.core.ui.util.thenIf
 import com.ehviewer.core.util.launch
 import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.Sites
 import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.ui.DrawerHandle
 import com.hippo.ehviewer.ui.Screen
@@ -83,10 +84,11 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
     val density = LocalDensity.current
     val historyData = rememberInVM {
         Pager(config = PagingConfig(pageSize = 20, jumpThreshold = 40)) {
+            val site = Sites.keyOf(Settings.contentSource.value)
             if (keyword.isNotEmpty()) {
-                EhDB.searchHistory(keyword)
+                EhDB.searchHistory(site, keyword)
             } else {
-                EhDB.historyLazyList
+                EhDB.historyLazyList(site)
             }
         }.flow.map { data ->
             val favCat = Settings.favCat

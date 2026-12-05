@@ -21,6 +21,7 @@ import com.ehviewer.core.files.mkdirs
 import com.ehviewer.core.files.openFileDescriptor
 import com.ehviewer.core.files.toOkioPath
 import com.ehviewer.core.files.write
+import com.ehviewer.core.model.SiteKey
 import com.hippo.ehviewer.download.downloadLocation
 import com.hippo.ehviewer.download.setDownloadLocation
 import com.hippo.ehviewer.jni.appendZipEntry
@@ -64,21 +65,21 @@ class StorageIntegrationTest {
         try {
             val gallery = GalleryEntity(17, "test", "Cloud needle", "", null, 0, null, null, 0f, null, 1, null, -2)
             db.galleryDao().upsert(gallery)
-            db.historyDao().upsert(HistoryInfo(gallery.gid))
-            db.localFavoritesDao().upsert(LocalFavoriteInfo(gallery.gid))
+            db.historyDao().upsert(HistoryInfo(site = gallery.site, gid = gallery.gid))
+            db.localFavoritesDao().upsert(LocalFavoriteInfo(site = gallery.site, gid = gallery.gid))
 
             val old = gallerySearchExpression("needle (")
-            assertEquals(listOf(17L), gids(db.historyDao().joinListLazy(old)))
-            assertEquals(listOf(17L), gids(db.localFavoritesDao().joinListLazy(old)))
+            assertEquals(listOf(17L), gids(db.historyDao().joinListLazy(gallery.site, old)))
+            assertEquals(listOf(17L), gids(db.localFavoritesDao().joinListLazy(gallery.site, old)))
             gallery.title = "Cloud changed"
             db.galleryDao().update(gallery)
-            db.galleryDao().updatePageCount(gallery.gid, 10)
-            val updated = checkNotNull(db.galleryDao().load(gallery.gid))
+            db.galleryDao().updatePageCount(gallery.site, gallery.gid, 10)
+            val updated = checkNotNull(db.galleryDao().load(gallery.site, gallery.gid))
             assertEquals(10, updated.pages)
             assertEquals("Cloud changed", updated.title)
-            assertTrue(gids(db.historyDao().joinListLazy(old)).isEmpty())
-            assertTrue(gids(db.localFavoritesDao().joinListLazy(old)).isEmpty())
-            assertEquals(listOf(17L), gids(db.historyDao().joinListLazy(gallerySearchExpression("changed"))))
+            assertTrue(gids(db.historyDao().joinListLazy(gallery.site, old)).isEmpty())
+            assertTrue(gids(db.localFavoritesDao().joinListLazy(gallery.site, old)).isEmpty())
+            assertEquals(listOf(17L), gids(db.historyDao().joinListLazy(gallery.site, gallerySearchExpression("changed"))))
         } finally {
             db.close()
         }
@@ -95,16 +96,16 @@ class StorageIntegrationTest {
         try {
             db.downloadLabelDao().insert(DownloadLabel(label = "backup", position = 0))
             val gallery = GalleryEntity(23, "test", "Import", "", null, 0, null, null, 0f, null, 2, null, -2)
-            val original = DownloadInfo(gallery, null, DownloadArtist.from(23, listOf("artist"))).apply { label = "backup" }
+            val original = DownloadInfo(gallery, null, DownloadArtist.from(gallery.site, 23, listOf("artist"))).apply { label = "backup" }
             repeat(2) { db.importDownloadWithArtists(original) }
-            val saved = db.downloadsDao().joinList().single()
+            val saved = db.loadDownloadInfo().single()
             assertEquals("backup", saved.label)
             assertEquals(original.artistInfoList, saved.artistInfoList)
 
             val other = GalleryEntity(24, "test", "Invalid import", "", null, 0, null, null, 0f, null, 2, null, -2)
-            val invalid = DownloadInfo(other, null, DownloadArtist.from(999, listOf("missing parent")))
+            val invalid = DownloadInfo(other, null, DownloadArtist.from(other.site, 999, listOf("missing parent")))
             assertTrue(runCatching { db.importDownloadWithArtists(invalid) }.isFailure)
-            assertEquals(listOf(23L), db.downloadsDao().joinList().map { it.gid })
+            assertEquals(listOf(23L), db.loadDownloadInfo().map { it.gid })
         } finally {
             db.close()
         }
@@ -255,7 +256,7 @@ class StorageIntegrationTest {
             withTimeout(15_000) { SpiderQueen.awaitDownloadCleanup(gid) }
             Settings.withMutableSnapshot { it[Settings.saveAsCbz] = cbzEnabled }
             directory.delete()
-            EhDB.removeDownloadDirname(gid)
+            EhDB.removeDownloadDirname(SiteKey.EH, gid)
         }
     }
 

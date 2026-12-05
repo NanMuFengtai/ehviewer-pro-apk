@@ -9,8 +9,8 @@ import com.ehviewer.core.database.model.DownloadDirname
 
 @Dao
 interface DownloadDirnameDao {
-    @Query("SELECT * FROM DOWNLOAD_DIRNAME WHERE GID = :gid")
-    suspend fun load(gid: Long): DownloadDirname?
+    @Query("SELECT * FROM DOWNLOAD_DIRNAME WHERE SITE = :site AND GID = :gid")
+    suspend fun load(site: String, gid: Long): DownloadDirname?
 
     @Upsert
     suspend fun upsert(downloadDirname: DownloadDirname)
@@ -18,8 +18,8 @@ interface DownloadDirnameDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertOrIgnore(downloadDirnameList: List<DownloadDirname>)
 
-    @Query("DELETE FROM DOWNLOAD_DIRNAME WHERE GID = :gid")
-    suspend fun deleteByKey(gid: Long)
+    @Query("DELETE FROM DOWNLOAD_DIRNAME WHERE SITE = :site AND GID = :gid")
+    suspend fun deleteByKey(site: String, gid: Long)
 
     @Query("SELECT * FROM DOWNLOAD_DIRNAME")
     suspend fun list(): List<DownloadDirname>

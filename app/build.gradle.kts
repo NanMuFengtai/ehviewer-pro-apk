@@ -214,6 +214,8 @@ baselineProfile {
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    // 迁移测试要跑真实 SQLite：主机上没有 Android 的 SQLiteDatabase，用 JDBC 驱动替代
+    testImplementation("org.xerial:sqlite-jdbc:3.50.3.0")
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.uiautomator)

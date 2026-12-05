@@ -11,6 +11,9 @@ interface DownloadArtistDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertOrIgnore(downloadArtists: List<DownloadArtist>)
 
-    @Query("DELETE FROM DOWNLOAD_ARTISTS WHERE GID = :gid")
-    suspend fun deleteByGid(gid: Long)
+    @Query("DELETE FROM DOWNLOAD_ARTISTS WHERE SITE = :site AND GID = :gid")
+    suspend fun deleteByGid(site: String, gid: Long)
+
+    @Query("SELECT * FROM DOWNLOAD_ARTISTS")
+    suspend fun list(): List<DownloadArtist>
 }
