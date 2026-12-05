@@ -175,6 +175,16 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
 
+    // DSH_SMOKE_ROUTE=hitomi-search：带一个命名空间搜索词进 H 站列表，
+    // 验 core 的 `female:xxx` 语法在 iOS 上也能走通（不是普通文本搜索）
+    LaunchedEffect(route) {
+        if (route != "hitomi-search") return@LaunchedEffect
+        navIndex = 0
+        screen = Screen.Main
+        searchRequest = "female:sole female"
+        searchSeq += 1
+    }
+
     // DSH_SMOKE_ROUTE=hitomi-read：直接拉详情再进阅读器，验第 1 页能不能出图
     LaunchedEffect(route) {
         if (route != "hitomi-read") return@LaunchedEffect
