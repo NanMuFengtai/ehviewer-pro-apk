@@ -96,6 +96,8 @@ fun DetailScreen(
                     nh = NhentaiApi.detail(galleryId)
                 }
                 Site.JMCOMIC -> jm = JmSource.album(galleryId)
+                // hitomi 不走这个页面（App 里路由到 SourceDetailScreen），这里只保证 when 穷尽
+                Site.HITOMI -> Unit
             }
         }.onFailure { error = it.message ?: it.toString() }
         loading = false
@@ -225,6 +227,8 @@ fun DetailScreen(
                                             Site.EHENTAI -> EhSource.addFavorite(galleryId, token)
                                             Site.NHENTAI -> NhentaiApi.setFavorite(galleryId, !favorited)
                                             Site.JMCOMIC -> JmSource.setFavorite(galleryId, !favorited)
+                                            // hitomi 没有收藏（无账号体系），到这里说明路由错了
+                                            Site.HITOMI -> false
                                         }
                                     }.onSuccess { ok ->
                                         if (ok) {

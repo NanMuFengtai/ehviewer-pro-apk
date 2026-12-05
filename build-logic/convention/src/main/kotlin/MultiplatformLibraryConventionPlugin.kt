@@ -35,7 +35,10 @@ class MultiplatformLibraryConventionPlugin : Plugin<Project> {
                 iosSimulatorArm64()
             }
 
-            applyHierarchyTemplate {
+            // 用 applyDefaultHierarchyTemplate 而不是 applyHierarchyTemplate：
+            // 后者是「从零定义一套模板」，只声明了 common→jvm，native/ios 的关联会被丢掉，
+            // 结果 core:common 的 iOS 编译变成 NO-SOURCE，shared 侧 import com.ehviewer.core 全部未解析。
+            applyDefaultHierarchyTemplate {
                 common {
                     group("jvm") {
                         withCompilations { it.target is KotlinMultiplatformAndroidLibraryTarget }
