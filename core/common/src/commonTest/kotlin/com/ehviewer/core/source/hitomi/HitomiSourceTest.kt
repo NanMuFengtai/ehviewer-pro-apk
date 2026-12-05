@@ -281,7 +281,6 @@ class HitomiSourceTest {
                     rangeUsed = range
                     response(200, idBytes(4380650, 4380649, 4380648))
                 }
-
                 url.endsWith("/gg.js") -> response(200, fixture("gg.js"))
                 url.contains("/galleries/") -> response(200, fixture("gallery_4380650.js"))
                 else -> error("unexpected url: $url")
@@ -313,7 +312,6 @@ class HitomiSourceTest {
                         mapOf("content-range" to "bytes ${range!!.first}-${range.last}/1962916"),
                     )
                 }
-
                 url.endsWith("/gg.js") -> response(200, fixture("gg.js"))
                 url.contains("/galleries/") -> response(200, fixture("gallery_4380650.js"))
                 else -> error("unexpected url: $url")

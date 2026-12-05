@@ -32,8 +32,7 @@ internal class HitomiIndex(private val api: HitomiApi) {
     private val dataCache = TtlCache<String, List<Long>>(DATA_CACHE_SIZE, Long.MAX_VALUE)
 
     /** b-tree 的裸词查询结果（升序，不做 female/male 回退）。 */
-    internal suspend fun lookupPlain(term: String, domain: String): List<Long> =
-        lookup(normalizeTerm(term), domain, api.version()).sorted()
+    internal suspend fun lookupPlain(term: String, domain: String): List<Long> = lookup(normalizeTerm(term), domain, api.version()).sorted()
 
     /** 单个逻辑词条的全部 id（升序）。带命名空间的前缀走对应索引，裸词走 b-tree。 */
     suspend fun idsForTerm(term: String, language: String): List<Long> {
