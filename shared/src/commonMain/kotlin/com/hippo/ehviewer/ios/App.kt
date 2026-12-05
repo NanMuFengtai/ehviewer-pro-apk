@@ -60,7 +60,9 @@ import coil3.ImageLoader
 import coil3.compose.setSingletonImageLoaderFactory
 import coil3.network.ktor3.KtorNetworkFetcherFactory
 import coil3.request.crossfade
+import com.ehviewer.core.source.SourceId
 import com.hippo.ehviewer.ios.source.Site
+import com.hippo.ehviewer.ios.source.installPlatformSources
 import com.hippo.ehviewer.ios.store.Account
 import com.hippo.ehviewer.ios.store.Prefs
 import com.hippo.ehviewer.ios.ui.DetailScreen
@@ -71,6 +73,8 @@ import com.hippo.ehviewer.ios.ui.LoginScreen
 import com.hippo.ehviewer.ios.ui.PageRef
 import com.hippo.ehviewer.ios.ui.ReaderScreen
 import com.hippo.ehviewer.ios.ui.SettingsScreen
+import com.hippo.ehviewer.ios.ui.SourceDetailScreen
+import com.hippo.ehviewer.ios.ui.SourceListScreen
 import kotlinx.coroutines.launch
 
 sealed interface Screen {
@@ -107,6 +111,14 @@ private fun navItemsOf(site: Site): List<NavEntry> = when (site) {
         NavEntry("设置", Icons.Default.Settings),
     )
 
+    // hitomi 没有账号体系，本批也不做收藏/下载，所以没有「收藏」项
+    Site.HITOMI -> listOf(
+        NavEntry("主页", Icons.Default.Home),
+        NavEntry("热门", Icons.Default.Whatshot),
+        NavEntry("历史", Icons.Default.History),
+        NavEntry("设置", Icons.Default.Settings),
+    )
+
     Site.JMCOMIC -> listOf(
         NavEntry("主页", Icons.Default.Home),
         NavEntry("收藏", Icons.Default.Favorite),
@@ -118,6 +130,8 @@ private fun navItemsOf(site: Site): List<NavEntry> = when (site) {
 @Composable
 fun App() {
     Account.load()
+    // 把 core 的源装进 iOS（传输层是 Ktor Darwin），必须在任何列表请求之前
+    installPlatformSources()
 
     setSingletonImageLoaderFactory { context ->
         ImageLoader.Builder(context)
@@ -151,21 +165,40 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
     }
 
     when (val s = screen) {
-        is Screen.Detail -> DetailScreen(
-            site = s.site,
-            galleryId = s.id,
-            token = s.token,
-            fallbackTitle = s.title,
-            onBack = { goMain() },
-            onRead = { si, id, title, pages -> screen = Screen.Reader(si, id, title, pages) },
-            onTagClick = { tag ->
-                screen = Screen.Main
-                navIndex = 0
-                searchRequest = tag
-                searchSeq += 1
-            },
-            modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
-        )
+        is Screen.Detail -> if (s.site == Site.HITOMI) {
+            // hitomi 走 core 契约的通用详情页（SourceGalleryDetail），和 E/N/禁 那套分开
+            SourceDetailScreen(
+                sourceId = SourceId.HITOMI,
+                site = s.site,
+                galleryIdText = s.token.ifBlank { s.id.toString() },
+                fallbackTitle = s.title,
+                onBack = { goMain() },
+                onRead = { si, id, title, pages -> screen = Screen.Reader(si, id, title, pages) },
+                onTagClick = { tag ->
+                    screen = Screen.Main
+                    navIndex = 0
+                    searchRequest = tag
+                    searchSeq += 1
+                },
+                modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
+            )
+        } else {
+            DetailScreen(
+                site = s.site,
+                galleryId = s.id,
+                token = s.token,
+                fallbackTitle = s.title,
+                onBack = { goMain() },
+                onRead = { si, id, title, pages -> screen = Screen.Reader(si, id, title, pages) },
+                onTagClick = { tag ->
+                    screen = Screen.Main
+                    navIndex = 0
+                    searchRequest = tag
+                    searchSeq += 1
+                },
+                modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
+            )
+        }
 
         is Screen.Reader -> ReaderScreen(
             site = s.site,
@@ -232,21 +265,36 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                     "热门" -> ListMode.POPULAR
                     else -> ListMode.LATEST
                 }
-                GalleryListPage(
-                    site = site,
-                    mode = mode,
-                    title = when {
-                        label == "主页" -> "很太之家"
-                        else -> label
-                    },
-                    onMenu = { scope.launch { drawerState.open() } },
-                    onOpenDetail = { si, id, token, title ->
-                        screen = Screen.Detail(si, id, token, title)
-                    },
-                    searchSeq = searchSeq,
-                    searchText = searchRequest,
-                    modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
-                )
+                val pageTitle = if (label == "主页") "很太之家" else label
+                if (site == Site.HITOMI) {
+                    // hitomi 走 core 契约那套列表，E/N/禁 保持原来的手写实现
+                    SourceListScreen(
+                        sourceId = SourceId.HITOMI,
+                        site = site,
+                        mode = mode,
+                        title = pageTitle,
+                        onMenu = { scope.launch { drawerState.open() } },
+                        onOpenDetail = { si, id, token, title ->
+                            screen = Screen.Detail(si, id, token, title)
+                        },
+                        searchText = searchRequest,
+                        searchSeq = searchSeq,
+                        modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
+                    )
+                } else {
+                    GalleryListPage(
+                        site = site,
+                        mode = mode,
+                        title = pageTitle,
+                        onMenu = { scope.launch { drawerState.open() } },
+                        onOpenDetail = { si, id, token, title ->
+                            screen = Screen.Detail(si, id, token, title)
+                        },
+                        searchSeq = searchSeq,
+                        searchText = searchRequest,
+                        modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
+                    )
+                }
             }
         }
     }
@@ -335,6 +383,7 @@ private fun SiteCapsule(
                         text = when (s) {
                             Site.EHENTAI -> "E"
                             Site.NHENTAI -> "N"
+                            Site.HITOMI -> "H"
                             Site.JMCOMIC -> "禁"
                         },
                         fontWeight = if (index == selected) FontWeight.Bold else FontWeight.Normal,

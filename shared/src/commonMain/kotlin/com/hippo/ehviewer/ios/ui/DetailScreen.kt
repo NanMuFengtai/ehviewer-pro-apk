@@ -56,6 +56,12 @@ data class PageRef(
     val width: Int,
     val height: Int,
     val isPageUrl: Boolean = false,
+    /**
+     * 拉这张图必须带的请求头。hitomi 不带 `Referer: https://hitomi.la/` 一律 404，
+     * 所以阅读器不能只拿 URL 去请求（见 [HeaderImage](com.hippo.ehviewer.ios.ui.HeaderImage)）。
+     * E/N/禁 三个站留空即可。
+     */
+    val headers: Map<String, String> = emptyMap(),
 )
 
 @OptIn(ExperimentalMaterial3Api::class)

@@ -1,0 +1,250 @@
+package com.hippo.ehviewer.ios.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.ehviewer.core.source.SourceException
+import com.ehviewer.core.source.SourceGalleryDetail
+import com.ehviewer.core.source.SourceId
+import com.ehviewer.core.source.SourceTag
+import com.hippo.ehviewer.ios.source.CoreSources
+import com.hippo.ehviewer.ios.source.Site
+import com.hippo.ehviewer.ios.source.groupByNamespace
+import com.hippo.ehviewer.ios.source.userMessage
+
+/**
+ * core 源的详情页。
+ *
+ * 页表直接来自 `SourceGalleryDetail.pages`（hitomi 的 galleries/{id}.js 一次给全），
+ * 每页带自己的 `headers`，进阅读器时要原样透传，否则图 404。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SourceDetailScreen(
+    sourceId: SourceId,
+    site: Site,
+    galleryIdText: String,
+    fallbackTitle: String,
+    onBack: () -> Unit,
+    onRead: (Site, Long, String, List<PageRef>) -> Unit,
+    onTagClick: (String) -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
+    var detail by remember { mutableStateOf<SourceGalleryDetail?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var loading by remember { mutableStateOf(true) }
+
+    LaunchedEffect(sourceId, galleryIdText) {
+        loading = true
+        error = null
+        runCatching { CoreSources.detail(sourceId, galleryIdText) }
+            .onSuccess { detail = it }
+            .onFailure { e ->
+                error = (e as? SourceException)?.userMessage() ?: (e.message ?: e.toString())
+            }
+        loading = false
+    }
+
+    val gallery = detail?.gallery
+    val title = gallery?.title?.takeIf { it.isNotBlank() } ?: fallbackTitle
+    val pageCount = gallery?.pageCount ?: detail?.pages?.size ?: 0
+
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        topBar = {
+            TopAppBar(
+                title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                navigationIcon = { TextButton(onClick = onBack) { Text("返回") } },
+            )
+        },
+    ) { padding ->
+        Box(modifier = Modifier.fillMaxSize().padding(padding)) {
+            when {
+                loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
+
+                error != null -> SourceErrorPane(error!!) { /* 详情重试靠返回再进 */ }
+
+                gallery != null -> {
+                    // detail 是 remember 出来的委托变量，不能智能转换，这里先落成本地值
+                    val d = detail
+                    val artists = d?.artists.orEmpty()
+                    val groups = d?.groups.orEmpty()
+                    val parodies = d?.parodies.orEmpty()
+                    val characters = d?.characters.orEmpty()
+                    val pageRefs = d?.pages.orEmpty().map { img ->
+                        PageRef(
+                            url = img.primaryUrl,
+                            width = img.width,
+                            height = img.height,
+                            headers = img.headers,
+                        )
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        HeaderImage(
+                            url = gallery.cover?.primaryUrl.orEmpty(),
+                            headers = gallery.cover?.headers.orEmpty(),
+                            contentDescription = title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(0.72f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)),
+                        )
+
+                        Text(title, style = MaterialTheme.typography.titleLarge)
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            if (pageCount > 0) MetaText("$pageCount 页")
+                            gallery.language?.let { MetaText(it) }
+                            gallery.kind?.let { MetaText(it) }
+                            gallery.publishedAt?.let { MetaText(it.toString().take(10)) }
+                        }
+
+                        if (artists.isNotEmpty()) MetaLine("画师", artists.joinToString(" / "))
+                        if (groups.isNotEmpty()) MetaLine("社团", groups.joinToString(" / "))
+                        if (parodies.isNotEmpty()) MetaLine("原作", parodies.joinToString(" / "))
+                        if (characters.isNotEmpty()) MetaLine("角色", characters.joinToString(" / "))
+
+                        if (gallery.hasVideo) {
+                            Text(
+                                "视频画廊：本批只显示封面，暂不支持播放。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+
+                        val tagGroups = gallery.tags.groupByNamespace()
+                        if (tagGroups.isNotEmpty()) {
+                            TagSection(tagGroups, onTagClick)
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            Button(
+                                enabled = pageRefs.isNotEmpty(),
+                                onClick = {
+                                    if (pageRefs.isNotEmpty()) {
+                                        onRead(
+                                            site,
+                                            galleryIdText.toLongOrNull() ?: 0L,
+                                            title,
+                                            pageRefs,
+                                        )
+                                    }
+                                },
+                            ) { Text("开始阅读（$pageCount 页）") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TagSection(
+    groups: List<Pair<String, List<SourceTag>>>,
+    onTagClick: (String) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        groups.forEach { (ns, tags) ->
+            Text(
+                text = ns,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                tags.take(60).forEach { tag ->
+                    val tint = tagTint(ns)
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(tint.copy(alpha = 0.16f))
+                            .clickable { onTagClick(tag.name) }
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
+                        Text(tag.name, style = MaterialTheme.typography.labelSmall, color = tint)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun tagTint(namespace: String): Color = when (namespace.lowercase()) {
+    "language" -> Color(0xFF5B8DEF)
+    "artist" -> Color(0xFFE0678A)
+    "group" -> Color(0xFF9C6BD6)
+    "parody", "series" -> Color(0xFFE39A3B)
+    "character" -> Color(0xFF3FB27F)
+    "female", "male" -> Color(0xFF3FB27F)
+    else -> Color(0xFF7A7A7A)
+}
+
+@Composable
+private fun MetaText(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
+private fun MetaLine(label: String, value: String) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(value, style = MaterialTheme.typography.bodySmall)
+    }
+}

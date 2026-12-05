@@ -19,6 +19,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -36,7 +37,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.ehviewer.core.source.SourceId
 import com.hippo.ehviewer.ios.source.Site
+import com.hippo.ehviewer.ios.source.installedSourceIds
 import com.hippo.ehviewer.ios.store.Account
 import com.hippo.ehviewer.ios.store.HistoryStore
 import com.hippo.ehviewer.ios.store.Prefs
@@ -82,6 +85,12 @@ fun SettingsScreen(
 
             HorizontalDivider()
 
+            SectionTitle("hitomi")
+            HitomiSettings()
+            SmallLine("iOS 没有系统代理设置，要走 VPN/代理 App 放行 hitomi.la 与资源域名。")
+
+            HorizontalDivider()
+
             SectionTitle("阅读器")
             var horizontal by remember { mutableStateOf(Prefs.getString("reader.horizontal") == "1") }
             Row(
@@ -119,6 +128,66 @@ fun SettingsScreen(
             SmallLine("内容来源：E-Hentai / nhentai / 禁漫")
         }
     }
+}
+
+@Composable
+private fun HitomiSettings() {
+    val wired = remember { installedSourceIds().contains(SourceId.HITOMI.key) }
+    var language by remember { mutableStateOf(Prefs.getString("hitomi.language") ?: "all") }
+    var domain by remember { mutableStateOf(Prefs.getString("hitomi.domain") ?: "") }
+
+    SmallLine(if (wired) "状态：已接入 core 源" else "状态：core 侧 hitomi 实现还没合入（传输层和界面已就位）")
+
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        listOf(
+            "all" to "全部",
+            "chinese" to "中文",
+            "english" to "英文",
+            "japanese" to "日文",
+        ).forEach { (key, label) ->
+            val selected = language == key
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(
+                        if (selected) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                    )
+                    .clickable {
+                        language = key
+                        Prefs.putString("hitomi.language", key)
+                    }
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+            ) {
+                Text(
+                    label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (selected) MaterialTheme.colorScheme.onPrimary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        OutlinedTextField(
+            value = domain,
+            onValueChange = { domain = it },
+            label = { Text("资源域名（兜底）") },
+            placeholder = { Text("gold-usergeneratedcontent.net") },
+            singleLine = true,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = { Prefs.putString("hitomi.domain", domain.trim()) }) { Text("保存") }
+    }
+    SmallLine("域名会轮换（以前是 hitomi.la，现在是 gold-usergeneratedcontent.net）。自动发现失败时用这里手填。")
 }
 
 @Composable
