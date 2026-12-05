@@ -18,6 +18,8 @@
 | `shared/src/commonMain/kotlin/com/hippo/ehviewer/ios/source/SourceBootstrap.kt` + `iosMain/.../SourceBootstrap.ios.kt` | `expect/actual` 装配开关：`App()` 在 commonMain 里调 `installPlatformSources()`，实现落在 iosMain |
 | `shared/src/iosMain/kotlin/com/hippo/ehviewer/ios/source/IosSources.kt` | **源安装点**：传输层单例 + hitomi 接入位置（现在留空，见 §5） |
 | `shared/src/commonMain/kotlin/com/hippo/ehviewer/ios/ui/HeaderImage.kt` | 带请求头的 Coil 图片请求（`ImageRequest.httpHeaders`），hitomi 的图和缩略图必须走它 |
+| `shared/src/commonMain/kotlin/com/hippo/ehviewer/ios/source/CoverCache.kt` + `iosMain/.../CoverCache.ios.kt` | 封面磁盘缓存：`NSCachesDirectory/hitomi/covers/`，24h TTL、0 字节无效、`.part` 原子改名，下载走同一套 UA/Referer |
+| `shared/src/commonMain/kotlin/com/hippo/ehviewer/ios/ui/CoverImage.kt` | 封面组件：先查盘，命中交给 Coil 解码；未命中下载并落盘；失败回退网络 |
 | `shared/src/commonMain/kotlin/com/hippo/ehviewer/ios/ui/SourceListScreen.kt` | 吃 core 契约的列表：最新 / 热门（今天·周·月）/ 搜索、分页、错误页、源未接入占位 |
 | `shared/src/commonMain/kotlin/com/hippo/ehviewer/ios/ui/SourceDetailScreen.kt` | 吃 core 契约的详情：封面、页数、语言、类型、日期、画师/社团/原作/角色、标签分组、视频画廊提示 |
 | `shared/src/commonMain/kotlin/com/hippo/ehviewer/ios/source/Site.kt` | 加 `HITOMI("H站")`；`ListEntry` 加 `thumbHeaders`（封面必须带的头） |
@@ -66,7 +68,7 @@ shared/src  com.hippo.ehviewer.ios.ui          ← iOS 自己的 Compose UI
 | 视频画廊 | 标 `hasVideo`，本批不读 | 同 | 详情页显示「暂不支持播放」 |
 | 列表卡片 | Compose 网格 + 分类色角标 | 同款网格，「H站」蓝 | 分类色沿用 E 站那套整数分类；hitomi 不返回分类，角标只显示页数 |
 | 阅读进度 | DataStore/Room（后续批次） | `Prefs`（NSUserDefaults），key `progress.HITOMI.<id>` | 系统杀进程后仍保留 |
-| 图片缓存 | Coil + 磁盘缓存 | Coil 3 + 默认内存缓存，**磁盘缓存未开启** | 弱网重进页面会重新下载；后续和数据层一起补 |
+| 图片缓存 | `cacheDir/hitomi/covers/<hash>.webp`，24h，`.part` 原子改名 | 同语义：`NSCachesDirectory/hitomi/covers/<URL 末段>`，24h，`.part` 原子改名，0 字节无效 | 封面走 `CoverImage` → `CoverCache`（先盘后网，下载用同一套 Referer），正文页不缓存（和 Android 一致）。实测第二次启动 6/6 命中、0 次网络请求 |
 
 ---
 
@@ -188,6 +190,22 @@ iOS 走同一份 core，所以整条链重跑了一遍，并新增搜索冒烟�
 | 请求统计（ios-diag.log） | `galleries/*.js` 52 次（列表 25 + 详情 1 + 搜索 25 + 阅读器 1），**0 错误** |
 | 崩溃报告 | 无 |
 
+**封面磁盘缓存复验（run 47576232513，SUCCESS）**
+
+launch 顺序：列表 → 列表（新进程）→ 详情 → 阅读器 → 搜索，全程 `DSH_DIAG=1`。
+按 `[app] start` 切分 `ios-diag.log` 的 `[cache]` 行：
+
+| 启动 | MISS（走网络） | HIT（读盘） |
+|---|---|---|
+| 1 列表 | 6 | 0 |
+| 2 列表（重复） | **0** | **6** |
+| 3 详情 | 1 | 0 |
+| 4 阅读器 | 0 | 0（正文页不走封面缓存） |
+| 5 搜索 | 4 | 2（与列表重合的封面直接命中） |
+
+第二轮 0 次网络请求 = 二次启动不再重新下载封面；整轮 `ERR` 0 条。
+每次只出现 6 张是因为 LazyVerticalGrid 只组合视口内的卡片，不是少拉了数据。
+
 **Android 没被 core 改动带崩**（上一批实测）：`:app:compileDebugKotlin` BUILD SUCCESSFUL 2m 31s。
 
 历史 run 留档对照：
@@ -218,7 +236,10 @@ iOS 走同一份 core，所以整条链重跑了一遍，并新增搜索冒烟�
 1. **必须挂 VPN/代理**，iOS 没有系统代理设置；国内直连 hitomi 与资源域名 TLS 失败。
 2. 历史记录只存封面 URL，不带 Referer，重开历史条目封面大概率 404（数据层批次补 `thumbHeaders` 持久化）。
 3. 阅读器没有手势增强（点按区域/音量键/缩放），属第二批。当前只有纵向滚动/横向翻页和最基础的进度记忆。
-4. 图片磁盘缓存没开，弱网重复下载。
+4. 封面磁盘缓存已做（24h），但**正文页不缓存**：重进阅读器会重新拉原图，和 Android 当前口径一致。
+   iOS 侧也还没做「预加载下一页」，弱网翻页会比 Android 慢一点。
 5. 域名轮换时若自动发现失败，需要去设置手填一次（保存后立即重建源，不用重启 App）。
 6. 首次进 H 站要做域名发现（首页 HTML），冷启动可能 1–2 秒，偶尔要 3 次重试（实测最坏 57s 那次是 runner 网络抖动）。
-7. 冒烟截图靠 `DSH_SMOKE_ROUTE` 环境变量直接落页，正式包行为不变；人工点验（滑动翻页、搜索、标签）仍需真机/模拟器手动做。
+7. 冒烟截图靠 `DSH_SMOKE_ROUTE` 环境变量直接落页，正式包行为不变。
+8. **待办**：iOS 的滑动翻页、标签点击、搜索输入仍只能手测——冒烟工作流没有注入/点击能力，
+   等有 macOS 真机（或 XCTest UI 测试）再把这几条补成自动化。
