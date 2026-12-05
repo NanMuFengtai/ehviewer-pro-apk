@@ -1,7 +1,9 @@
 package com.hippo.ehviewer.nhentai
 
+import android.os.SystemClock
 import com.hippo.ehviewer.EhApplication.Companion.ktorClient
 import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.util.AppLog
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
@@ -10,9 +12,13 @@ import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import java.io.IOException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -46,20 +52,54 @@ object NhentaiApi {
     const val SORT_DATE = "date"
     const val SORT_POPULAR = "popular"
 
+    /**
+     * 接口请求的最小间隔。
+     *
+     * nhentai 对密集请求会直接返回 `429 Rate limit exceeded`：实测 7 秒内十几个请求就中招。
+     * 时间筛选要一次发十来个请求（换算 id 区间 + 二分定位页 + 连续读页），
+     * 不节流的话必然被封，用户看到的就是「加载失败：HTTP 429」。
+     */
+    private const val MIN_REQUEST_INTERVAL_MS = 500L
+
+    private val throttleLock = Mutex()
+    private var lastRequestAt = 0L
+
+    private suspend fun throttle() = throttleLock.withLock {
+        val now = SystemClock.elapsedRealtime()
+        val wait = MIN_REQUEST_INTERVAL_MS - (now - lastRequestAt)
+        if (wait > 0) delay(wait)
+        lastRequestAt = SystemClock.elapsedRealtime()
+    }
+
     private suspend fun getText(
         url: String,
         page: Int? = null,
         params: Map<String, String> = emptyMap(),
     ): String {
-        val response = ktorClient.get(url) {
-            page?.let { parameter("page", it) }
-            params.forEach { (name, value) -> parameter(name, value) }
+        var attempt = 0
+        while (true) {
+            throttle()
+            val response = ktorClient.get(url) {
+                page?.let { parameter("page", it) }
+                params.forEach { (name, value) -> parameter(name, value) }
+            }
+            val text = response.bodyAsText()
+            if (response.status == HttpStatusCode.TooManyRequests) {
+                if (attempt >= 2) throw IOException("HTTP 429: ${text.take(120)}")
+                // Retry-After 有的服务器不给，就按 2s / 4s 退避
+                val retryAfter = response.headers["Retry-After"]?.toLongOrNull()?.times(1000)
+                    ?: (2_000L shl attempt)
+                val wait = retryAfter.coerceIn(1_000L, 15_000L)
+                AppLog.w("NhentaiApi", "429 限流，${wait}ms 后重试（第 ${attempt + 1} 次）")
+                delay(wait)
+                attempt++
+                continue
+            }
+            if (!response.status.isSuccess()) {
+                throw IOException("HTTP ${response.status.value}: ${text.take(160)}")
+            }
+            return text
         }
-        val text = response.bodyAsText()
-        if (!response.status.isSuccess()) {
-            throw IOException("HTTP ${response.status.value}: ${text.take(160)}")
-        }
-        return text
     }
 
     suspend fun list(page: Int, perPage: Int = PER_PAGE): PagedGalleries =

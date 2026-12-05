@@ -59,6 +59,10 @@ class NhentaiListViewModel(val args: NhentaiListArgs) : ViewModel() {
     /** 换算出来的 id 区间，翻页时用来过滤；换了时间段就作废重算。 */
     private var idRange: LongRange? = null
 
+    /** 时间筛选定位后，逻辑页号和实际页号的偏移。 */
+    private var pageOffset = 0
+    private var offsetReady = false
+
     private var page = 0
     private var job: Job? = null
 
@@ -67,6 +71,8 @@ class NhentaiListViewModel(val args: NhentaiListArgs) : ViewModel() {
         dateFrom = from.coerceAtLeast(0L)
         dateTo = to.coerceAtLeast(0L)
         idRange = null
+        pageOffset = 0
+        offsetReady = false
         items = emptyList()
         start(reset = true)
     }
@@ -76,6 +82,8 @@ class NhentaiListViewModel(val args: NhentaiListArgs) : ViewModel() {
         dateFrom = 0L
         dateTo = 0L
         idRange = null
+        pageOffset = 0
+        offsetReady = false
         items = emptyList()
         start(reset = true)
     }
@@ -93,19 +101,56 @@ class NhentaiListViewModel(val args: NhentaiListArgs) : ViewModel() {
     }
 
     /**
-     * 按 id 区间筛一页结果。
+     * 取一页原始结果（不做时间过滤），顺便带回总页数。
      *
-     * 结果按时间倒序（id 降序），最后一条一旦低于下界，说明已经翻过目标时间段，不用再往下翻了。
+     * 时间筛选要二分定位起始页，得知道总页数才好在 [1, numPages] 里折半。
      */
-    private fun filterByRange(
-        paged: NhentaiApi.PagedGalleries,
-        target: Int,
-        range: LongRange?,
-    ): Pair<List<NhentaiApi.GalleryItem>, Boolean> {
-        if (range == null) return paged.result to (target < paged.num_pages)
-        val kept = paged.result.filter { it.id in range }
-        val passedLower = paged.result.lastOrNull()?.let { it.id < range.first } ?: false
-        return kept to (!passedLower && target < paged.num_pages)
+    private suspend fun rawPage(page: Int): Pair<List<NhentaiApi.GalleryItem>, Int> {
+        val query = activeQuery
+        // 热门接口不分页，一次给一页
+        if (args.mode == NhentaiApi.MODE_POPULAR) {
+            val list = if (page == 1) NhentaiApi.popular() else emptyList()
+            return list to 1
+        }
+        val paged = when {
+            query.isNotBlank() -> NhentaiApi.search(query, page)
+            args.mode == NhentaiApi.MODE_TAGGED -> NhentaiApi.tagged(args.tagId, page)
+            args.mode == NhentaiApi.MODE_FAVORITES -> NhentaiApi.favorites(page)
+            else -> NhentaiApi.list(page)
+        }
+        return paged.result to paged.num_pages
+    }
+
+    /**
+     * 二分找出「目标时间段开始出现」的那一页。
+     *
+     * 结果按时间倒序（id 降序），所以可以按 id 直接折半：
+     * 整页都比区间旧就往前半段找，整页都比区间新就往后半段找。
+     * 900 多页也只要十次请求，比一页页往下翻强太多——后者对「首页最新」这种
+     * 全站列表要翻几百页，还没翻到就把接口刷爆被限流了。
+     */
+    private suspend fun locateStartPage(range: LongRange): Int {
+        val (firstItems, numPages) = rawPage(1)
+        if (firstItems.isEmpty()) return 1
+        val pages = numPages.coerceAtLeast(1)
+        // 第一页就落在区间里（或者已经比区间旧），从第一页开始
+        if (firstItems.minOf { it.id } <= range.last) return 1
+        var lo = 1
+        var hi = pages
+        while (lo < hi) {
+            val mid = (lo + hi) / 2
+            if (mid == 1) break
+            val (items, _) = rawPage(mid)
+            if (items.isEmpty()) break
+            val newest = items.maxOf { it.id }
+            val oldest = items.minOf { it.id }
+            when {
+                newest < range.first -> hi = mid        // 整页都比区间旧，往后半段找
+                oldest > range.last -> lo = mid + 1     // 整页都比区间新，往前半段找
+                else -> return mid
+            }
+        }
+        return lo.coerceIn(1, pages)
     }
 
     fun ensureLoaded() {
@@ -167,12 +212,19 @@ class NhentaiListViewModel(val args: NhentaiListArgs) : ViewModel() {
         NhentaiCdn.refresh()
         val range = ensureIdRange()
         if (range == null) {
+            pageOffset = 0
+            offsetReady = true
             val (items, more) = fetchOne(target, null)
             return PageResult(items, more, target)
         }
-        // 带时间筛选时，一页 25 条可能全部落在区间外（比如筛的是更早的月份），
-        // 这时候必须自动往后翻，不能让用户停在一个空列表上。
-        var current = target
+        // 第一次带筛选请求：先二分定位到时间段真正开始的那一页，再顺序往下读。
+        // 不定位的话，「首页最新」要从 12 月一页页翻到 9 月，得几百页、几百个请求。
+        if (!offsetReady) {
+            pageOffset = locateStartPage(range) - 1
+            offsetReady = true
+            AppLog.i(TAG, "时间段定位：从第 ${pageOffset + 1} 页开始")
+        }
+        var current = target + pageOffset
         var hops = 0
         var more = true
         val collected = mutableListOf<NhentaiApi.GalleryItem>()
@@ -185,25 +237,18 @@ class NhentaiListViewModel(val args: NhentaiListArgs) : ViewModel() {
             hops++
         }
         if (hops > 0) AppLog.i(TAG, "时间筛选连续跳过 $hops 页空结果，落到第 $current 页")
-        return PageResult(collected, more, current)
+        return PageResult(collected, more, current - pageOffset)
     }
 
     private suspend fun fetchOne(
         target: Int,
         range: LongRange?,
     ): Pair<List<NhentaiApi.GalleryItem>, Boolean> {
-        val query = activeQuery
-        return when {
-            query.isNotBlank() -> filterByRange(NhentaiApi.search(query, target), target, range)
-            args.mode == NhentaiApi.MODE_POPULAR -> if (target == 1) {
-                val list = NhentaiApi.popular()
-                (if (range != null) list.filter { it.id in range } else list) to false
-            } else {
-                emptyList<NhentaiApi.GalleryItem>() to false
-            }
-            args.mode == NhentaiApi.MODE_TAGGED -> filterByRange(NhentaiApi.tagged(args.tagId, target), target, range)
-            args.mode == NhentaiApi.MODE_FAVORITES -> NhentaiApi.favorites(target).let { it.result to (target < it.num_pages) }
-            else -> filterByRange(NhentaiApi.list(target), target, range)
-        }
+        val (items, numPages) = rawPage(target)
+        if (range == null) return items to (target < numPages)
+        val kept = items.filter { it.id in range }
+        // 结果按 id 降序：最后一条已经低于下界，说明翻过目标时间段了，不用再往下翻
+        val passedLower = items.lastOrNull()?.let { it.id < range.first } ?: false
+        return kept to (!passedLower && target < numPages)
     }
 }
