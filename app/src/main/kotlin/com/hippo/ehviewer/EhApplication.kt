@@ -137,6 +137,7 @@ class EhApplication : Application(), SingletonImageLoader.Factory {
             FavouriteStatusRouter.collect { info ->
                 detailCache[info.gid]?.apply {
                     favoriteSlot = info.favoriteSlot
+                    localFavorited = info.localFavorited
                     favoriteName = info.favoriteName
                     favoriteNote = info.favoriteNote
                 }

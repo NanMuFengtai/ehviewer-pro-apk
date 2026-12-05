@@ -43,7 +43,6 @@ import com.ehviewer.core.files.write
 import com.ehviewer.core.i18n.R
 import com.ehviewer.core.model.BaseGalleryInfo
 import com.ehviewer.core.model.GalleryInfo
-import com.ehviewer.core.model.GalleryInfo.Companion.LOCAL_FAVORITED
 import com.ehviewer.core.model.GalleryInfo.Companion.NOT_FAVORITED
 import com.ehviewer.core.ui.component.LabeledCheckbox
 import com.ehviewer.core.util.isAtLeastT
@@ -179,90 +178,124 @@ suspend fun startDownload(forceDefault: Boolean, vararg galleryInfos: BaseGaller
 context(_: DialogState)
 suspend fun modifyFavorites(galleryInfo: GalleryInfo): Boolean {
     val localFavorited = EhDB.containLocalFavorites(galleryInfo.site, galleryInfo.gid)
-    if (Settings.hasSignedIn.value) {
-        val isFavorited = galleryInfo.favoriteSlot != NOT_FAVORITED
-        val defaultFavSlot = Settings.defaultFavSlot.value
-        if (defaultFavSlot == -2) {
-            val localFav = getFavoriteIcon(localFavorited) to appCtx.getString(R.string.local_favorites)
-            val cloudFav = Settings.favCat.mapIndexed { index, name ->
-                getFavoriteIcon(galleryInfo.favoriteSlot == index) to name
-            }
-            val items = buildList {
-                if (isFavorited) {
-                    val remove = Icons.Default.HeartBroken to appCtx.getString(R.string.remove_from_favourites)
-                    add(remove)
-                }
-                add(localFav)
-                addAll(cloudFav)
-            }
-            if (galleryInfo.favoriteSlot >= 0 && galleryInfo.favoriteNote == null) {
-                galleryInfo.favoriteNote = bgWork { EhEngine.getFavoriteNote(galleryInfo.gid, galleryInfo.token) }
-            }
-            val (slot, note) = awaitSelectItemWithIconAndTextField(
-                items,
-                title = R.string.add_favorites_dialog_title,
-                hint = R.string.favorite_note,
-                initialNote = galleryInfo.favoriteNote.orEmpty(),
-                maxChar = MAX_FAVNOTE_CHAR,
-            )
-            return doModifyFavorites(galleryInfo, if (isFavorited) slot - 2 else slot - 1, localFavorited, note)
-        } else {
-            return doModifyFavorites(galleryInfo, if (isFavorited) NOT_FAVORITED else defaultFavSlot, localFavorited)
-        }
-    } else {
-        return doModifyFavorites(galleryInfo, LOCAL_FAVORITED, localFavorited)
+    galleryInfo.localFavorited = localFavorited
+    val networkSlot = galleryInfo.favoriteSlot.takeIf { it in 0..9 }
+
+    if (!Settings.hasSignedIn.value) {
+        // 没登录只能动本地
+        return doModifyFavorites(galleryInfo, FavChoice.ToggleLocal)
     }
+
+    val defaultFavSlot = Settings.defaultFavSlot.value
+    if (defaultFavSlot != -2) {
+        // 一键收藏到默认夹：网络槽位设为默认夹，本地标记不动
+        return doModifyFavorites(
+            galleryInfo,
+            if (networkSlot != null) FavChoice.ClearNetworkOnly else FavChoice.Network(defaultFavSlot),
+        )
+    }
+
+    // 菜单：取消收藏 / 本地收藏 / 10 个网络夹（本地与网络是两条独立状态，可以同时存在）
+    val localFav = getFavoriteIcon(localFavorited) to appCtx.getString(R.string.local_favorites)
+    val cloudFav = Settings.favCat.mapIndexed { index, name ->
+        getFavoriteIcon(networkSlot == index) to name
+    }
+    val items = buildList {
+        if (networkSlot != null || localFavorited) {
+            add(Icons.Default.HeartBroken to appCtx.getString(R.string.remove_from_favourites))
+        }
+        add(localFav)
+        addAll(cloudFav)
+    }
+    if (networkSlot != null && galleryInfo.favoriteNote == null) {
+        galleryInfo.favoriteNote = bgWork { EhEngine.getFavoriteNote(galleryInfo.gid, galleryInfo.token) }
+    }
+    val (index, note) = awaitSelectItemWithIconAndTextField(
+        items,
+        title = R.string.add_favorites_dialog_title,
+        hint = R.string.favorite_note,
+        initialNote = galleryInfo.favoriteNote.orEmpty(),
+        maxChar = MAX_FAVNOTE_CHAR,
+    )
+    // 索引是菜单位置，不能靠 -1/-2 硬算：菜单首项是不是「取消收藏」会随状态变
+    val clearOffset = if (networkSlot != null || localFavorited) 1 else 0
+    val choice = when {
+        index < clearOffset -> FavChoice.ClearNetworkOnly.takeIf { networkSlot != null } ?: FavChoice.ClearBoth
+        index == clearOffset -> FavChoice.ToggleLocal
+        else -> FavChoice.Network(index - clearOffset - 1)
+    }
+    return doModifyFavorites(galleryInfo, choice, note)
+}
+
+/**
+ * 收藏的三种动作。
+ *
+ * 25 版起「本地收藏」和「网络收藏夹」是两条互不影响的轴，所以这里拆成三个显式动作，
+ * 不再用 `favoriteSlot` 的魔法值编码。
+ */
+private sealed interface FavChoice {
+    /** 只撤网络收藏，本地保持 */
+    data object ClearNetworkOnly : FavChoice
+
+    /** 网络和本地都撤（菜单里的「取消收藏」） */
+    data object ClearBoth : FavChoice
+
+    /** 切换本地收藏，网络槽位不动 */
+    data object ToggleLocal : FavChoice
+
+    /** 设成某个网络夹，本地标记不动 */
+    data class Network(val slot: Int) : FavChoice
 }
 
 private suspend fun doModifyFavorites(
     galleryInfo: GalleryInfo,
-    slot: Int = NOT_FAVORITED,
-    localFavorited: Boolean = true,
+    choice: FavChoice,
     note: String = "",
 ) = with(galleryInfo) {
-    val add = when (slot) {
-        NOT_FAVORITED -> { // Remove from cloud favorites first
-            if (favoriteSlot > LOCAL_FAVORITED) {
+    if (choice is FavChoice.Network && choice.slot !in 0..9) throw EhException("Invalid favorite slot!")
+    val localNow = EhDB.containLocalFavorites(site, gid)
+    val added = when (choice) {
+        FavChoice.ClearNetworkOnly, FavChoice.ClearBoth -> {
+            if (favoriteSlot in 0..9) {
+                // 先撤网络再撤本地：网络那步要 token，失败就不该把本地也弄没了
                 EhEngine.modifyFavorites(gid, token)
-                favoriteSlot = if (localFavorited) LOCAL_FAVORITED else NOT_FAVORITED
-                favoriteName = null
-                favoriteNote = null
-            } else {
-                EhDB.removeLocalFavorites(galleryInfo)
-                favoriteSlot = NOT_FAVORITED
             }
+            favoriteSlot = NOT_FAVORITED
+            favoriteName = null
+            favoriteNote = null
+            if (choice == FavChoice.ClearBoth && localNow) {
+                EhDB.removeLocalFavorites(galleryInfo)
+            }
+            localFavorited = localNow && choice == FavChoice.ClearNetworkOnly
             false
         }
-        LOCAL_FAVORITED -> {
-            if (localFavorited) {
+        FavChoice.ToggleLocal -> {
+            if (localNow) {
                 EhDB.removeLocalFavorites(galleryInfo)
+                localFavorited = false
+                false
             } else {
                 EhDB.putLocalFavorites(galleryInfo)
+                localFavorited = true
+                true
             }
-            // Keep cloud favorite slot
-            if (favoriteSlot == NOT_FAVORITED) {
-                favoriteSlot = LOCAL_FAVORITED
-            } else if (favoriteSlot == LOCAL_FAVORITED) {
-                favoriteSlot = NOT_FAVORITED
-            }
-            !localFavorited
         }
-        in 0..9 -> {
-            EhEngine.modifyFavorites(gid, token, slot, note)
-            favoriteSlot = slot
-            favoriteName = Settings.favCat[slot]
+        is FavChoice.Network -> {
+            EhEngine.modifyFavorites(gid, token, choice.slot, note)
+            favoriteSlot = choice.slot
+            favoriteName = Settings.favCat[choice.slot]
             favoriteNote = note
+            localFavorited = localNow
             true
         }
-        else -> throw EhException("Invalid favorite slot!")
     }
     FavouriteStatusRouter.notify(galleryInfo)
-    add
+    added
 }
 
 suspend fun removeFromFavorites(galleryInfo: GalleryInfo) = doModifyFavorites(
     galleryInfo = galleryInfo,
-    localFavorited = EhDB.containLocalFavorites(galleryInfo.site, galleryInfo.gid),
+    choice = FavChoice.ClearBoth,
 )
 
 context(_: DestinationsNavigator)
@@ -277,7 +310,7 @@ private fun navToReader(args: ReaderScreenArgs) = nav.navigate(ReaderScreenDesti
 context(_: DialogState, _: MainActivity, _: DestinationsNavigator)
 suspend fun doGalleryInfoAction(info: BaseGalleryInfo) {
     val downloaded = DownloadManager.getDownloadState(info.gid) != DownloadInfo.STATE_INVALID
-    val favorited = info.favoriteSlot != NOT_FAVORITED
+    val favorited = info.favoriteSlot in 0..9 || info.localFavorited
     val items = buildList {
         add(Icons.AutoMirrored.Default.MenuBook to R.string.read)
         val download = if (downloaded) {

@@ -477,9 +477,8 @@ object EhEngine {
         if (needApi) fillGalleryListByApi(this@fillInfo, url)
         if (filter) removeAllSuspend { filterUploader(it) || filterTag(it) || filterTagNamespace(it) }
         forEach {
-            if (it.favoriteSlot == GalleryInfo.NOT_FAVORITED && EhDB.containLocalFavorites(it.site, it.gid)) {
-                it.favoriteSlot = GalleryInfo.LOCAL_FAVORITED
-            }
+            // 本地收藏独立于网络夹槽位（25 版拆义）
+            it.localFavorited = EhDB.containLocalFavorites(it.site, it.gid)
             if (!needApi) it.generateSLang()
         }
     }
