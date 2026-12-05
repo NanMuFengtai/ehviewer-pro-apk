@@ -49,7 +49,7 @@ import kotlinx.coroutines.launch
 
 /**
  * 檢查更新：读 GitHub Release，下载 APK，校验后调系统安装器。
- * 更新源仓库固定在 Settings.updateRepo（默认 NanMuFengtai/ehviewer-apk），界面上不展示。
+ * 更新源仓库固定在 Settings.updateRepo（默认 NanMuFengtai/ehviewer-pro-apk），界面上不展示。
  */
 @Destination<RootGraph>
 @Composable

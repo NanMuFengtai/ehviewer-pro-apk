@@ -11,7 +11,7 @@
 #>
 param(
     [string]$Notes = "",
-    [string]$Repo = "NanMuFengtai/ehviewer-apk",
+    [string]$Repo = "NanMuFengtai/ehviewer-pro-apk",
     [string]$Apk = "",
     [switch]$Force
 )

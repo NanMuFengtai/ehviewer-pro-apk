@@ -91,7 +91,7 @@ android {
     val snapshot = !hasProperty("release")
 
     defaultConfig {
-        applicationId = "moe.tarsin.ehviewer"
+        applicationId = "moe.tarsin.ehviewer.pro"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = 180077 + commitsSinceBase
         versionName = if (snapshot) {

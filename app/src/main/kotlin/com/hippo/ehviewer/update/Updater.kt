@@ -28,7 +28,7 @@ import okhttp3.Request
  */
 object Updater {
     private const val TAG = "Updater"
-    const val DEFAULT_REPO = "NanMuFengtai/ehviewer-apk"
+    const val DEFAULT_REPO = "NanMuFengtai/ehviewer-pro-apk"
 
     private val json = Json {
         ignoreUnknownKeys = true

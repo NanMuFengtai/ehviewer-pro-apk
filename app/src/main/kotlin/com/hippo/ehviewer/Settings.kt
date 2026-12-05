@@ -70,7 +70,7 @@ object Settings : DataStorePreferences(null) {
     var favCloudCount by intPref("fav_cloud", 0).emitTo(_favFlow)
 
     // 自更新：GitHub Release 仓库（owner/repo）
-    val updateRepo = stringPref("update_repo", "NanMuFengtai/ehviewer-apk")
+    val updateRepo = stringPref("update_repo", "NanMuFengtai/ehviewer-pro-apk")
 
     // Eh
     val gallerySite = intPref("gallery_site_2", 0).observed(::updateWhenGallerySiteChanges)

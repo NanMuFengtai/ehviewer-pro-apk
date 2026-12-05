@@ -9,7 +9,7 @@
 | `app/src/main/kotlin/com/hippo/ehviewer/update/Updater.kt` | 查最新 Release、下载、sha256 校验、调安装器 |
 | `app/src/main/kotlin/com/hippo/ehviewer/ui/screen/UpdateScreen.kt` | 「檢查更新」页：版本信息、更新源、检查、下载进度 |
 | `tools/publish-release.ps1` | 把 `out\很太之家.apk` 上传成 GitHub Release |
-| `Settings.updateRepo` | 更新源仓库，默认 `NanMuFengtai/ehviewer-apk`，可在设置页里改 |
+| `Settings.updateRepo` | 更新源仓库，默认 `NanMuFengtai/ehviewer-pro-apk`，可在设置页里改 |
 
 入口：**设置 → 检查更新**（`settings_about_check_for_updates`，沿用已有字符串）。
 
@@ -51,7 +51,7 @@ git add -A; git commit -m "..."
 
 ## 发布仓库
 
-- 仓库：`https://github.com/NanMuFengtai/ehviewer-apk`（public，只放安装包）
+- 仓库：`https://github.com/NanMuFengtai/ehviewer-pro-apk`（public，只放安装包）
 - **空仓库不能建 Release**：GitHub 会回 `422 Repository is empty`，先随便提交一个 README
   （已经做过；换仓库时要重做）
 - 附件名用 `EhViewer-<sha>-arm64.apk`，中文文件名在下载 URL 里会被编码，容易出问题
