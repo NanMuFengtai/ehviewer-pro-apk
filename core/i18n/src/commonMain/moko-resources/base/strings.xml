@@ -663,6 +663,8 @@
     <string name="nhentai_load_failed">Load failed: %1$s</string>
     <string name="nhentai_empty">Nothing found</string>
     <string name="jm_site">JM</string>
+    <string name="hitomi_site">hitomi</string>
+    <string name="hitomi_popular">Popular</string>
     <string name="jm_search_hint">Search JM</string>
     <string name="jm_empty">Nothing here</string>
     <string name="jm_load_failed">Load failed: %1$s</string>

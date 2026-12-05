@@ -88,6 +88,7 @@ import com.hippo.ehviewer.gallery.unblock
 import com.hippo.ehviewer.gallery.useArchivePageLoader
 import com.hippo.ehviewer.gallery.useEhPageLoader
 import com.hippo.ehviewer.jm.useJmPageLoader
+import com.hippo.ehviewer.hitomi.useHitomiPageLoader
 import com.hippo.ehviewer.nhentai.useNhentaiPageLoader
 import com.hippo.ehviewer.ui.MainActivity
 import com.hippo.ehviewer.ui.Screen
@@ -146,6 +147,12 @@ sealed interface ReaderScreenArgs {
      */
     @Serializable
     data class Jm(val albumId: Long, val chapterId: Long, val page: Int = 0) : ReaderScreenArgs
+
+    /**
+     * hitomi 的一本：页表和带 Referer 的图片地址由详情接口一次给全。
+     */
+    @Serializable
+    data class Hitomi(val id: String, val page: Int = 0) : ReaderScreenArgs
 }
 
 @Composable
@@ -536,6 +543,7 @@ suspend inline fun <T> usePageLoader(args: ReaderScreenArgs, crossinline block: 
         block = block,
     )
     is ReaderScreenArgs.Nhentai -> useNhentaiPageLoader(args.id, args.page, block)
+    is ReaderScreenArgs.Hitomi -> useHitomiPageLoader(args.id, args.page, block)
     is ReaderScreenArgs.Jm -> useJmPageLoader(
         albumId = args.albumId,
         chapterId = args.chapterId,

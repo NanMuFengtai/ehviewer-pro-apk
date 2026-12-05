@@ -645,6 +645,8 @@
     <string name="nhentai_load_failed">加载失败：%1$s</string>
     <string name="nhentai_empty">没有结果</string>
     <string name="jm_site">禁漫</string>
+    <string name="hitomi_site">hitomi</string>
+    <string name="hitomi_popular">热门</string>
     <string name="jm_search_hint">搜索禁漫</string>
     <string name="jm_empty">没有内容</string>
     <string name="jm_load_failed">加载失败：%1$s</string>

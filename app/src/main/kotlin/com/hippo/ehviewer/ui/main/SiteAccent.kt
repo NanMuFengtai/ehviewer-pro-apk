@@ -13,11 +13,13 @@ object SiteAccent {
     val EH = Color(0xFFE39A3B)
     val NHENTAI = Color(0xFFE0678A)
     val JM = Color(0xFF7E6BD6)
+    val HITOMI = Color(0xFFE0526E)
 
     fun of(site: Int): Color = when (site) {
         Sites.EH -> EH
         Sites.NHENTAI -> NHENTAI
         Sites.JM -> JM
+        Sites.HITOMI -> HITOMI
         else -> EH
     }
 }

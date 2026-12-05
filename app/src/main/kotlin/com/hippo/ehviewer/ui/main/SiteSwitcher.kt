@@ -48,7 +48,12 @@ fun SiteSwitcher(
     onSwitch: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val options = listOf(Sites.EH to "E", Sites.NHENTAI to "N", Sites.JM to "禁")
+    val options = listOf(
+        Sites.EH to "E",
+        Sites.NHENTAI to "N",
+        Sites.HITOMI to "H",
+        Sites.JM to "禁",
+    )
     val selected = options.indexOfFirst { it.first == site }.coerceAtLeast(0)
 
     BoxWithConstraints(modifier = modifier.height(44.dp)) {

@@ -97,6 +97,9 @@ object Settings : DataStorePreferences(null) {
     // Content source
     val contentSource = intPref("content_source", 0)
 
+    /** hitomi 静态资源域名手填兜底（域名发现失败时用）；空串表示自动发现。 */
+    val hitomiDomain = stringPref("hitomi_domain", "")
+
     // Logs
     val logEnabled = boolPref("log_enabled", true)
     val logFolderUri = stringPref("log_folder_uri", "")
