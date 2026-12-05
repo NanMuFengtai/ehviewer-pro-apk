@@ -76,7 +76,9 @@ object DownloadManager : CoroutineScope {
     override val coroutineContext = Dispatchers.IO + Job()
 
     // All download info list
-    private val allInfoList = runAssertingNotMainThread { EhDB.getAllDownloadInfo() as MutableList }
+    // 注意不要写成 `as MutableList`：空结果时 Kotlin 返回的是不可变的 EmptyList，
+    // 强制转换会在这个 <clinit> 里抛 ClassCastException，新装/无下载任务时一启动就崩。
+    private val allInfoList = runAssertingNotMainThread { EhDB.getAllDownloadInfo().toMutableList() }
 
     val downloadInfoList: List<DownloadInfo>
         get() = allInfoList

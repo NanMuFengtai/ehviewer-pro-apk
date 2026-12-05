@@ -14,7 +14,8 @@ private val regex = { p: Filter -> Regex(p.text) }.memoize()
 
 object EhFilter : CoroutineScope {
     override val coroutineContext = Dispatchers.IO.limitedParallelism(1)
-    val filters = async { EhDB.getAllFilter() as MutableList }
+    // 同 DownloadManager：没有过滤器时 DAO 返回的是不可变空列表，别用 as MutableList
+    val filters = async { EhDB.getAllFilter().toMutableList() }
     private suspend inline fun anyActive(mode: FilterMode, predicate: (Filter) -> Boolean) = filters.await().any { it.mode == mode && it.enable && predicate(it) }
     private fun <R> Filter.launchOps(
         callback: (suspend (R) -> Unit)? = null,
