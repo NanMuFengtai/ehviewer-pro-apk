@@ -11,6 +11,8 @@
 |---|---|
 | `shared/src/iosMain/kotlin/com/hippo/ehviewer/ios/net/DarwinSourceHttp.kt` | **core `SourceHttp` 的 iOS 实现**：Ktor Darwin（NSURLSession）、GET、Range、超时、UA/Referer 兜底、头名小写、错误收敛成 `SourceException.Network` |
 | `shared/src/commonMain/kotlin/com/hippo/ehviewer/ios/source/CoreSources.kt` | core 源注册表（按 `SourceId` 存 `Source` 接口实例），core 模型 → iOS `ListEntry` 映射，`SourceException` → 中文文案 |
+| `shared/src/iosMain/kotlin/com/hippo/ehviewer/ios/net/DiagLog.kt` | `DSH_DIAG=1` 时的请求诊断日志（写 Documents/ios-diag.log）+ `LoggingSourceHttp` 装饰器，定位「只出一本」就靠它 |
+| `.github/workflows/ios-hitomi-smoke.yml` | H 站专用冒烟：编 framework → 构建 app → 模拟器依次打开列表/详情/阅读器并截图，抓诊断日志 |
 | `shared/src/commonMain/kotlin/com/hippo/ehviewer/ios/source/SourceBootstrap.kt` + `iosMain/.../SourceBootstrap.ios.kt` | `expect/actual` 装配开关：`App()` 在 commonMain 里调 `installPlatformSources()`，实现落在 iosMain |
 | `shared/src/iosMain/kotlin/com/hippo/ehviewer/ios/source/IosSources.kt` | **源安装点**：传输层单例 + hitomi 接入位置（现在留空，见 §5） |
 | `shared/src/commonMain/kotlin/com/hippo/ehviewer/ios/ui/HeaderImage.kt` | 带请求头的 Coil 图片请求（`ImageRequest.httpHeaders`），hitomi 的图和缩略图必须走它 |
@@ -54,7 +56,7 @@ shared/src  com.hippo.ehviewer.ios.ui          ← iOS 自己的 Compose UI
 | Referer（图片） | 必须带 | 必须带，且**透传链更长**：core 的 `SourceImage.headers` → `PageRef.headers` → `ImageRequest.httpHeaders` → Coil | 这是最容易漏的一环。已用 `HeaderImage` 强制走带头的 request；历史记录只存 URL，重开封面会 404，属于已知限制 |
 | 域名发现 | 首页正则 + 6h 缓存 | 同一份 core 逻辑 | iOS 不自建 DNS/缓存 |
 | 域名兜底 | 设置项手填 | 设置项手填（`Prefs["hitomi.domain"]`），安装时传给 core | 域名轮换时不用重新发版 |
-| 分页 | nozomi Range 读 + 25/页 | 同 core | iOS 的 Range 实现要注意：**Ktor Darwin 不会自己加 `Accept-Encoding: identity`**，index 是二进制，压缩会破坏偏移 |
+| 分页 | nozomi Range 读 + 25/页 | 同 core | **实测踩坑，已修**：Darwin 对带 `Range` 的请求仍协商 gzip，服务端按压缩流切片，客户端拿回半截 gzip 流 —— 表现为 `206` 只有 5 字节（25 个 id 变 1 个，列表只出 1 本）或 `NSURLError -1015 无法解码原始数据`。OkHttp 会自动在 Range 请求上删掉 `Accept-Encoding`，所以 Android 没这问题。iOS 在 `DarwinSourceHttp` 里带 Range 时固定 `Accept-Encoding: identity`，修完 `206 100B`、25 本全出 |
 | 搜索 | b-tree 索引 | 同 core | iOS 没有额外的本地索引 |
 | 错误文案 | `SourceException` → Android string 资源 | `SourceException` → `userMessage()`（本轮新增，写在 `CoreSources.kt`） | 文案口径按 docs/HITOMI.md §4 对齐：403/503 提示线路被拦、429 提示等待 |
 | 阅读器手势 | 点按区域 / 音量键 / 双击 / 缩放 | 只有横向翻页和纵向滚动（`reader.horizontal`），**无点按区域、无音量键、无捏合缩放** | 属于第二批「阅读器增强」，本轮不做；差异留在这里 |
@@ -79,26 +81,27 @@ shared/src  com.hippo.ehviewer.ios.ui          ← iOS 自己的 Compose UI
 
 ---
 
-## 5. 待接项（唯一的缺口）
+## 5. 接入结果（已完成）
 
-`core/common/.../source/hitomi/HitomiSource.kt` 还在 `feat/hitomi-source` 分支（渔夫），没进 main。
-所以 `IosSources.installHitomiIfAvailable()` 现在是空的，H 站列表会显示「还没接上」占位。
-
-合入后只需一处改动（约 8 行）：
+`core/common/.../source/hitomi/HitomiSource.kt`（渔夫）已进 main，iOS 侧按实际签名接好：
 
 ```kotlin
 // shared/src/iosMain/.../source/IosSources.kt
 CoreSources.install(
     HitomiSource(
-        http = http,
-        fallbackDomain = { Prefs.getString("hitomi.domain")?.takeIf { it.isNotBlank() } },
+        http = http,  // LoggingSourceHttp(DarwinSourceHttp())
+        fallbackDomain = Prefs.getString("hitomi.domain")?.takeIf { it.isNotBlank() },
+        defaultLanguage = Prefs.getString("hitomi.language")?.takeIf { it.isNotBlank() } ?: "all",
     ),
 )
 ```
 
-**UI、传输层、路由、设置项都已经就位，不需要再改。** 这也是本轮把 UI 做成「吃 `Source` 接口」而不是「吃 `HitomiSource` 类」的原因。
+**和当初设想的差异**：`fallbackDomain` 是 `String?` 而不是 `() -> String?`，所以域名是构造时快照的。
+设置页保存域名后要调一次 `refreshPlatformSources()`（会 `uninstall` 再重建）才生效，这条已经在 UI 里接好。
+语言同理。
 
-> 若 core 侧 `HitomiSource` 的构造函数签名不同（例如 fallbackDomain 是普通参数、或需要传 `SourceSession`），只改上面这几行，不用碰 UI。签名定下来请码匠同步一声。
+UI 侧从「吃 `HitomiSource` 类」改成「吃 `Source` 接口」的收益在这里兑现了：
+这次接真实实现只改了 `IosSources` 一个文件（加 `refreshPlatformSources`），列表/详情/阅读器一行没动。
 
 ---
 
@@ -145,41 +148,41 @@ D:/dev/android-toolchain/gradle/gradle-9.7.1/bin/gradle.bat \
 
 ### 6.3 macOS runner（权威验证）
 
-`ios-smoke.yml`：Kotlin framework（simulator arm64）→ XcodeGen → xcodebuild → 模拟器安装启动 → 抓日志和崩溃报告。
+`ios-hitomi-smoke.yml`（本批新增，专验 H 站）：
+Kotlin framework（simulator arm64）→ XcodeGen → xcodebuild → 模拟器里依次用
+`DSH_SMOKE_ROUTE=hitomi / hitomi-detail / hitomi-read` 启动三次，各自截图，并抓
+`ios-diag.log`（`DSH_DIAG=1` 时记录每条 hitomi 请求的状态/字节数/耗时/异常）。
 
 ```bash
-gh workflow run ios-smoke.yml --ref feat/hitomi-ios-shared
-gh run list --workflow=ios-smoke.yml --limit 1
-gh run view <run-id> --log-failed
+gh workflow run ios-hitomi-smoke.yml --ref <分支>
+gh run view <run-id> --log
 ```
 
-**本轮实测记录（run 47546893216，SUCCESS）**
+**本批实测记录（run 47556985764，SUCCESS）**
 
 | 检查 | 结果 |
 |---|---|
-| `:shared:linkDebugFrameworkIosSimulatorArm64` | `BUILD SUCCESSFUL in 10m 32s`（含 core:common 的 iOS 编译） |
-| xcodebuild（simulator, Debug） | 通过，产出 `EhViewer.app` |
-| 模拟器安装 + 启动 | `PROCESS_ALIVE`（启动 25s 后进程仍在） |
-| 崩溃报告 | 无（`DiagnosticReports` 与模拟器 `.ips` 均为空） |
-| 截图 | 列表页正常渲染，E 站首屏 6 张封面出图，分类角标正常 |
+| `:shared:linkDebugFrameworkIosSimulatorArm64` | BUILD SUCCESSFUL |
+| 模拟器三次启动 | `PROCESS_ALIVE(hitomi)` / `PROCESS_ALIVE(hitomi-detail)` / `PROCESS_ALIVE(hitomi-read)` |
+| 崩溃报告 | 无 |
+| H 站列表 | 2 列网格铺满，封面全部出图，页数角标正常（405/150/104/12/4…） |
+| 详情 4380650 | 标题、**18 页**、english、doujinshi、2026-12-05、画师 fei、原作 original |
+| 阅读器 | 第 1 页原图整幅渲染（说明 `SourceImage.headers` 的 Referer 在阅读器同样生效） |
+| 请求统计（ios-diag.log） | `galleries/*.js` 26 次（列表 25 + 详情 1），**0 错误** |
+| nozomi Range | `range=0..99 → 206 100B 252ms`（修 Accept-Encoding 前是 `206 5B`） |
 
-**Android 没被这几个 core 改动带崩**（本轮本地实测）：
+**Android 没被 core 改动带崩**（上一批实测）：`:app:compileDebugKotlin` BUILD SUCCESSFUL 2m 31s。
 
-```
-:app:compileDebugKotlin   BUILD SUCCESSFUL in 2m 31s
-```
-`ioDispatcher` 在 androidMain 里仍是 `Dispatchers.IO`，`Logcat.kt` 挪到 androidMain 后 app 的
-`import com.ehviewer.core.util.logcat` 路径不变，所以调用方零改动。
+历史 run 留档对照：
 
-失败的三轮也留了记录，可供对照：
-
-| run | 失败点 | 结论 |
+| run | 结果 | 结论 |
 |---|---|---|
-| 47545069718 | `import com.ehviewer.core` 全部未解析 | core 的 iOS 编译是 NO-SOURCE（§6.2 #1） |
-| 47546084414 | `logcat` 无 native 变体 | §6.2 #2 |
-| （中间一轮本地） | `arrow-resilience-iosarm64` metadata jar | 仅本机镜像缺，Central 有 |
+| 47545069718 | 失败 | `import com.ehviewer.core` 全部未解析 → core 的 iOS 编译是 NO-SOURCE（§6.2 #1） |
+| 47546084414 | 失败 | `logcat` 无 native 变体（§6.2 #2） |
+| 47552282560 | 通过但只出 1 张卡 | Range 被 gzip 破坏（§3「分页」一行） |
+| 47554939282 | 通过（诊断轮） | 定位到 `206 5B` 与 `NSURLError -1015` |
 
-### 6.3 真机/模拟器上人工点验（需要一台 Mac 或能装包的设备）
+### 6.4 真机/模拟器上人工点验（需要一台 Mac 或能装包的设备）
 
 1. 抽屉胶囊切到 `H`；
 2. 主页出 25 张卡（封面能显示 = Referer 透传成功）；
@@ -197,7 +200,8 @@ gh run view <run-id> --log-failed
 
 1. **必须挂 VPN/代理**，iOS 没有系统代理设置；国内直连 hitomi 与资源域名 TLS 失败。
 2. 历史记录只存封面 URL，不带 Referer，重开历史条目封面大概率 404（数据层批次补 `thumbHeaders` 持久化）。
-3. 阅读器没有手势增强（点按区域/音量键/缩放），属第二批。
+3. 阅读器没有手势增强（点按区域/音量键/缩放），属第二批。当前只有纵向滚动/横向翻页和最基础的进度记忆。
 4. 图片磁盘缓存没开，弱网重复下载。
-5. 域名轮换时若自动发现失败，需要去设置手填一次。
-6. `SourceException.Unsupported` 用在「源没装」场景，文案是「这个源不支持该操作」，语义略偏；等 core 合入后不再触发。
+5. 域名轮换时若自动发现失败，需要去设置手填一次（保存后立即重建源，不用重启 App）。
+6. 首次进 H 站要做域名发现（首页 HTML），冷启动可能 1–2 秒，偶尔要 3 次重试（实测最坏 57s 那次是 runner 网络抖动）。
+7. 冒烟截图靠 `DSH_SMOKE_ROUTE` 环境变量直接落页，正式包行为不变；人工点验（滑动翻页、搜索、标签）仍需真机/模拟器手动做。
