@@ -63,6 +63,7 @@ import coil3.request.crossfade
 import com.ehviewer.core.source.SourceId
 import com.hippo.ehviewer.ios.source.Site
 import com.hippo.ehviewer.ios.source.installPlatformSources
+import com.hippo.ehviewer.ios.source.smokeRoute
 import com.hippo.ehviewer.ios.store.Account
 import com.hippo.ehviewer.ios.store.Prefs
 import com.hippo.ehviewer.ios.ui.DetailScreen
@@ -154,8 +155,21 @@ fun App() {
 
 @Composable
 private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
-    var screen by remember { mutableStateOf<Screen>(Screen.Main) }
-    var site by remember { mutableStateOf(Site.EHENTAI) }
+    // 模拟器冒烟用：DSH_SMOKE_ROUTE=hitomi / hitomi-detail 时直接落到目标页，
+    // 正式包里 smokeRoute() 恒为 null，行为不变
+    val route = remember { smokeRoute() }
+    var screen by remember {
+        mutableStateOf<Screen>(
+            if (route == "hitomi-detail") {
+                Screen.Detail(Site.HITOMI, 4380650L, "4380650", "")
+            } else {
+                Screen.Main
+            },
+        )
+    }
+    var site by remember {
+        mutableStateOf(if (route?.startsWith("hitomi") == true) Site.HITOMI else Site.EHENTAI)
+    }
     var navIndex by remember { mutableIntStateOf(0) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
