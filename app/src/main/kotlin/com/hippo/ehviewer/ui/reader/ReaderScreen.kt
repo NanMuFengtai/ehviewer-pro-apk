@@ -265,6 +265,15 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
     }
     val showSeekbar by Settings.showReaderSeekbar.collectAsState()
     val readingMode by Settings.readingMode.collectAsState { resolveReadingMode(it, webtoon) }
+    val coverAlone by Settings.twoPageCoverAlone.collectAsState()
+    val isTwoPageSelected = readingMode == ReadingModeType.TWO_PAGE || readingMode == ReadingModeType.TWO_PAGE_REVERSED
+    // 条漫是长条图，塞进双页会被压扁；退回单页显示并提示一次，不改用户设置
+    val effectiveReadingMode = if (webtoon && isTwoPageSelected) ReadingModeType.RIGHT_TO_LEFT else readingMode
+    LaunchedEffect(webtoon, isTwoPageSelected) {
+        if (webtoon && isTwoPageSelected) {
+            snackbar("条漫不支持双页模式，已按单页显示")
+        }
+    }
     val volumeKeysEnabled by Settings.readWithVolumeKeys.collectAsState()
     val volumeKeysInverted by Settings.readWithVolumeKeysInverted.collectAsState()
     val fullscreen by Settings.fullscreen.collectAsState()
@@ -279,10 +288,25 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
         }
     }
     val lazyListState = rememberLazyListState(LazyLayoutCacheWindow(SCROLL_FRACTION, SCROLL_FRACTION), pageLoader.startPage)
-    val pagerState = rememberPagerState(pageLoader.startPage) { pageLoader.size }
+    val twoPage = remember(pageLoader, effectiveReadingMode, coverAlone) {
+        when (effectiveReadingMode) {
+            ReadingModeType.TWO_PAGE -> TwoPagePager(pageLoader.size, coverAlone, reversed = false)
+            ReadingModeType.TWO_PAGE_REVERSED -> TwoPagePager(pageLoader.size, coverAlone, reversed = true)
+            else -> null
+        }
+    }
+    val pagerState = rememberPagerState(twoPage?.pageToScreen(pageLoader.startPage) ?: pageLoader.startPage) {
+        // 双页的 pager 单位是「屏」，单页/条漫还是逻辑页
+        twoPage?.screenCount ?: pageLoader.size
+    }
+    // 切换阅读模式后 pager 的单位会变（页 ↔ 屏），按当前逻辑页重新对齐一次
+    LaunchedEffect(twoPage) {
+        val target = twoPage?.pageToScreen(pageLoader.startPage) ?: pageLoader.startPage
+        if (pagerState.currentPage != target) pagerState.scrollToPage(target)
+    }
     val syncState = rememberSliderPagerDoubleSyncState(lazyListState, pagerState, pageLoader)
     var appbarVisible by remember { mutableStateOf(false) }
-    val isWebtoon by rememberUpdatedState(ReadingModeType.isWebtoon(readingMode))
+    val isWebtoon by rememberUpdatedState(ReadingModeType.isWebtoon(effectiveReadingMode))
     val focusRequester = remember { FocusRequester() }
     Box(
         Modifier.keyEventHandler(
@@ -295,7 +319,7 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
         LaunchedEffect(Unit) {
             focusRequester.requestFocus()
         }
-        syncState.Sync(isWebtoon) {
+        syncState.Sync(isWebtoon, twoPage) {
             appbarVisible = false
             // nhentai 每翻一页就落一次进度，不依赖退出阅读器时才存
             if (pageLoader.autoSaveProgress) pageLoader.saveProgress()
@@ -356,7 +380,8 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
                 WindowInsets.systemBars
             }
             GalleryPager(
-                type = readingMode,
+                type = effectiveReadingMode,
+                twoPage = twoPage,
                 pagerState = pagerState,
                 lazyListState = lazyListState,
                 pageLoader = pageLoader,
@@ -457,7 +482,8 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
         ReaderAppBars(
             visible = appbarVisible,
             title = pageLoader.title,
-            isRtl = readingMode == ReadingModeType.RIGHT_TO_LEFT,
+            isRtl = effectiveReadingMode == ReadingModeType.RIGHT_TO_LEFT ||
+                effectiveReadingMode == ReadingModeType.TWO_PAGE_REVERSED,
             showSeekBar = showSeekbar,
             currentPage = syncState.sliderValue,
             totalPages = pageLoader.size,

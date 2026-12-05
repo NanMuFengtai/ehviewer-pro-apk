@@ -135,4 +135,35 @@ class TwoPagePagerTest {
         val empty = TwoPagePager(pageCount = 0)
         assertEquals(0, empty.screenToFirstPage(0))
     }
+
+    @Test
+    fun progressRestoresOnTheSameScreen() {
+        // 从历史恢复：startPage（逻辑页）先换算成屏，恢复后该页必须还在这一屏里
+        listOf(true, false).forEach { coverAlone ->
+            listOf(false, true).forEach { reversed ->
+                val pager = TwoPagePager(pageCount = 18, coverAlone = coverAlone, reversed = reversed)
+                (0 until 18).forEach { page ->
+                    val screen = pager.pageToScreen(page)
+                    assertTrue(
+                        "恢复第 $page 页后应落在包含它的屏 $screen（coverAlone=$coverAlone, reversed=$reversed）",
+                        page in pager.pagesAt(screen),
+                    )
+                    // 落库取这一屏逻辑序最靠前的页，反向阅读也不会记到后面那页
+                    assertEquals(
+                        pager.pagesAt(screen).min(),
+                        pager.screenToFirstPage(screen),
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun rtlKeepsProgressAtFirstReadPage() {
+        val rtl = TwoPagePager(pageCount = 18, reversed = true)
+        // 反向阅读屏 1 = [2, 1]（先读的 1 在右），进度应记 1 而不是 2
+        assertEquals(1, rtl.screenToFirstPage(1))
+        assertEquals(1, rtl.pageToScreen(1))
+        assertEquals(1, rtl.pageToScreen(2))
+    }
 }
