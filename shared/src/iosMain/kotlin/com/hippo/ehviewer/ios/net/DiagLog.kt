@@ -1,3 +1,5 @@
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+
 package com.hippo.ehviewer.ios.net
 
 import com.ehviewer.core.source.SourceException
@@ -22,7 +24,6 @@ import platform.posix.getenv
  * 只在 `DSH_DIAG=1` 时由 [LoggingSourceHttp] 写入，正式运行不留痕迹。
  */
 object DiagLog {
-    @OptIn(ExperimentalForeignApi::class)
     private val enabled: Boolean = getenv("DSH_DIAG")?.toKString() == "1"
 
     private val path: String by lazy {
