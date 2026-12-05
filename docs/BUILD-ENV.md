@@ -183,6 +183,16 @@ D:\dev\android-toolchain\gradle\gradle-9.7.1\bin\gradle.bat --no-daemon --consol
 .\tools\dev-build.ps1 -Task "spotlessCheck"
 ```
 
+2026-12-05 在本分支的实测状态（不是推测）：
+
+| 命令 | 结果 |
+| --- | --- |
+| `:app:assembleDebug` | ✅ BUILD SUCCESSFUL |
+| `:app:testDebugUnitTest` | ✅ BUILD SUCCESSFUL（1m） |
+| `cargo clippy --target aarch64-linux-android -D warnings` | ✅ 24s 通过 |
+| `spotlessCheck` | ❌ FAILED —— 仓库换行不一致 + 一处文件名违规，见 §7.1（跟环境无关，CI 同样会挂） |
+| `cargo test -p ehviewer_core`（Windows host） | ❌ 编不过，代码用了 Unix 专用 API，见 §7.4 |
+
 Rust 侧（需要 `CARGO_HOME`/`RUSTUP_HOME`、在 `native/rust` 下）：
 
 ```powershell
@@ -215,10 +225,69 @@ CI 同款（`tools/verification` 那个 Kotlin 校验器，本地也能跑）：
 
 ## 7. CI 现状与待修（2026-12-05 核对）
 
-- `.github/workflows/ci.yml:145` 校验 debug APK 时写死 `--application-id moe.tarsin.ehviewer.debug`。
-  Pro 的 `applicationId` 是 `moe.tarsin.ehviewer.pro`，debug 变体加 `.debug` → 实际为 `moe.tarsin.ehviewer.pro.debug`，**这一关必然失败**，要改成新包名。
-- `.github/workflows/ios-smoke.yml:108`、`:112` 的 bundle id 还是 `moe.tarsin.ehviewer`，Pro iOS 侧包名要果匠确认后同步。
-- `releases.yml` 的 `:app:assembleRelease` 依赖签名 secrets（`ANDROID_KEYSTORE_BASE64` 等），PR 分支没有就只验到 assembleDebug，别把签名失败当代码问题。
+`main` 上最近一次 push 的 CI 是**红的**（run 47502790471，1m18s 失败）。本地复现后确认是两个独立原因，都跟环境无关：
+
+### 7.1 格式检查（spotlessCheck）在两边都过不了
+
+- **仓库里 6 个 `.kt` 文件按 CRLF 入库**（`git ls-files --eol` 显示 `i/crlf`）：
+  `app/src/main/kotlin/com/hippo/ehviewer/{image/Image.kt, ui/Theme.kt, ui/reader/ReaderGeneralSetting.kt, ui/reader/Widget.kt, ui/screen/UpdateScreen.kt, util/CrashHandler.kt}`
+  CI（Linux）期望 LF → 这 6 个文件必挂。
+- **`Spotless.kt` 没固定 `lineEndings`**，Spotless 8 默认 `PLATFORM_NATIVE`：Windows 上期望 CRLF、Linux 上期望 LF。
+  所以本机 Windows 跑 `spotlessCheck` 时，所有 LF 文件全被判违规（实测 `:app:spotlessKotlinCheck`、`:core:common:spotlessKotlinGradleCheck` 均 FAILED）。
+- **一处真实违规**（与换行无关，两个平台都会挂）：
+  `app/src/main/kotlin/com/hippo/ehviewer/nhentai/NhentaiDateSearch.kt` → `ktlint(standard:filename) File 'NhentaiDateSearch.kt' contains a single top level declaration and should be named 'NhentaiDateIndex.kt'`
+
+三步修法（我已在本地验证每条可行性，未提交，等拍板）：
+
+1. `build-logic/convention/src/main/kotlin/com/ehviewer/Spotless.kt` 加 `lineEndings = LineEnding.UNIX`（import `com.diffplug.spotless.LineEnding`，注意类名是 `LineEnding` 不是 `LineEndings`）；
+2. `git add --renormalize .` 把那 6 个 CRLF 文件按 LF 重新入库（`spotlessApply` 会顺手改，但会带进 27 个文件的空白修正，见下）；
+3. 改 `NhentaiDateSearch.kt` 文件名（或把顶层声明并进同包其它文件，或 `suppressLintsFor`）。
+
+> 跑 `spotlessApply` 一次的代价：33 个文件变动，其中 6 个是 CRLF→LF、27 个是 ktlint 空白/换行修正（`Image.kt` 398 行、`UpdateScreen.kt` 490 行都是纯换行）。
+> 建议挑一个没人正在改这些文件的时机做，否则会和别人的分支打架。
+
+### 7.2 Rust 测试缺基线文件
+
+CI 的 `cargo test --locked -p ehviewer_core` 挂在：
+
+```
+test sort::tests::original_oracle_all_pairs ... FAILED
+thread panicked at core/src/../tests/support/mod.rs:14:5:
+Missing test baseline; fetch full Git history: fatal: path 'native/test-fixtures/sort-oracle.json'
+does not exist in '8fdfb6c5550fab506759a5587b1c8ee4050f507e'
+```
+
+即排序 oracle 测试要从 git 历史里取 `native/test-fixtures/sort-oracle.json`，但那个提交里没有这个文件。
+要码匠确认：是补 fixture 进仓库，还是把这个 oracle 测试标 `#[ignore]`（它现在对所有人都是红的）。
+
+### 7.3 包名对不上
+
+- `.github/workflows/ci.yml:145` 校验 debug APK 写死 `--application-id moe.tarsin.ehviewer.debug`；
+  Pro 实际是 `moe.tarsin.ehviewer.pro.debug`（`applicationId = moe.tarsin.ehviewer.pro` + debug 后缀）→ 这一关改了包名之后必挂。
+- `.github/workflows/ios-smoke.yml:108`、`:112` 的 bundle id 还是 `moe.tarsin.ehviewer`，等果匠确认 Pro 的 iOS bundle id。
+- `releases.yml` 的 `:app:assembleRelease` 依赖签名 secrets，PR 分支没有就只验到 assembleDebug。
+
+### 7.4 Windows 上跑不了 Rust host 测试
+
+`cargo test -p ehviewer_core` 在 Windows 上直接编译失败：
+
+```
+error[E0432]: unresolved import `std::os::fd`
+error[E0425]: cannot find type `mode_t` in crate `libc`
+error[E0599]: no associated function or constant named `from_raw_fd` found for struct `File`
+```
+
+这套代码用的是 Unix 专用 API（`std::os::fd`、`mode_t`、`fcntl`），host 目标是 Windows 时编不过。
+本机能跑的等价检查是 **Android target 的 clippy**（实测 24s 通过）：
+
+```powershell
+cd native\rust
+$env:RUSTUP_HOME='D:\dev\android-toolchain\rustup'; $env:CARGO_HOME='D:\dev\android-toolchain\cargo'
+cargo clippy --locked --workspace --target aarch64-linux-android --all-features -- -D warnings
+```
+
+Rust 单测只能在 CI（ubuntu）或 WSL 里跑。
+
 
 ## 8. 附录 A：验证记录
 
