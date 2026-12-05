@@ -74,6 +74,7 @@ import com.ehviewer.core.ui.util.SharedElementBox
 import com.ehviewer.core.ui.util.TransitionsVisibilityScope
 import com.hippo.ehviewer.nhentai.NhentaiApi
 import com.hippo.ehviewer.nhentai.NhentaiCdn
+import com.hippo.ehviewer.nhentai.NhentaiDetailCache
 import com.hippo.ehviewer.nhentai.NhentaiHistory
 import com.hippo.ehviewer.nhentai.NhentaiSession
 import com.hippo.ehviewer.Settings
@@ -292,6 +293,9 @@ fun AnimatedVisibilityScope.NhentaiListScreen(
                                 item = item,
                                 progress = if (showProgress) progressById[item.id] ?: 0 else 0,
                             ) {
+                                // 点下去就把详情请求发出去，转场这 200 多毫秒正好用来等它回来，
+                                // 进到详情页通常已经有内容，不用再盯着转圈
+                                NhentaiDetailCache.warm(item.id)
                                 navigator.navigate(NhentaiDetailScreenDestination(NhentaiDetailArgs(item.id)))
                             }
                         }
@@ -337,6 +341,8 @@ private fun Centered(content: @Composable () -> Unit) {
 @Composable
 context(_: SharedTransitionScope, _: TransitionsVisibilityScope, _: SETNodeGenerator)
 private fun NhentaiCard(item: NhentaiApi.GalleryItem, progress: Int = 0, onClick: () -> Unit) {
+    // 拼 URL 是纯计算，滚出滚进会反复执行，记住它别每次重组都新建字符串
+    val thumbUrl = remember(item.thumbnail) { NhentaiCdn.thumb(item.thumbnail) }
     Column(modifier = Modifier.clip(MaterialTheme.shapes.medium).clickable(onClick = onClick)) {
         SharedElementBox(key = nhentaiCoverKey(item.id), shape = ShapeDefaults.Medium) {
             Box(
@@ -347,7 +353,7 @@ private fun NhentaiCard(item: NhentaiApi.GalleryItem, progress: Int = 0, onClick
                     .background(MaterialTheme.colorScheme.surfaceVariant),
             ) {
                 AsyncImage(
-                    model = NhentaiCdn.thumb(item.thumbnail),
+                    model = thumbUrl,
                     contentDescription = null,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,

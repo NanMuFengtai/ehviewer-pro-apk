@@ -1,5 +1,11 @@
 package com.hippo.ehviewer.nhentai
 
+import com.hippo.ehviewer.util.AppLog
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
 /**
  * nhentai 详情缓存。
  *
@@ -35,5 +41,27 @@ object NhentaiDetailCache {
 
     fun invalidate(id: Long) {
         synchronized(lock) { map.remove(id) }
+    }
+
+    /** 正在预热的 id，避免同一个本子被连点几次时重复请求。 */
+    private val warming = java.util.concurrent.ConcurrentHashMap.newKeySet<Long>()
+    private val warmScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /**
+     * 点击时预热。
+     *
+     * 列表点进详情有 220ms 的转场，这段时间用来把详情接口的请求发出去、写进缓存；
+     * 网络正常时进到详情页就已经有数据，不用对着转圈等。
+     * 失败就算了，详情页自己还会再请求一次。
+     */
+    fun warm(id: Long) {
+        if (get(id) != null) return
+        if (!warming.add(id)) return
+        warmScope.launch {
+            runCatching { NhentaiApi.detail(id) }
+                .onSuccess { put(it) }
+                .onFailure { AppLog.w("NhentaiDetailCache", "预热 $id 失败：${it.message}") }
+            warming.remove(id)
+        }
     }
 }

@@ -53,22 +53,33 @@ object NhentaiApi {
     const val SORT_POPULAR = "popular"
 
     /**
-     * 接口请求的最小间隔。
+     * 请求令牌桶。
      *
-     * nhentai 对密集请求会直接返回 `429 Rate limit exceeded`：实测 7 秒内十几个请求就中招。
-     * 时间筛选要一次发十来个请求（换算 id 区间 + 二分定位页 + 连续读页），
-     * 不节流的话必然被封，用户看到的就是「加载失败：HTTP 429」。
+     * 原来用的是「每两个请求至少隔 500ms」的硬间隔，防住了 429，但把正常翻页也一起拖慢了——
+     * 用户点下一页要干等半秒。改成令牌桶：桶里常备 4 个令牌，用完按 3 个/秒补充。
+     * 这样普通翻页（一秒一两个请求）完全无感，时间筛选那种一次连发十几个的会被压到安全速率。
      */
-    private const val MIN_REQUEST_INTERVAL_MS = 500L
+    private const val BUCKET_CAPACITY = 4
+    private const val TOKENS_PER_SECOND = 3.0
 
     private val throttleLock = Mutex()
-    private var lastRequestAt = 0L
+    private var tokens = BUCKET_CAPACITY.toDouble()
+    private var lastRefillAt = 0L
 
     private suspend fun throttle() = throttleLock.withLock {
-        val now = SystemClock.elapsedRealtime()
-        val wait = MIN_REQUEST_INTERVAL_MS - (now - lastRequestAt)
-        if (wait > 0) delay(wait)
-        lastRequestAt = SystemClock.elapsedRealtime()
+        var now = SystemClock.elapsedRealtime()
+        if (lastRefillAt == 0L) lastRefillAt = now
+        tokens = (tokens + (now - lastRefillAt) * TOKENS_PER_SECOND / 1000.0)
+            .coerceAtMost(BUCKET_CAPACITY.toDouble())
+        lastRefillAt = now
+        while (tokens < 1.0) {
+            delay(80)
+            now = SystemClock.elapsedRealtime()
+            tokens = (tokens + (now - lastRefillAt) * TOKENS_PER_SECOND / 1000.0)
+                .coerceAtMost(BUCKET_CAPACITY.toDouble())
+            lastRefillAt = now
+        }
+        tokens -= 1.0
     }
 
     private suspend fun getText(

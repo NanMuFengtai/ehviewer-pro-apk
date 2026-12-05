@@ -34,7 +34,7 @@ import androidx.compose.ui.unit.dp
 import com.hippo.ehviewer.Sites
 
 /** 胶囊滑过去的时长，抽屉的关闭要等它走完再开始。 */
-const val SITE_SWITCH_ANIMATION_MS = 520L
+const val SITE_SWITCH_ANIMATION_MS = 420L
 
 /**
  * 抽屉顶部的站点胶囊开关：E（E-Hentai）/ N（nhentai）/ 禁（JM）。
@@ -69,18 +69,19 @@ fun SiteSwitcher(
                 offset.animateTo(
                     targetValue = target,
                     animationSpec = spring(
-                        // 阻尼压到 0.42：到站时会先冲过头一点再弹回来，像果冻撞到槽位
-                        dampingRatio = 0.42f,
-                        stiffness = 520f,
+                        // 阻尼 0.52、刚度 680：还是有一次过冲回弹的"果冻"感，
+                        // 但比原来的 0.42/520 更快收住，切站点不会觉得在等它
+                        dampingRatio = 0.52f,
+                        stiffness = 680f,
                     ),
                 )
             }
         }
         LaunchedEffect(selected) {
-            stretch.snapTo(1.18f)
+            stretch.snapTo(1.12f)
             stretch.animateTo(
                 targetValue = 1f,
-                animationSpec = spring(dampingRatio = 0.36f, stiffness = Spring.StiffnessMedium),
+                animationSpec = spring(dampingRatio = 0.5f, stiffness = 900f),
             )
         }
 
