@@ -4,6 +4,7 @@ import com.ehviewer.core.source.SourceHttp
 import com.ehviewer.core.source.SourceId
 import com.ehviewer.core.source.hitomi.HitomiSource
 import com.hippo.ehviewer.ios.net.DarwinSourceHttp
+import com.hippo.ehviewer.ios.net.LoggingSourceHttp
 import com.hippo.ehviewer.ios.store.Prefs
 
 /**
@@ -17,7 +18,7 @@ import com.hippo.ehviewer.ios.store.Prefs
  */
 object IosSources {
     /** 全 App 复用一个 Ktor Darwin 客户端，复用连接、共用超时。 */
-    val http: SourceHttp = DarwinSourceHttp()
+    val http: SourceHttp = LoggingSourceHttp(DarwinSourceHttp())
 
     fun install() {
         // 幂等：App() 每次重组都可能调，已经装过就不再重建（重建会丢掉 core 里的缓存）
