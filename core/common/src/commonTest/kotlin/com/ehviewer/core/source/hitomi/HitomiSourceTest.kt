@@ -270,13 +270,18 @@ class HitomiSourceTest {
         )
     }
 
-    // 语言过滤：nozomi 是降序的，交集前要排序，否则只剩交集算法的第一条
+    // 语言过滤：nozomi 是降序的，交集前要排序；单一 language: 查询现在走按页 Range
     @Test
     fun languageFilterKeepsAllIds() = runHitomiTest {
-        val http = FakeHttp { url, _, _ ->
+        var rangeUsed: LongRange? = null
+        val http = FakeHttp { url, _, range ->
             when {
                 url == "https://hitomi.la/" -> response(200, HOME_HTML.encodeToByteArray())
-                url.contains("/n/index-chinese.nozomi") -> response(200, idBytes(4380650, 4380649, 4380648))
+                url.contains("/n/index-chinese.nozomi") -> {
+                    rangeUsed = range
+                    response(200, idBytes(4380650, 4380649, 4380648))
+                }
+
                 url.endsWith("/gg.js") -> response(200, fixture("gg.js"))
                 url.contains("/galleries/") -> response(200, fixture("gallery_4380650.js"))
                 else -> error("unexpected url: $url")
@@ -286,6 +291,41 @@ class HitomiSourceTest {
         val page = source.list(SourceQuery(mode = QueryMode.SEARCH, text = "language:chinese", pageSize = 3))
         assertEquals(3, page.galleries.size)
         assertEquals(false, page.hasMore)
+        // 只读一页（3 个 id = 12 字节），不是整份 800KB
+        assertEquals(0L, rangeUsed?.first)
+        assertEquals(11L, rangeUsed?.last)
+    }
+
+    // 单一命名空间查询按页 Range 读：female:sole female 不再整包下载 1.9MB 的 tag nozomi
+    @Test
+    fun namespacedSearchReadsOneRangePage() = runHitomiTest {
+        var rangeUsed: LongRange? = null
+        var urlUsed = ""
+        val http = FakeHttp { url, _, range ->
+            when {
+                url == "https://hitomi.la/" -> response(200, HOME_HTML.encodeToByteArray())
+                url.contains("/n/tag/female%3Asole%20female-all.nozomi") -> {
+                    rangeUsed = range
+                    urlUsed = url
+                    response(
+                        206,
+                        idBytes(4380650, 4380649, 4380648),
+                        mapOf("content-range" to "bytes ${range!!.first}-${range.last}/1962916"),
+                    )
+                }
+
+                url.endsWith("/gg.js") -> response(200, fixture("gg.js"))
+                url.contains("/galleries/") -> response(200, fixture("gallery_4380650.js"))
+                else -> error("unexpected url: $url")
+            }
+        }
+        val source = HitomiSource(http)
+        val page = source.list(SourceQuery(mode = QueryMode.SEARCH, text = "female:sole female", pageSize = 3))
+        assertEquals(3, page.galleries.size)
+        assertTrue(page.hasMore)
+        assertEquals(0L, rangeUsed?.first)
+        assertEquals(11L, rangeUsed?.last)
+        assertTrue(urlUsed.endsWith("/n/tag/female%3Asole%20female-all.nozomi"))
     }
 
     // 命名空间词条要打到站点自己的 nozomi 路径，而不是 b-tree

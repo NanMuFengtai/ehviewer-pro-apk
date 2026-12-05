@@ -182,7 +182,13 @@ val dir = "${last3[2]}/${last3.substring(0, 2)}"   // "7/fa"
 | 标签不存在/空结果 | 正常返回空页 | 不是异常 |
 
 并发：元数据 6、图片 4、索引 4；全局令牌桶 8 req/s（沿用 nhentai 那套实现）。
-单请求超时：连接 8s，读 15s；索引 Range 读 10s。
+单请求超时：连接 8s，读 15s；callTimeout 45s（整份 index 在慢链路 + 代理下会到 30s 以上）。
+
+**单条命名空间查询必须按页 Range 读**：`female:sole female` 的 tag nozomi 整份 **1.9MB**，
+`language:chinese` 的 index 约 **800KB**；整包下载在模拟器 + 代理下会顶到 callTimeout（质检实测 Timeout）。
+`HitomiSource.pagedSearch` 对「单个 `ns:value` / 单个 `language:xx` / 裸词的 female·male 回退」
+直接 `Range: bytes=page*25*4-(page*25*4+99)` 读一页（100 字节），总量从 `Content-Range` 拿。
+多词、排除、交集仍走完整 `HitomiIndex.search`。
 
 ## 5. 缓存
 

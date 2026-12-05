@@ -31,6 +31,10 @@ internal class HitomiIndex(private val api: HitomiApi) {
     private val nodeCache = TtlCache<String, HitomiNode>(NODE_CACHE_SIZE, Long.MAX_VALUE)
     private val dataCache = TtlCache<String, List<Long>>(DATA_CACHE_SIZE, Long.MAX_VALUE)
 
+    /** b-tree 的裸词查询结果（升序，不做 female/male 回退）。 */
+    internal suspend fun lookupPlain(term: String, domain: String): List<Long> =
+        lookup(normalizeTerm(term), domain, api.version()).sorted()
+
     /** 单个逻辑词条的全部 id（升序）。带命名空间的前缀走对应索引，裸词走 b-tree。 */
     suspend fun idsForTerm(term: String, language: String): List<Long> {
         val normalized = normalizeTerm(term)
@@ -195,7 +199,7 @@ internal class HitomiIndex(private val api: HitomiApi) {
         private const val MAX_DATA_BYTES = 100_000_000L
 
         /** 少于这个数的纯名字结果视为残条，去 female/male 命名空间里补。 */
-        private const val PLAIN_TERM_FULL = 50
+        internal const val PLAIN_TERM_FULL = 50
 
         fun sha256Key(term: String): ByteArray = term.lowercase().trim().encodeUtf8().sha256().toByteArray().copyOf(4)
 
@@ -229,9 +233,13 @@ internal class HitomiIndex(private val api: HitomiApi) {
                 if (namespace in NAMESPACES && value.isNotEmpty()) {
                     if (namespace == "language") {
                         val language = HitomiEndpoints.normalizeLanguage(value)
-                        return HitomiTerms(emptyList(), emptyList(), language.takeIf { it != "all" })
+                        if (language != "all") {
+                            return HitomiTerms(emptyList(), emptyList(), language)
+                        }
+                        // 不是合法语言码（如 "language:chinese big"），交给下面的空格分词
+                    } else {
+                        return HitomiTerms(positive = listOf("$namespace:$value"), negative = emptyList())
                     }
-                    return HitomiTerms(positive = listOf("$namespace:$value"), negative = emptyList())
                 }
             }
 
