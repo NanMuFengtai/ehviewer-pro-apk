@@ -24,6 +24,7 @@ import android.content.pm.verify.domain.DomainVerificationManager
 import android.content.pm.verify.domain.DomainVerificationUserState.DOMAIN_STATE_NONE
 import android.net.Uri
 import android.os.Bundle
+import android.view.KeyEvent
 import android.view.View
 import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
@@ -279,6 +280,27 @@ private fun defaultDirectionOf(site: Int, launchPage: Int): Direction = when {
 }
 
 class MainActivity : AppCompatActivity() {
+
+    companion object {
+        /**
+         * 阅读器前台时注册的音量键处理器：返回 true 表示已消费，系统不再调音量。
+         *
+         * 音量键在到达 View/Compose 之前就被 WindowManager policy 消费，
+         * `Modifier.onPreviewKeyEvent` 收不到，所以只能在 Activity 这一层拦。
+         * 阅读器退出时必须清空（DisposableEffect 的 onDispose），否则主界面音量键会失灵。
+         */
+        @Volatile
+        var readerVolumeKeyHandler: ((Int) -> Boolean)? = null
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val handler = readerVolumeKeyHandler
+        // 只处理首次按下：长按时的重复事件不连续刷页
+        if (handler != null && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            if (handler(event.keyCode)) return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
 
     private var shareUrl: String? = null
 
