@@ -4,6 +4,7 @@ import com.ehviewer.core.source.SourceHttp
 import com.ehviewer.core.source.SourceId
 import com.ehviewer.core.source.hitomi.HitomiSource
 import com.hippo.ehviewer.ios.net.DarwinSourceHttp
+import com.hippo.ehviewer.ios.net.DiagLog
 import com.hippo.ehviewer.ios.net.LoggingSourceHttp
 import com.hippo.ehviewer.ios.store.Prefs
 
@@ -23,6 +24,7 @@ object IosSources {
     fun install() {
         // 幂等：App() 每次重组都可能调，已经装过就不再重建（重建会丢掉 core 里的缓存）
         if (CoreSources.has(SourceId.HITOMI)) return
+        DiagLog.append("[app] start hitomi install")
         installHitomi()
     }
 

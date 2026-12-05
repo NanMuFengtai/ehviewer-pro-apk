@@ -298,7 +298,7 @@ private fun SourceGridCard(item: ListEntry, onClick: () -> Unit) {
         modifier = Modifier.fillMaxWidth(),
     ) {
         Box {
-            HeaderImage(
+            CoverImage(
                 url = item.thumb,
                 headers = item.thumbHeaders,
                 contentScale = ContentScale.Crop,

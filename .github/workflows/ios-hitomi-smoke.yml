@@ -102,6 +102,7 @@ jobs:
           }
 
           shoot hitomi hitomi-list 40
+          shoot hitomi hitomi-list2 40
           shoot hitomi-detail hitomi-detail 40
           shoot hitomi-read hitomi-reader 45
           shoot hitomi-search hitomi-search 45
@@ -115,6 +116,12 @@ jobs:
 
           kill "$LOGPID" 2>/dev/null || true
           sleep 1
+
+          echo "--- 封面缓存统计 ---"
+          grep -c "^\[cache\] MISS" artifacts/ios-diag.log 2>/dev/null || true
+          echo "MISS 行数=上面"
+          grep -c "^\[cache\] HIT" artifacts/ios-diag.log 2>/dev/null || true
+          echo "HIT 行数=上面"
 
           echo "--- ios-diag.log ---"
           tail -60 artifacts/ios-diag.log 2>/dev/null || true
