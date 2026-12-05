@@ -566,6 +566,9 @@
     <string name="vertical_viewer">Vertical</string>
     <string name="webtoon_viewer">Webtoon</string>
     <string name="vertical_plus_viewer">Continuous vertical</string>
+    <string name="two_page_viewer">Two-page</string>
+    <string name="two_page_reversed_viewer">Two-page (reversed)</string>
+    <string name="two_page_cover_alone">First page on its own</string>
     <string name="pager_viewer">Paged</string>
     <string name="pref_fullscreen">Fullscreen</string>
     <string name="pref_cutout_short">Show content in cutout area</string>
