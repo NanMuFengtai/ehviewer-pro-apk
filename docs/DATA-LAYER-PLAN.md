@@ -600,3 +600,17 @@ Room 迁移失败默认是抛异常 → 崩在启动。所以：
 3. **`favoriteSlot` 拆义做不做**。不做，收藏互转的「本地+网络同时存在」状态就存不下来，只能二选一。做了要动 `CommonOperations` 这段公共 UI，回归面变宽。**我推荐做，放在互转阶段单独一个迁移。**
 4. **同步默认范围**。我建议：收藏/画廊/进度默认开，历史开（限 500 条），下载清单默认关，设置默认关。要不要更保守（全默认关、用户手动开）？
 5. **`M0` 什么时候动**。它会碰 `core/data` 全部 DAO + `EhDB`，和渔夫的 hitomi 接入、书虫的阅读器改造有交叠。建议在第一批 hitomi 合进 main 之后**立刻**开始，让所有人先 rebase 一次，别在别人改到一半时掀桌子。
+
+---
+
+## 10. 已知待办（M0 落地后追加，2026-12-06）
+
+M0（站点隔离，v24 复合主键）已合入 main。实施过程中发现、但按当时范围没做的：
+
+| 待办 | 位置 | 什么时候做 |
+|---|---|---|
+| 下载索引只按 `gid` 存，别的站点也落盘下载后会串 | `download/DownloadManager.kt` `mAllInfoMap`（代码里留了 `TODO(数据层 M5)`） | M5 下载导出，和 `site:gid` 一起改签名 |
+| nhentai 的历史/下载还在 `filesDir/nhentai/history.json` 和自己的目录里，没进库 | `nhentai/NhentaiHistory.kt`、`nhentai/NhentaiDownloads.kt` | 单独一次「JSON → Room」一次性导入工具，失败可回退 |
+| 下载目录还原固定判 `eh`（现有目录只有 E 站格式） | `ui/settings/DownloadScreen.kt` | 别的站点也落盘下载时按来源判站 |
+| 迁移失败走「隔离 + 空库顶上」，缺一个提示用户导入备份的 UI | `EhDB.migrationFailure` | 等设置页改版时接一个横幅，现在只有日志和高级设置的导入入口 |
+| `SiteIsolationTest` 是设备侧测试，主机跑不了 | `app/src/androidTest/.../SiteIsolationTest.kt` | 有设备/CI 有 device lane 时跑，别指望 `testAndroidHostTest` 罩住它 |
