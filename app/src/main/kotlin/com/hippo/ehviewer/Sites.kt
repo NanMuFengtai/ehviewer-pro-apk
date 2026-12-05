@@ -10,10 +10,13 @@ object Sites {
     const val EH = 0
     const val NHENTAI = 1
     const val JM = 2
+    const val HITOMI = 3
 
-    val all = intArrayOf(EH, NHENTAI, JM)
+    val all = intArrayOf(EH, NHENTAI, JM, HITOMI)
 
     fun isNhentai(value: Int) = value == NHENTAI
 
     fun isJm(value: Int) = value == JM
+
+    fun isHitomi(value: Int) = value == HITOMI
 }
