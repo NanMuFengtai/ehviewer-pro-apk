@@ -1,0 +1,602 @@
+# 数据层改造方案（第三批：WebDAV 同步 / 收藏互转 / 下载导出）
+
+> 分支 `docs/data-layer`，基于 `origin/main` @ `2c70cc0`，写于 2026-12-06。
+> 本文只出方案，不含实现。所有「现状」都是读代码实测的，带文件行号；所有「方案」都按可落地写，不给空话。
+> 背景见 [MULTI-SITE-PLAN.md](MULTI-SITE-PLAN.md) §2.3、[NHENTAI.md](NHENTAI.md)、[HITOMI.md](HITOMI.md)。
+
+---
+
+## 0. 结论先行
+
+1. **卡脖子的只有一件事**：`GALLERIES` 主键只有 `GID`，没有站点列。E 站、nhentai、hitomi 的 id 都是纯数字，进同一张表必然撞号。不先做 `(SITE, GID)` 复合主键，收藏/历史/下载/进度在三个站之间会互相串，后面所有功能都是空中楼阁。占 Room `version 24`。
+2. **WebDAV 抄 PicaComic 能一天跑通，但会丢数据**。PicaComic 的做法是整包快照 + 时间戳文件名，两台设备各改各的，最后谁上传谁覆盖。要做成按设备追加的 op log + 墓碑 + 确定性合并，合并算法写成纯函数（无 IO），才可单测、才能给 iOS 复用同一份 wire format。
+3. **「本地收藏 vs 网络收藏」现在用一个字段双义编码**（`favoriteSlot`：`-1`=本地、`0..9`=网络夹、`-2`=没有），这是历史的债。收藏互转必须先把它拆成「本地看表、网络看槽位」，单独迁移 `24→25`。
+4. **下载导出已经有一半了**：单本 CBZ 导出、ComicInfo.xml、写后 SHA-256 校验、staging 目录都是现成的，缺的是批量、断点、失败清单、进度与取消。
+5. **版本号排队**：同一时刻只许一个人在动 `EhDatabase` 的 `version` 和 `migration`。本方案占 `24`（站点列）和 `25`（收藏字段拆义），别人要加表先攒着，否则两个分支必然在 `Database.kt` 冲突。
+
+---
+
+## 1. 现状（实测）
+
+### 1.1 库里的表
+
+`EhDatabase` v23（`core/data/.../database/Database.kt:38`），实体清单：
+
+| 表 | 主键 | 外键 | 说明 |
+|---|---|---|---|
+| `GALLERIES` | `GID` | 无 | 画廊元数据总表，标题/缩略图/页数/标签/收藏槽位都在这里 |
+| `GALLERIES_FTS` | — | — | FTS4，`content='GALLERIES'`，索引 `TITLE`/`TITLE_JPN`/`SIMPLE_TAGS` |
+| `HISTORY` | `GID` | → `GALLERIES(GID)` | 只有 `GID` + `TIME` |
+| `LOCAL_FAVORITES` | `GID` | → `GALLERIES(GID)` | 只有 `GID` + `TIME` |
+| `PROGRESS` | `GID` | → `GALLERIES(GID)` CASCADE | 只有 `GID` + `PAGE` |
+| `DOWNLOADS` | `GID` | → `GALLERIES(GID)`、→ `DOWNLOAD_LABELS(LABEL)` SET NULL | 状态机 + 标签 + 时间 |
+| `DOWNLOAD_DIRNAME` | `GID` | 无 | `GID` → 磁盘目录名 |
+| `DOWNLOAD_ARTISTS` | `(GID, ARTIST)` | → `DOWNLOADS(GID)` CASCADE | |
+| `DOWNLOAD_LABELS` | `_id` | 无 | `LABEL` 唯一索引 |
+| `FILTER` | `_id` | 无 | 屏蔽规则 |
+| `QUICK_SEARCH` | `_id` | 无 | |
+| `suggestions`（`SearchDatabase` v2） | — | — | 搜索建议，独立库 |
+
+**没有站点列，一处都没有**（`grep "SITE"` 在 `core/data` 里零命中，`app` 里命中的全是 `EhUrl.SITE_E/SITE_EX` 和胶囊动画常量）。nhentai 当初就不进库——`docs/NHENTAI.md:59`、`:300` 明说「id 和 E 站 gid 都是纯数字，混表要改主键 + 迁移」，于是历史走 `filesDir/nhentai/history.json`，下载走自己的 `NhentaiDownloads`。这个临时方案现在到期了。
+
+### 1.2 会话与账号
+
+- 身份 cookie 存在系统 `CookieManager`（WebView 的），`core/data/.../network/EhCookieStore.kt`，键是 `ipb_member_id` / `ipb_pass_hash` / `igneous`。
+- 登录态用 `Settings.hasSignedIn`（`app/.../Settings.kt:151`）从 cookie 反推。
+- **没有任何密钥库相关代码**：没有 `EncryptedSharedPreferences`，没有 `MasterKey`，没有 Keychain 封装。WebDAV 密码要从零做。
+- 依赖现状：`androidx.work` 已在 `app`（2.11.2），`ktor-client-core` 已在 `core/data`，`okio` 全项目可用，`androidx.security-crypto` **没有引入**（且该库已被官方标弃用，不建议引）。
+
+### 1.3 收藏其实是三种状态
+
+`favoriteSlot`（`core/model/GalleryInfo.kt:130-131`）：
+
+```
+NOT_FAVORITED  = -2   // 什么都没收藏
+LOCAL_FAVORITED = -1  // 只在本地表 LOCAL_FAVORITES 里
+0..9                  // E 站网络收藏夹（10 个）
+```
+
+写逻辑在 `ui/CommonOperations.kt:180`（`modifyFavorites`）和 `:211`（`doModifyFavorites`）：
+
+- 未登录 → 只能本地收藏；
+- 已登录 → 弹窗里给「本地收藏」+ 10 个网络夹 + 「取消收藏」；
+- 网络夹操作走 `EhEngine.modifyFavorites(gid, token, slot, note)`（`client/EhEngine.kt:487`），**必须带 per-gallery 的 `token`**；
+- 单条加收藏内置 1 秒间隔（`EhEngine.addFavorites`，为了绕 E 站按收藏时间排序的重复 bug，issue #1190）。
+
+**已知缺陷**：同一个字段既表示「在不在本地」又表示「在哪个网络夹」。所以「本地也收了、网络夹 3 也收了」这种状态存不下——`doModifyFavorites` 里 `LOCAL_FAVORITED` 分支只在 `favoriteSlot == NOT_FAVORITED` 时才把槽位改成 -1，否则槽位保持不变，于是「本地有」这个事实只能靠 `LOCAL_FAVORITES` 表存在性（`GalleryDao` 里 `containLocalFavorites`）。语义不统一，跨表一致性没有约束。§3.6 处理它。
+
+### 1.4 下载与归档
+
+- 下载根目录：`Settings.downloadScheme/Authority/Path/Query/Fragment` 拼出来的 SAF URI（`download/DownloadManager.kt:896`），默认 `AppConfig.defaultDownloadDir` = `<externalFilesDir>/download`（`util/AppConfig.kt:62`）。
+- 每本一个目录：`<downloadRoot>/<gid>-<sanitized title>/`，目录名存 `DOWNLOAD_DIRNAME` 表（`spider/SpiderDen.kt:611` `downloadDirname()`，从 `EhDB.getDownloadDirname(gid)` 取，没有就生成 `"$gid-$title"`）。
+- 目录里：散图 `00000001.jpg`、`.ehviewer`（`SpiderInfo` 快照）、`ComicInfo.xml`。
+- 归档：下载完成后可自动压成 `<gid>.cbz`（`SpiderDen.kt:84` `archiveName`），压完删散图（`postArchive`）。
+- **导出已经能用**：详情页右上「导出」→ SAF 建文件（`application/vnd.comicbook+zip`）→ `SpiderDen.exportAsCbz(file)`（`ui/screen/GalleryDetailScreen.kt:286` → `SpiderDen.kt:487`）。里面已经是「staging 写 `.part` → 读回算 SHA-256 → 校验一致再拷到目标」，`cbzSidecar(".pending")` 标记半成品，启动清 staging。质量不错，直接复用。
+- 任务模型：**单队列**。`DownloadManager` 一个 `mCurrentTask` + `DownloadService` 前台服务，`allInfoList` 里排 `STATE_WAIT`。状态机 `INVALID/NONE/WAIT/DOWNLOAD/FINISH/FAILED`；`legacy = total - finished` 只是失败**页数**，不知道是哪几页。
+- 下载量表有 `LABEL`、`TIME`、有 `ARCHIVING` 这种运行时态（`archiving` 是 `@Ignore`，不进库）。
+- nhentai 下载是独立实现（`nhentai/NhentaiDownloads.kt`），不进 `SpiderDen`，也不进 `DOWNLOADS` 表。
+
+### 1.5 已有的备份/导入
+
+`ui/settings/AdvancedScreen.kt:95` 的「导出数据库 / 导入数据库」：
+
+- `EhDB.exportDB(file)`（`EhDB.kt:289`）：`PRAGMA wal_checkpoint(FULL)` + `VACUUM` 后整库文件复制出去；
+- `EhDB.importDB(file)`（`EhDB.kt:298`）：把文件写进临时库，用 `roomDb<EhDatabase>(tmp)` 打开（只注册了 `Schema17to18`），然后**按表显式合并**：`galleryDao().insertOrIgnore`、`progressDao().insertOrIgnore`、下载标签、目录名。
+
+这是现成的「粗粒度快照 + 合并」通道，WebDAV 的「首同步/灾后恢复」可以直接借它，但注意它是**整文件级**，两台设备同时用会互相盖，不能当日常同步用。
+
+### 1.6 iOS 侧是另一套数据层
+
+`shared/` 不依赖 `core/data`（`shared/build.gradle.kts` 只有 `core.common` / `core.i18n`），历史走 `store/HistoryStore.kt`（NSUserDefaults 里的 JSON，最多 200 条，注释直接写「不同步服务器」），设置走 `store/Prefs.kt`，账号走 `ios/store/Account`（`eh.cookie` / `nh.token` / `jm.cookie` 明文字符串）。
+
+**这条事实决定了 WebDAV 的形态**：如果只做 Room 版本，iOS 永远同步不了；要让两端通，wire format 必须是与 Room 无关的 JSONL，Android 侧做 Room ↔ 记录 的映射，iOS 侧做 NSUserDefaults/JSON ↔ 记录 的映射。所以 §2 里 `SyncEngine` 设计成纯函数 + 可注入存储，不 import 任何 Room 类型。
+
+---
+
+## 2. WebDAV 同步
+
+### 2.1 同步哪些数据
+
+| 实体 | 表来源 | 默认 | 说明 |
+|---|---|---|---|
+| `favorite` | `LOCAL_FAVORITES` | **开**（不可关） | 核心。两个设备之间对不上收藏，这个功能就没意义 |
+| `gallery` | `GALLERIES` | **开**（随依赖项） | 收藏/历史引用到的画廊元数据，必须一起同步，否则另一台只有 gid 没标题 |
+| `history` | `HISTORY` | 开（可关，默认保留最近 500 条） | 不留全量，避免越同步越大 |
+| `progress` | `PROGRESS` | 开 | 阅读进度，跨设备续读 |
+| `download` | `DOWNLOADS` + `DOWNLOAD_DIRNAME` | **关**（可开） | 只同步「清单 + 目录名」，**不同步文件本体**。UI 上必须写清楚，否则用户以为图也过去了 |
+| `setting` | DataStore 白名单 | **关**（可开，逐项勾选） | 只允许阅读器/外观/语言这类无副作用项 |
+
+设置**永不同步**的黑名单：下载目录 URI（`download*` 那五个键）、代理、cookie/账号、缓存大小、`has_signed_in`、上次备份时间这类设备本地的。
+
+### 2.2 远端布局
+
+```
+<用户填的 basePath>/ehviewer-pro/
+├── meta/
+│   ├── state.json                  # {schemaVersion, devices:[{id,name,lastSeq,lastSyncAt}]}
+│   └── schema.json                 # 可读的字段说明，出问题手工排查用
+├── devices/
+│   ├── <deviceId>/
+│   │   ├── favorite.jsonl          # 只追加自己写的
+│   │   ├── gallery.jsonl
+│   │   ├── history.jsonl
+│   │   ├── progress.jsonl
+│   │   └── download.jsonl
+│   └── <deviceId2>/...
+└── snapshots/                      # M3 才做，压缩用
+    └── <entity>.jsonl
+```
+
+**为什么按设备分文件**：WebDAV 没有 compare-and-swap，两台设备同写一个文件必然互相截断。按设备分文件后，每个文件只有一个写者，冲突面从「跨设备」降到「同设备并发」——而同一台设备我们自己能串行化（一个 Mutex + 单飞队列）。这是整个方案里最关键的一个决定。
+
+`deviceId`：首次启动生成 UUID v4 存 DataStore（`sync.device_id`），不参与任何上报，只是文件名。
+
+### 2.3 记录格式
+
+一行一条 JSON（JSONL，方便追加和断点续读）：
+
+```json
+{"v":1,"seq":1042,"dev":"8f3c...","ts":1764979200000,"e":"favorite","k":"eh:1234567","op":"set","d":{"slot":-2,"time":1764979200000}}
+```
+
+| 字段 | 含义 |
+|---|---|
+| `v` | wire format 版本，现在是 1 |
+| `seq` | 单调递增序号，见 §2.4 |
+| `dev` | 设备 id |
+| `ts` | 记录时间（毫秒），**只用于展示和兜底**，不参与主排序 |
+| `e` | 实体：`gallery` / `favorite` / `history` / `progress` / `download` / `setting` |
+| `k` | 主键串：`<site>:<gid>`，`setting` 是 `<key>` |
+| `op` | `set` / `del` |
+| `d` | 载荷（`del` 时可为空） |
+
+`k` 里的 `site` 就是 `SITE` 列的值（`eh` / `nhentai` / `hitomi` / `jm`），**没有站点列这个方案根本没法做**——这也是 §5 必须先做的原因。
+
+### 2.4 增量与冲突：别用墙钟
+
+墙钟不可信（用户改时间、时区、NTP 漂移）。规则：
+
+1. 每次本地写一条 op，`seq = localMaxKnownSeq + 1`；`localMaxKnownSeq = max(见过所有设备的 seq)`。
+2. 合并同 key 的多条 op：先比 `seq`，大者胜；`seq` 相等（不同设备撞号）再比 `dev` 字典序，大者胜。**这个规则是确定性的，两台设备各自算，结果一致**，不需要协调。
+3. `ts` 只用来：UI 显示「上次同步时间」、墓碑过期判断。
+
+这就是 HLC 的简化版，够用，且实现不到 30 行。
+
+**墓碑**：`op: "del"` 就是墓碑。保留期 90 天；清理条件：所有设备的 `lastSyncAt` 都大于 `墓碑时间 + 30 天`（说明大家都见过了）。清理动作是把 `snapshots/` 重写一遍并丢掉过期墓碑，**不能只删 device log 里的一行**（append-only 文件不能改中间）。
+
+**同 key 同设备的回去重**：正常不会出现（同设备串行），但网络重试可能重发同一条。合并算法按 `(seq, dev)` 去重，天然幂等——所以「重试 3 次」不会写坏数据。
+
+### 2.5 合并算法写成纯函数
+
+```kotlin
+// core/data/src/commonMain/kotlin/com/ehviewer/core/sync/SyncEngine.kt
+data class Op(val v: Int, val seq: Long, val dev: String, val ts: Long, val e: String, val k: String, val op: String, val d: JsonObject?)
+data class MergePlan(
+    val toApply: List<Op>,       // 远端有、本地该更新/删除
+    val toPush: List<Op>,        // 本地有、远端该看到
+    val conflicts: List<Conflict>, // 双方都改过且结果被覆盖的（给用户看）
+)
+object SyncEngine {
+    fun merge(local: Map<String, List<Op>>, remote: Map<String, List<Op>>): MergePlan
+}
+```
+
+要求：纯函数、无 IO、无 `Clock`、无 `Json` 单例。这样才能像 `sort::tests` 那样一把梭单测（§7）。
+
+### 2.6 WebDAV 协议实现
+
+新包 `core/data/src/commonMain/kotlin/com/ehviewer/core/cloud/`，**别放进 `core/source/`**，那里是渔夫的地盘：
+
+| 文件 | 职责 |
+|---|---|
+| `WebDavClient.kt` | 接口 + 实现；注入 `HttpClient` + base URL + 凭据提供者 |
+| `DavXml.kt` | PROPFIND `multistatus` 解析 |
+| `SyncCodec.kt` | 记录 ↔ JSONL 编解码 |
+| `SyncEngine.kt` | §2.5 纯函数 |
+| `SyncRepository.kt` | 串起 IO：读本地 → 拉远端 → merge → 写回 → 推远端 |
+| `CredentialVault.kt` | `expect`/`actual` 凭据存储 |
+
+请求细节：
+
+| 动作 | 方法 | 要点 |
+|---|---|---|
+| 探活 | `PROPFIND` Depth: 0 | 401/403 直接判失败，**不重试**（密码错重试只会触发服务器封 IP） |
+| 列举 | `PROPFIND` Depth: 1 | 解析 `d:response` → href / getcontentlength / getlastmodified / getetag / resourcetype |
+| 建目录 | `MKCOL` | 逐级建；父目录不存在返回 409，按路径段从浅到深建 |
+| 上传 | `PUT` | `Content-Type: application/octet-stream`；本方案所有文件都是「整文件重写」，不做 Range |
+| 下载 | `GET` | 支持 `Range`，但小文件一次拉完即可 |
+| 删除 | `DELETE` | 只用于清理过期墓碑和临时文件 |
+| 移动 | `MOVE` | **不用**。群晖、部分坚果云配置不支持 MOVE；直接 PUT 覆盖 |
+
+XML 解析：项目没有 XML 库。两个选择——加 `nl.adaptivity:xmlutil`（KMP，稳），或手写轻量解析（`<d:response>` 块切分 + 正则取 href/getcontentlength）。**推荐加 xmlutil**，理由是 WebDAV 服务端的 namespace 前缀五花八门（`d:` / `D:` / `lp1:` / 无前缀），正则挨个踩坑不划算。这条要码匠批准加依赖。
+
+上传成功判定：PUT 返回 2xx 之后，**必须 GET 回来算 SHA-256 比对**。理由：部分服务端（尤其开了 WebDAV 的网盘）会静默截断大文件。这是 PicaComic 没做的，我们掉过一次坑就别再掉。
+
+### 2.7 调度、重试、限流
+
+- 手动：设置页「立即同步」。
+- 自动：`WorkManager` 周期任务 `ehviewer-sync`，约束 `NetworkType.CONNECTED`，周期 6h（可配 15min~24h），加 `ExistingPeriodicWorkPolicy.KEEP` 防重复。
+- 触发式：收藏/历史/进度有变化时 `debounce 30s` 后 enqueue 一次性任务（`ExistingWorkPolicy.REPLACE`），避免刚收藏完就杀进程丢同步。
+- 单飞：全局 `Mutex` + 「有任务在跑就只记一个待跑标记」，跑完再补一轮（借 PicaComic `_isOperating`/`_haveWaitingTask` 的思路，但用协程实现）。
+- 重试：网络异常/5xx 指数退避 1s/2s/4s/8s，最多 4 次；`429` 读 `Retry-After`；`401/403` 立即失败、弹设置页；`507 Insufficient Storage` 单独文案。
+- 限流：对 WebDAV 全局限并发 1（服务器多半限速）。别和下载队列抢网络——同步任务用 `Dispatchers.IO` 但 lib 内部串行。
+- 超时：连接 10s，请求 60s（`state.json` 和 JSONL 都小，60s 足够）。
+
+### 2.8 凭据存哪
+
+**结论：密码不进 DataStore、不进数据库、不进日志、不进崩溃上报。**
+
+- 非敏感项（URL、用户名、basePath、开关、周期）→ 现有 `Settings` / DataStore。
+- 密码 → `expect object CredentialVault { suspend fun put(id: String, secret: String); suspend fun get(id: String): String?; suspend fun delete(id: String) }`
+  - Android `actual`：`AndroidKeyStore` 里生成 AES-256-GCM 密钥（`setUserAuthenticationRequired(false)`、`setRandomizedEncryptionRequired(true)`），密文 + IV base64 后存 DataStore 一个私有 pref。不引 `androidx.security-crypto`（已弃用，且它自己也就是这套封装）。
+  - iOS `actual`：`SecItemAdd`/`SecItemCopyMatching`，`kSecClassGenericPassword`，`kSecAttrAccessibleAfterFirstUnlock`。
+- UI 只显示「已保存 / 未保存」，密码框永不回填明文；保存后只提供「更换 / 清除」。
+- URL 里如果带 `user:pass@host`，保存时**拆分**并清掉 userinfo，避免明文进 pref 和日志。
+
+---
+
+## 3. 收藏互转
+
+### 3.1 三个站的能力差
+
+| 站点 | 能不能做网络收藏 | 前置 | 备注 |
+|---|---|---|---|
+| E 站 / EX | 能 | 已登录（cookie 在 `CookieManager`）+ 每条要有 `token` | 10 个收藏夹 + 笔记，单条加收藏必须间隔 1s（E 站排序 bug） |
+| nhentai | 理论能，**一期做不了** | 要 `POST /api/v2/auth/login` 拿 token，但接口被 Cloudflare Turnstile 签名挡住（`docs/NHENTAI.md:126`），自动化拿不到 | 只保留「手动贴 token」的实验入口，默认隐藏 |
+| hitomi | **不能** | 没有账号体系 | 互转按钮直接置灰，文案「hitomi 不支持网络收藏」，不做点了报错的空壳 |
+
+所以「收藏互转」一期实际只是 **E 站 ↔ 本地**，nhentai/hitomi 是本地收藏（跟着 §2 的 WebDAV 在设备间同步）。
+
+### 3.2 本地 → 网络
+
+入口：设置 → 数据 → 「把本地收藏推到网络收藏夹…」；也能在收藏页多选后走同一套。
+
+纯函数先算计划，再执行：
+
+```kotlin
+data class LocalFav(val site: String, val gid: Long, val time: Long)
+data class RemoteFav(val site: String, val gid: Long, val token: String, val slot: Int, val note: String?, val addedAt: Long?)
+data class MigratePlan(val toAdd: List<LocalFav>, val alreadyThere: List<LocalFav>, val unmappable: List<LocalFav>)
+fun planLocalToRemote(local: List<LocalFav>, remote: List<RemoteFav>, targetSlot: Int): MigratePlan
+```
+
+规则：
+
+- `site != "eh"` 的直接进 `unmappable`（没 token，推不了），UI 告诉用户有 N 本没转；
+- 远端已有同 `(site, gid)` → `alreadyThere`，**不重复加**（E 站重复加会让条目在按收藏时间排序时闪烁，就是 #1190 那个 bug）；
+- 需要 `token`：本地表里没有 token。`GALLERIES.TOKEN` 有，但可能为空/null（历史遗留）。为空的先走一次 `EhEngine.getGalleryToken` 补，补不到进失败清单；
+- 目标夹槽位由用户选（0..9）；可选「按原 `favoriteSlot` 归位」，但绝大多数本地项槽位是 -1，等于没信息，所以默认让用户选一个。
+
+### 3.3 网络 → 本地
+
+- 数据来源：收藏列表页（`FavListUrlBuilder`，`favcat` / `f_search` / `prev` / `next` / `seek` 分页，HTML 解析）；「全部」走 `favcat=all`。
+- 逐页拉 → 解析出 `gid + token + title + thumb + pages + category` → 先 `galleryDao().insertOrIgnore` 补元数据 → 再写 `LOCAL_FAVORITES`。
+- 去重键 `(site, gid)`；已存在的跳过（`Insert(onConflict = IGNORE)` 天然幂等）。
+- 冲突策略（码匠要求「保留双方并标记」）：网络夹 3 有、本地也有 → **两边都留**，并把网络槽位记进 `favoriteSlot`，本地存在性靠表。给用户一条汇总「N 本本来就在本地，已保留双份」。
+- 不删任何东西。删除是独立动作（「取消本地收藏」），不在互转里做，避免误删。
+
+### 3.4 站点隔离
+
+- 所有互转 SQL 带 `WHERE SITE = ?`；
+- 收藏页按当前内容源过滤（现在是全局视图，§5 会顺带改）；
+- 不跨站转：hitomi 的书就算有同名 `gid` 也绝不进 E 站收藏夹。
+
+### 3.5 限速、失败清单、续跑
+
+- 默认 1.2s/条（E 站保守值，可配 1.0~3.0s）。1000 本约 20 分钟，必须前台通知 + 可后台。
+- 每条结果落盘：`MIGRATE_JOB`（新表，v25 加或塞 DataStore 一个 JSON，推荐表）：
+  `id, direction, targetSlot, state, total, done, failedJson, createdAt, updatedAt`
+- 失败清单结构：`[{gid, token, reason}]`，reason 分类：`NO_TOKEN` / `RATE_LIMITED` / `NOT_SIGNED_IN` / `NETWORK` / `UNKNOWN`。
+- 续跑：只重跑 `failedJson` 里的项，不重跑已成功的（避免二次加收藏）。
+- 取消：协程 cancel；已完成的保留，未做的标记 `CANCELLED`，下次可续。
+
+### 3.6 前置改造：`favoriteSlot` 拆义（迁移 24→25）
+
+现在的编码（§1.3）让「本地有 + 网络夹 3」存不下。拆法：
+
+- `GALLERIES.FAVORITE_SLOT` **只表示网络夹**：`-2` 没收藏，`0..9` 网络夹号。**不再出现 `-1`**。
+- 「本地收藏」只由 `LOCAL_FAVORITES` 表存在性决定。
+- 迁移清洗（24→25），必须有计数日志：
+
+```sql
+-- 1. 槽位是 -1 的，本地表里也该有；缺的补上
+INSERT OR IGNORE INTO LOCAL_FAVORITES (GID, SITE, TIME)
+  SELECT GID, SITE, 0 FROM GALLERIES WHERE FAVORITE_SLOT = -1;
+-- 2. 槽位 -1 归零成「没有网络收藏」
+UPDATE GALLERIES SET FAVORITE_SLOT = -2 WHERE FAVORITE_SLOT = -1;
+-- 3. 反向脏数据：本地表有行但槽位是 -2，保持不变（本来就该允许）
+```
+
+连带要改的判断处（**都是公共 UI，要码匠点头、由我改还是别人改得说清**）：
+
+| 位置 | 现在 | 改成 |
+|---|---|---|
+| `client/data/GalleryDetail.kt:50` | 槽位 `-2` 且表里有 → 改成 `-1` | 删掉这段，本地状态单独查 |
+| `client/EhEngine.kt:481` | 同上 | 同上 |
+| `ui/CommonOperations.kt:180` `modifyFavorites` | 用 `-1` 表示本地 | 本地只看 `containLocalFavorites` |
+| `ui/CommonOperations.kt:211` `doModifyFavorites` | 上面那套 `when` | 重写成「本地开关」+「网络槽位」两条独立路径 |
+| `util/FavouriteStatusRouter.kt:46` | 监听槽位变更 | 同时监听本地表变更 |
+| `ui/screen/HistoryScreen.kt:94` / `FavoritesViewModel` | 拿槽位拼收藏夹名 | 槽位 `<0` 时不显示收藏夹名 |
+
+工作量不大，但**它会让「收藏」这块的回归面变宽**（E 站收藏/取消/本地收藏/收藏页筛选都要重测）。所以放在互转阶段，不和站点列迁移挤在一起。
+
+---
+
+## 4. 下载导出
+
+### 4.1 现状哪些能直接用
+
+| 能力 | 现状 | 结论 |
+|---|---|---|
+| 散图 → CBZ | `SpiderDen.buildCbz` + `CbzCommit` | 直接用 |
+| 写后校验 | `copyVerifiedCbz`：写 staging → 读回 SHA-256 比对 | 直接用，别自己再写一套 |
+| ComicInfo.xml | `spider/ComicInfo.kt`，`readComicInfo/writeComicInfo`，`buildCbz` 里会刷新元数据 | 直接用 |
+| 半成品标记 | `.pending` sidecar，启动清 `cacheDir/cbz-staging` | 直接用 |
+| SAF 目标 | `CreateDocument` 单文件；下载根目录可改（持久化权限） | 单文件够，批量要 `OpenDocumentTree` |
+| 进度/取消 | 下载侧有；导出侧**没有**，`exportAsCbz` 是同步阻塞跑在 `bgWork` | 要补 |
+
+### 4.2 导出成什么
+
+三档，用户选：
+
+| 模式 | 产物 | 适合 |
+|---|---|---|
+| CBZ（默认） | `<title> [<gid>].cbz`，内含 `ComicInfo.xml` | 通用阅读器（Kavita、Tachiyomi、Moon+） |
+| 原图目录 | `<title> [<gid>]/00000001.jpg + ComicInfo.xml` | NAS、自己脚本处理 |
+| 批量打包 | 每本一个 `.cbz`，平铺进目标目录 | 迁移/备份 |
+
+**不做「一堆 CBZ 再打进一个 ZIP」**：单 ZIP 超过 4GB 在 FAT32/exFAT 上直接失败，SAF 也没法流式写入，收益远小于风险。
+
+### 4.3 任务模型
+
+新表 `EXPORT_JOB`（v25 加，和 §3.6 同一个版本号窗口）：
+
+```kotlin
+@Entity(tableName = "EXPORT_JOB")
+data class ExportJobEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val targetUri: String,     // 目标目录 SAF URI（持久化权限）
+    val mode: Int,             // CBZ / RAW_DIR
+    val state: Int,            // 0 待跑 1 跑中 2 完成 3 部分失败 4 取消
+    val itemsJson: String,     // [{site, gid, dirname, title}]
+    val doneCount: Int,
+    val failedJson: String,    // [{gid, title, reason}]
+    val createdAt: Long,
+    val updatedAt: Long,
+)
+```
+
+每完成一本就 `UPDATE doneCount` 并追加失败项——进程被杀也只丢当前这一本，重启从 `doneCount` 继续。
+
+### 4.4 SAF 与命名
+
+- 选目录：`OpenDocumentTree`，`takePersistableUriPermission(READ|WRITE)`，权限丢了（用户删了授权）→ 任务标 `target_lost` 并让重选。
+- 命名：`EhUtils.getSuitableTitle(info)` → `FileUtils.sanitizeFilename`（已有）→ 截断到 120 字符 → 加 ` [gid]` → 碰撞时 `(2)`/`(3)`。注意分卷/特殊字符：`/\:*?"<>|` 和无空格点结尾。
+- 为什么带 `[gid]`：用户改标题后还能对上库里的记录；同名不同书（不同站同标题）也能分开。
+- 冲突检测：导出前先 `PROPFIND`？SAF 没这能力，用 `DocumentsContract` 查子项名，找不到就撞名覆盖——**默认遇到同名直接 `(2)`，绝不覆盖**（用户塞进来的文件可能已经是整理好的）。
+
+### 4.5 断点、取消、进度
+
+- `CoroutineWorker`（`androidx.work` 已在），`setForeground` 通知：`已导出 12/30 · 63%`，带「取消」。
+- 取消 = `worker.foregroundInfo` 里的 PendingIntent 发 broadcast → `job.cancel()` → 在 `finally` 里删 `.part`，`EXPORT_JOB.state = CANCELLED`。
+- 并发：串行。CBZ 构建是 CPU（deflate）+ 随机读，两本并行在低端机上只会更慢。
+- 大文件保护：单本超过 2GB 提醒（zip64 才行，`ZipOutputStream` 默认不支持）；页面数 > 2000 提醒。
+
+### 4.6 失败清单
+
+每本一行：`{title, gid, reason}`，reason 要能定位：
+
+- `NO_SOURCE`：散图缺页（`archiveSources` 抛的）
+- `IO_READ`：源文件读失败（可能是归档后散图已删 → 从 `<gid>.cbz` 拷，`exportAsCbz` 已经处理这个分支）
+- `TARGET_WRITE`：SAF 写失败（权限/空间）
+- `NO_SPACE`：提前判 `usableSpace`（只能判 app 私有目录，SAF 无法预判，所以 SAF 侧靠写失败）
+- `CANCELLED`
+
+结束时给一个可复制/可分享的纯文本清单，别只弹「N 个失败」。
+
+### 4.7 非 E 站怎么办
+
+nhentai 下载不走 `SpiderDen`（`NhentaiDownloads` 自己的目录结构），hitomi 还没下载。导出要抽象成：
+
+```kotlin
+interface ExportSource {
+    suspend fun pages(): List<ExportPage>   // 有序
+    val metadata: ComicInfo
+}
+```
+
+E 站实现包 `SpiderDen`；nhentai/hitomi 二期各自实现。**一期只做 E 站**，接口先留出来，别等出了需求再返工。
+
+---
+
+## 5. 数据库迁移方案
+
+### 5.1 23 → 24：站点列 + 复合主键
+
+要改的实体：
+
+| 实体 | 改动 |
+|---|---|
+| `GalleryEntity` | 加 `SITE`，`@Entity(primaryKeys = ["SITE","GID"])`，`GID` 不再是 `@PrimaryKey` |
+| `HistoryInfo` / `LocalFavoriteInfo` / `ProgressInfo` / `DownloadEntity` | 加 `SITE`，主键 `(SITE, GID)` |
+| `DownloadDirname` | 加 `SITE`，主键 `(SITE, GID)` |
+| `DownloadArtist` | 主键 `(SITE, GID, ARTIST)`，FK 到 `DOWNLOADS(SITE,GID)` |
+| 所有子表 FK | `parentColumns=["SITE","GID"], childColumns=["SITE","GID"]` |
+| `GalleryFtsEntity` | `contentEntity` 不变，但必须重建（见下） |
+
+手写 `Migration(23, 24)`（Room 不能自动推导主键变更），注册在 `EhDB.kt:48` 的 `addMigrations(...)` 里：
+
+```sql
+-- 1) GALLERIES 重建
+CREATE TABLE `_new_GALLERIES` (
+  `SITE` TEXT NOT NULL, `GID` INTEGER NOT NULL, `TOKEN` TEXT NOT NULL,
+  `TITLE` TEXT, `TITLE_JPN` TEXT, `THUMB` TEXT, `CATEGORY` INTEGER NOT NULL,
+  `POSTED` TEXT, `UPLOADER` TEXT, `RATING` REAL NOT NULL, `SIMPLE_TAGS` TEXT,
+  `PAGES` INTEGER NOT NULL DEFAULT 0, `SIMPLE_LANGUAGE` TEXT, `FAVORITE_SLOT` INTEGER NOT NULL,
+  PRIMARY KEY(`SITE`, `GID`));
+INSERT INTO `_new_GALLERIES`
+  SELECT 'eh', `GID`, `TOKEN`, `TITLE`, `TITLE_JPN`, `THUMB`, `CATEGORY`, `POSTED`,
+         `UPLOADER`, `RATING`, `SIMPLE_TAGS`, `PAGES`, `SIMPLE_LANGUAGE`, `FAVORITE_SLOT`
+  FROM `GALLERIES`;
+DROP TABLE `GALLERIES`;
+ALTER TABLE `_new_GALLERIES` RENAME TO `GALLERIES`;
+
+-- 2) 子表照抄，模式一样：建新表 → INSERT SELECT 'eh', ... → DROP → RENAME
+--    顺序必须由外到内：GALLERIES 先，然后 HISTORY / LOCAL_FAVORITES / PROGRESS /
+--    DOWNLOADS，最后 DOWNLOAD_DIRNAME / DOWNLOAD_ARTISTS。
+--    注意先把外键检查关掉：PRAGMA foreign_keys=OFF ... 结束时开回来。
+
+-- 3) FTS 外部内容表必须重建（主键变了，rowid 全变）
+DROP TABLE `GALLERIES_FTS`;
+CREATE VIRTUAL TABLE `GALLERIES_FTS` USING FTS4(
+  `TITLE`, `TITLE_JPN`, `SIMPLE_TAGS`, content=`GALLERIES`);
+INSERT INTO `GALLERIES_FTS`(`GALLERIES_FTS`) VALUES('rebuild');
+
+-- 4) 索引（按实体里的 indices 声明逐个重建，漏一个 Room 会校验失败）
+```
+
+三个坑，写测试专门盯：
+
+1. **FTS 不 rebuild = 全文搜索静默失效**（搜不到任何东西，也不报错）。迁移后必须有一条测试：插入中文标题 → `MATCH` 能搜到。
+2. **Room 会校验 FK 定义**，DDL 里列的列名/顺序/`ON DELETE` 必须和实体完全一致，差一个字就在打开库时抛 `IllegalStateException`。
+3. **`PAGES` 的 `defaultValue = "0"`** 也要在 DDL 里写上，Room 的 schema 校验会比对默认值。
+
+### 5.2 回滚
+
+Room 迁移失败默认是抛异常 → 崩在启动。所以：
+
+1. 迁移**之前**备份：`EhDB` 初始化时读 `PRAGMA user_version`，`< 24` 就把 `.db` 拷到 `filesDir/migration-backup/eh-v23-<ts>.db`，只留最近 2 份。
+2. 迁移失败 → catch 住，**不要直接崩**：提示「数据库升级失败，已备份到 …，可联系或从高级设置导入备份」，同时把 `user_version` 保持原样（失败时 Room 本身会回滚整个事务）。
+3. 真正的回滚 = 装回旧版本 + 从备份恢复。给用户可操作路径：高级设置 → 导入数据库 → 选那份备份。注意：`importDB` 用 `roomDb<EhDatabase>(tmp)` 打开临时库，当前版本是 24，会**自动跑 23→24 迁移**，等于再导一遍 — 这在回滚场景下是可接受的（数据还是旧的，结构新），但文档要写清楚，别让用户以为「导入回来的是 v23 结构」。
+4. 迁移前必做 `PRAGMA wal_checkpoint(FULL)`（否则 `.db` 备份缺 WAL 里的新数据）——`exportDB` 里已经有这个写法，照抄。
+
+### 5.3 连带改动清单（做完能编译 = 基本做完了）
+
+复合主键的波及面实测不大，但很碎：
+
+| 位置 | 改法 | 量 |
+|---|---|---|
+| `core/data` 的 DAO（`USING(GID)` 共 9 处、`gid` 引用 22 处） | join 改 `USING(SITE, GID)`，方法签名加 `site: String` | 9 个 DAO 文件 |
+| `app/EhDB.kt`（22 处 `gid`） | 转发加 site 参数 | 1 个文件 |
+| 按 gid 直接查库的调用点（实测 21 处：`getReadProgressFlow`×4、`containLocalFavorites`×4、`putDownloadDirname`×3、`removeDownloadDirname`×2、`putDownloadArtist`×2、`getDownloadDirname`×2、`updateGalleryPageCount`、`updateFavoriteSlot`、`putReadProgress`、`getReadProgress`） | 加 site | 分散在各 UI，逐个改 |
+| `GalleryInfo` 接口（`core/model/GalleryInfo.kt`） | 加 `var site: String` | **公共契约，要码匠批** |
+| 本地收藏回填：`client/data/GalleryDetail.kt:50`、`client/EhEngine.kt:481` | 带 site 查 | 2 处 |
+| `EhApplication.kt:139` 的 detailCache 槽位镜像 | 无改动（`GalleryInfo` 自带） | 0 |
+| `SpiderDen` / `PageLoader` 的缓存 key | `gid` → `site:gid` | 2~3 处 |
+| Coil 图片缓存 key（`getImageKey`） | 同上 | 1 处 |
+| `DownloadManager` 的 `mAllInfoMap`（`associateBy { it.gid }`） | key 改 `site:gid` | 1 处 |
+| 下载目录名 `<gid>-<title>` | **不改**。目录名是用户可见的，改了等于所有老用户的下载目录搬家。靠 `DOWNLOAD_DIRNAME` 表记映射即可 | 0 |
+
+`GalleryInfo.site` 是唯一要跨模块谈的：渔夫的 hitomi 源、书虫的阅读器都会用到。**建议现在就加，默认值 `"eh"`**，谁先合谁先受益。
+
+### 5.4 旧数据归属
+
+- `GALLERIES` / `HISTORY` / `LOCAL_FAVORITES` / `PROGRESS` / `DOWNLOADS` 全部 `'eh'`。
+- nhentai 的历史/下载**不迁**：还在 `filesDir/nhentai/history.json` 和它自己的下载目录里，二期做一次「nhentai JSON → Room」的一次性导入工具（读 JSON、`insertOrIgnore`、写完把原 JSON 改名 `.imported`，失败可回退）。一期不要碰，碰了就是双份数据。
+- 站点代码用短字符串而不是 enum：`"eh"` / `"nhentai"` / `"hitomi"` / `"jm"`。理由是 DB 里存字符串、跨端（iOS）传字符串、JSON 里也是字符串，用 enum 只会在 `TypeConverter` 上多一层，且加新站要改库。
+
+### 5.5 24 → 25：收藏字段拆义 + `EXPORT_JOB`
+
+- §3.6 的清洗 SQL；
+- 新表 `EXPORT_JOB`、`MIGRATE_JOB`；
+- 若是 23 直升 25（漏了中间版本的用户），Room 会顺序跑 23→24→25，两个迁移都要能单独跑通，测试要覆盖 `23→25` 直跳。
+
+---
+
+## 6. 安全与边界
+
+| 边界 | 处理 |
+|---|---|
+| WebDAV 密码 | AndroidKeyStore AES-GCM / iOS Keychain；不进日志、不进崩溃上报、不进 DataStore 明文 |
+| 明文 HTTP | 默认拒绝，允许但要在 UI 上二次确认并明确写「密码会明文过网」 |
+| 自签证书 | 首次连接把证书 SHA-256 指纹显示给用户，确认后 pin 住；指纹变了 → 直接拒 + 提示可能的中间人 |
+| URL 里的 userinfo | 保存时拆出去，清掉 |
+| 日志脱敏 | `Authorization` 头、URL userinfo、密码字段一律打码；`logcat` 已经有统一入口（`core/util/logcat`），集中加过滤 |
+| 收藏内容隐私 | WebDAV 上的 JSONL 是**明文标题**。文档里要说清，并提供「不同步标题、只同步 gid」的开关（关了以后另一台要联网补元数据）。可选加密（AES-GCM + 口令）做二期 |
+| 磁盘满 | 导出前判 `usableSpace`；写失败清理 `.part`；`EXPORT_JOB` 记 `NO_SPACE` 后整批暂停，不当成一条条失败刷屏 |
+| 文件名 | `sanitizeFilename` + 长度截断 + Windows 保留名（`CON`/`PRN`/`AUX`/`NUL`/`COM1`…）也挡一下 |
+| 并发 | 同一本同时「下载中 + 导出」→ 复用 `SpiderDen` 现有 `lock`；导出任务和下载队列**互不排队**（两套 Worker），但网络同步让着下载 |
+| 时钟乱跳 | 排序不用墙钟（§2.4）；墓碑过期判断用 `lastSyncAt` 而不是本地 `now` |
+| 服务端差异 | Nextcloud（207 + 相对 href）、坚果云（限流 5 req/s）、群晖（MOVE 不支持）、RaiDrive（Windows 映射，大小写）各跑一遍，夹具来自真实响应 |
+
+---
+
+## 7. 验收与测试计划
+
+### 7.1 能自动化的（必须写）
+
+**`SyncEngine` 合并纯函数**（放 `core/data/src/commonTest`，跑 `:core:common:testAndroidHostTest` 同款任务；纯函数不碰 Room，`jvm` 也能跑）：
+
+1. `merge_singleDevice_noop`：本地=远端 → 计划为空
+2. `merge_lww_by_seq`：远端 seq 大 → 应用远端
+3. `merge_seq_tie_by_dev`：seq 相等、dev 不同 → 结果确定且两端一致（同一输入跑两次断言相等）
+4. `merge_tombstone_wins`：set(seq 5) + del(seq 6) → 删除
+5. `merge_resurrect_after_delete`：del(seq 6) + set(seq 7) → 保留（重新收藏）
+6. `merge_clock_skew`：ts 倒流但 seq 正常 → 仍按 seq
+7. `merge_idempotent`：同一远端日志应用两遍 → 结果相同（重试安全）
+8. `merge_empty_remote` / `merge_empty_local`：首同步两向
+9. `merge_history_cap`：历史超 500 条按 ts 截断
+
+**`DavXml` 解析**：Nextcloud / 群晖 / 通用 nginx-dav 三份真实 `multistatus` 夹具（脱敏后进 `test resources`），断言 href 解码（`%20`、中文）、`resourcetype` 目录判定、缺字段容错。
+
+**`WebDavClient`**：Ktor `MockEngine`，断言：
+- 401 → 不重试、直接失败；
+- 429 + `Retry-After: 3` → 等 3 秒重试；
+- 500 → 重试 4 次后失败；
+- PUT 后 GET 校验哈希不一致 → 判失败（模拟截断）；
+- 超时 → 抛 `SourceException` 而不是漏 `IOException`。
+
+**收藏互转 `plan*` 纯函数**：去重、`unmappable`（非 E 站）、双向冲突保留、失败续跑（只重跑 failed）。
+
+**导出**：命名/sanitize/冲突后缀/保留名；`EXPORT_JOB` 的 `doneCount` 续跑（喂一个假 job，跑 2 本然后断言从第 3 本继续）。
+
+**Room 迁移**（`MigrationTestHelper`，instrumented 或新的 `androidHostTest`）：
+- v23 造 500 条 E 站数据（画廊/收藏/历史/下载/进度，含中文标题和特殊字符）
+- 跑 `23→24`：断言 `SITE='eh'`、FK 完整（`PRAGMA foreign_key_check` 空）、FTS 能 `MATCH` 到中文标题、`PAGES` 默认值在
+- 跑 `23→25` 直跳
+- 迁移前后行数一致（一笔不丢）
+
+### 7.2 必须手测的
+
+- **WebDAV 三家**：Nextcloud、群晖、坚果云。每家跑：建目录 → 上传 → 断网中断 → 恢复续传 → 第二台设备拉下 → 删除传播（墓碑） → 清理过期墓碑。
+- **自签证书**：拒绝 → 显示指纹 → 确认 → 通过；换证书 → 报警并拒。
+- **两台设备真机**：A 收藏 3 本、B 同时取消 1 本、进度不同 → 同步后两边一致，冲突提示正确。
+- **大数据量**：500 收藏 + 1000 历史 + 200 进度，测同步耗时和目标文件大小，`PROPFIND` 次数（别每次扫全目录）。
+- **导出 20 本**：中途 adb kill 进程 → 重启 → 从断点续、不重复导出；取消按钮生效；目标目录被删 → 提示重选。
+- **磁盘满**：`adb shell dd if=/dev/zero of=/sdcard/fill` 填满，导出要给出明确失败而不是 ANR。
+- **E 站互转 50 本**：验证 1.2s 间隔、失败清单、续跑、限速触发后不封号（说明：E 站没有公开限流阈值，按保守值）。
+- **回归**：E 站收藏/取消/本地收藏/收藏页筛选/阅读进度/下载/归档/导出全列一遍（§5.3 的连带面）。
+
+---
+
+## 8. 工作量与依赖顺序
+
+| 包 | 内容 | 人日 | 依赖 |
+|---|---|---|---|
+| **M0** 站点列 | 实体 + DAO + `EhDB` + 21 处调用点 + 迁移 23→24 + 迁移测试 | 3 | **码匠批 `GalleryInfo.site`**；没有它谁都别开始 |
+| **M1** WebDAV 客户端 | `WebDavClient` + `DavXml` + 错误映射 + 连接测试 UI + 凭据库 | 2 | 可与 M0 并行（不同文件） |
+| **M2** 同步引擎 | `SyncEngine` 纯函数 + `SyncCodec` + 单测 9 条 | 2 | M0（要 site）、M1（接口形状） |
+| **M3** 同步落地 | `SyncRepository` + WorkManager + 冲突提示 + 设置页 | 2 | M2 |
+| **M4** 收藏互转 | 24→25 迁移 + 拆 `favoriteSlot` + 拉列表 + 推送 + 限速/失败续跑 | 3 | M0、E 站登录态、码匠批 UI 改动 |
+| **M5** 下载导出 | `ExportSource` + 批量 `EXPORT_JOB` + 三种模式 + 进度/取消/失败清单 | 3 | M0（库里要 site）、v25 版本窗口 |
+| **M6** 回归与文档 | 真机+三家 WebDAV 回归、`docs/DATA-LAYER.md` 用户手册 | 1 | 全部 |
+
+合计约 **16 人日**，按 M0→(M1 ∥ M2)→M3→M4→M5→M6 推；M1 和 M5 可以单独给第二个人，但 **M0 必须一个人一口气做完**（改主键是全局手术，切开就会长时间编不过）。
+
+### 版本号排队
+
+| 版本 | 内容 | 谁 |
+|---|---|---|
+| 24 | 站点列 + 复合主键 | 本方案 M0 |
+| 25 | `favoriteSlot` 拆义 + `EXPORT_JOB` + `MIGRATE_JOB` | 本方案 M4/M5 |
+| 26+ | 别人的 | 先攒着，等 25 合了再动 |
+
+---
+
+## 9. 要码匠拍板的 5 件事
+
+1. **`GalleryInfo.site` 加不加**（`core/model/GalleryInfo.kt`）。加：所有站点统一，代价是渔夫/书虫/果匠的代码都要跟着传 site。不加：只能用命名空间偏移 `gid`（`nhentai` 用 `1<<50+id` 之类），零迁移但每个发请求的地方都要还原，埋雷。**我推荐加。**
+2. **`androidx.work` 之外要不要加 XML 解析依赖**（`nl.adaptivity:xmlutil`）。不加就得手写正则解析 `multistatus`，多服务端前缀会让你查到怀疑人生。**我推荐加。**
+3. **`favoriteSlot` 拆义做不做**。不做，收藏互转的「本地+网络同时存在」状态就存不下来，只能二选一。做了要动 `CommonOperations` 这段公共 UI，回归面变宽。**我推荐做，放在互转阶段单独一个迁移。**
+4. **同步默认范围**。我建议：收藏/画廊/进度默认开，历史开（限 500 条），下载清单默认关，设置默认关。要不要更保守（全默认关、用户手动开）？
+5. **`M0` 什么时候动**。它会碰 `core/data` 全部 DAO + `EhDB`，和渔夫的 hitomi 接入、书虫的阅读器改造有交叠。建议在第一批 hitomi 合进 main 之后**立刻**开始，让所有人先 rebase 一次，别在别人改到一半时掀桌子。
