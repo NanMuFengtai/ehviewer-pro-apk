@@ -362,6 +362,32 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
         )
         if (reachedEnd) autoPageHint = "已到最后一页"
     }
+    // 音量键：Compose 的 onPreviewKeyEvent 收不到系统音量键（WindowManager 先消费），
+    // 所以在 MainActivity.dispatchKeyEvent 里拦，这里只负责注册/注销和翻页动作。
+    val volumeKeyHintEnabled by Settings.volumeKeyHint.collectAsState()
+    DisposableEffect(volumeKeysEnabled, volumeKeysInverted, appbarVisible, volumeKeyHintEnabled) {
+        fun onVolumeKey(keyCode: Int): Boolean {
+            if (!volumeKeysEnabled || appbarVisible) return false
+            val direction = volumeKeyAction(keyCode, volumeKeysInverted) ?: return false
+            // 音量键翻页算手动操作：先暂停自动翻页
+            if (autoPageController.playing) autoPageController.pause()
+            if (volumeKeyHintEnabled) {
+                autoPageHint = if (direction == PageTurnDirection.NEXT) "音量键：下一页" else "音量键：上一页"
+            }
+            launch {
+                if (isWebtoon) {
+                    if (direction == PageTurnDirection.NEXT) lazyListState.scrollDown() else lazyListState.scrollUp()
+                } else {
+                    if (direction == PageTurnDirection.NEXT) pagerState.moveToNext() else pagerState.moveToPrevious()
+                }
+            }
+            return true
+        }
+        MainActivity.readerVolumeKeyHandler = ::onVolumeKey
+        onDispose {
+            MainActivity.readerVolumeKeyHandler = null
+        }
+    }
     // 熄屏 / 切后台自动暂停：ON_PAUSE 同时覆盖这两种情况
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {

@@ -80,10 +80,16 @@ fun ReaderGeneralSetting() = Column(modifier = Modifier.verticalScroll(rememberS
         field = volume,
     )
     AnimatedVisibility(visible = volume.value) {
-        SwitchChoice(
-            title = stringResource(id = R.string.settings_read_reverse_volume),
-            field = Settings.readWithVolumeKeysInverted.asMutableState(),
-        )
+        Column {
+            SwitchChoice(
+                title = stringResource(id = R.string.settings_read_reverse_volume),
+                field = Settings.readWithVolumeKeysInverted.asMutableState(),
+            )
+            SwitchChoice(
+                title = stringResource(id = R.string.pref_volume_key_hint),
+                field = Settings.volumeKeyHint.asMutableState(),
+            )
+        }
     }
     val autoPage = Settings.autoPage.asMutableState()
     SwitchChoice(
