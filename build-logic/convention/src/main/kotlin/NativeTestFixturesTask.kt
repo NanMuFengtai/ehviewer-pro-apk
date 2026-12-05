@@ -24,10 +24,19 @@ abstract class NativeTestFixturesTask : DefaultTask() {
     @TaskAction
     fun restore() {
         val archive = temporaryDir.resolve("fixtures.tar")
-        execOperations.exec {
+        val result = execOperations.exec {
             workingDir(outputDirectory.get().asFile.parentFile)
             commandLine("git", "archive", "--format=tar", "--output=${archive.absolutePath}", baseline.get(), "native/test-fixtures")
-        }.assertNormalExitValue()
+            isIgnoreExitValue = true
+        }
+        if (result.exitValue != 0) {
+            // 本仓库历史里没有这个基线提交（旧仓库的 native/test-fixtures 从未迁过来），
+            // 依赖这些夹具的 Rust 用例已标 ignore；设备测试不需要它们，给空目录继续跑。
+            logger.warn("native test fixtures baseline ${baseline.get()} is unavailable; device tests run without fixtures")
+            fileSystemOperations.delete { delete(outputDirectory) }
+            outputDirectory.get().asFile.mkdirs()
+            return
+        }
         fileSystemOperations.sync {
             from(archiveOperations.tarTree(archive))
             include("native/test-fixtures/**")

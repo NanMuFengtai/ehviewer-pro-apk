@@ -31,6 +31,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.text.intl.toJavaLocale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.hippo.ehviewer.Settings
@@ -67,6 +69,8 @@ fun AnimatedVisibilityScope.UpdateScreen(navigator: DestinationsNavigator) = Scr
     var checkedAt by remember { mutableStateOf<String?>(null) }
     var downloadJob by remember { mutableStateOf<Job?>(null) }
     var downloadToken by remember { mutableStateOf(0) }
+    // 用组合期的 Locale，避免在 onClick 里读 Locale.getDefault()（NonObservableLocale）
+    val javaLocale = LocalLocale.current.toJavaLocale()
 
     fun check() {
         if (checking || downloading) return
@@ -76,7 +80,7 @@ fun AnimatedVisibilityScope.UpdateScreen(navigator: DestinationsNavigator) = Scr
         scope.launch {
             runCatching { Updater.checkLatest(repoState.value) }
                 .onSuccess { latest ->
-                    checkedAt = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+                    checkedAt = SimpleDateFormat("HH:mm:ss", javaLocale).format(Date())
                     if (latest == null) {
                         message = "這個倉庫還沒有發佈版本"
                     } else if (Updater.isNewer(latest)) {
@@ -145,7 +149,7 @@ fun AnimatedVisibilityScope.UpdateScreen(navigator: DestinationsNavigator) = Scr
                 style = MaterialTheme.typography.bodyMedium,
             )
             Text(
-                text = "構建時間：" + SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
+                text = "構建時間：" + SimpleDateFormat("yyyy-MM-dd HH:mm", javaLocale)
                     .format(Date(Updater.currentBuildTime() * 1000)),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
