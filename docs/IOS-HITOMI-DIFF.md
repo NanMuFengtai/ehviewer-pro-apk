@@ -163,6 +163,14 @@ gh run view <run-id> --log-failed
 | 崩溃报告 | 无（`DiagnosticReports` 与模拟器 `.ips` 均为空） |
 | 截图 | 列表页正常渲染，E 站首屏 6 张封面出图，分类角标正常 |
 
+**Android 没被这几个 core 改动带崩**（本轮本地实测）：
+
+```
+:app:compileDebugKotlin   BUILD SUCCESSFUL in 2m 31s
+```
+`ioDispatcher` 在 androidMain 里仍是 `Dispatchers.IO`，`Logcat.kt` 挪到 androidMain 后 app 的
+`import com.ehviewer.core.util.logcat` 路径不变，所以调用方零改动。
+
 失败的三轮也留了记录，可供对照：
 
 | run | 失败点 | 结论 |
