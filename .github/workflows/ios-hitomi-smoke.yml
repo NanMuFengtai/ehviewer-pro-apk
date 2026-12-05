@@ -1,0 +1,134 @@
+name: iOS hitomi Smoke
+
+# 只验 iOS 侧的 hitomi：framework 编译 → app 构建 → 模拟器里直接打开 H 站列表和详情并截图。
+# 用 DSH_SMOKE_ROUTE 环境变量让 App 启动就落到目标页，不需要模拟点击。
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/hitomi-ios-wire]
+
+jobs:
+  hitomi-smoke:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Select Xcode 26
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.3.app || sudo xcode-select -s /Applications/Xcode_26.2.app || sudo xcode-select -s /Applications/Xcode_26.0.app
+          xcodebuild -version
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.konan
+          key: ${{ runner.os }}-gradle-hitomi-${{ hashFiles('**/*.gradle.kts', 'gradle/libs.versions.toml') }}
+          restore-keys: ${{ runner.os }}-gradle-
+
+      - name: Build Kotlin framework (simulator arm64)
+        run: ./gradlew :shared:linkDebugFrameworkIosSimulatorArm64 -PenableIosTargets=true -PciBuild --no-daemon --stacktrace
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: cd iosApp && xcodegen generate
+
+      - name: Build app for simulator
+        run: |
+          set -euo pipefail
+          cd iosApp
+          xcodebuild \
+            -project iosApp.xcodeproj \
+            -scheme iosApp \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="-" \
+            FRAMEWORK_SEARCH_PATHS="$(pwd)/../shared/build/bin/iosSimulatorArm64/debugFramework" \
+            OTHER_LDFLAGS="-framework Shared -framework Metal -framework QuartzCore -framework CoreGraphics -framework UIKit -framework IOSurface -framework CoreText -undefined dynamic_lookup" \
+            DEPLOYMENT_TARGET=18.5 \
+            build
+          APP=build/Build/Products/Debug-iphonesimulator/EhViewer.app
+          test -d "$APP"
+          ls -la "$APP"
+
+      - name: Boot simulator and open hitomi
+        run: |
+          set -uo pipefail
+          APP="$(pwd)/iosApp/build/Build/Products/Debug-iphonesimulator/EhViewer.app"
+          UDID=$(xcrun simctl list devices available -j | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin)['devices']
+          cands=[x for k in d for x in d[k] if x['name'].startswith('iPhone')]
+          print(cands[0]['udid'])
+          ")
+          echo "device=$UDID"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b || true
+          xcrun simctl install "$UDID" "$APP"
+          mkdir -p artifacts
+
+          # 抓进程日志，hitomi 的域名发现/请求失败都会打在这里
+          xcrun simctl spawn "$UDID" log stream --level debug --predicate 'process == "EhViewer"' > artifacts/sim-log.txt 2>&1 &
+          LOGPID=$!
+          sleep 3
+
+          shoot() {
+            local route="$1" name="$2" wait_s="$3"
+            echo "--- launch route=$route ---"
+            xcrun simctl terminate "$UDID" moe.tarsin.ehviewer 2>/dev/null || true
+            sleep 1
+            SIMCTL_CHILD_DSH_SMOKE_ROUTE="$route" SIMCTL_CHILD_DSH_DIAG=1 xcrun simctl launch "$UDID" moe.tarsin.ehviewer \
+              || echo "launch returned non-zero"
+            sleep "$wait_s"
+            if xcrun simctl spawn "$UDID" launchctl list 2>/dev/null | grep -q moe.tarsin.ehviewer; then
+              echo "PROCESS_ALIVE($route)"
+            else
+              echo "PROCESS_GONE($route)"
+            fi
+            xcrun simctl io "$UDID" screenshot "artifacts/$name.png" || true
+          }
+
+          shoot hitomi hitomi-list 40
+          shoot hitomi-detail hitomi-detail 40
+          shoot hitomi-read hitomi-reader 45
+
+          # App 自己写到 Documents 里的诊断日志（有 Kotlin 未捕获异常时会在这里）
+          CONTAINER=$(xcrun simctl get_app_container "$UDID" moe.tarsin.ehviewer data 2>/dev/null || true)
+          echo "container=$CONTAINER"
+          if [ -n "$CONTAINER" ]; then
+            cp "$CONTAINER/Documents/ios-diag.log" artifacts/ 2>/dev/null || true
+          fi
+
+          kill "$LOGPID" 2>/dev/null || true
+          sleep 1
+
+          echo "--- ios-diag.log ---"
+          tail -60 artifacts/ios-diag.log 2>/dev/null || true
+
+          echo "--- hitomi 相关日志 ---"
+          grep -iE "hitomi|ltn\.|galleryinfo|nozomi|gg\.js|SourceException" artifacts/sim-log.txt | tail -80 || true
+
+          echo "--- 崩溃报告 ---"
+          find ~/Library/Logs/DiagnosticReports -name 'EhViewer*' -newermt '-15 minutes' -print 2>/dev/null || true
+          find ~/Library/Developer/CoreSimulator/Devices/"$UDID" -name 'EhViewer*.ips' -newermt '-15 minutes' -print 2>/dev/null || true
+          ls -la artifacts/
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hitomi-sim-artifacts
+          path: artifacts/
+          retention-days: 7

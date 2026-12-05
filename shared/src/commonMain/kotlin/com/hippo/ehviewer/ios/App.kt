@@ -61,8 +61,10 @@ import coil3.compose.setSingletonImageLoaderFactory
 import coil3.network.ktor3.KtorNetworkFetcherFactory
 import coil3.request.crossfade
 import com.ehviewer.core.source.SourceId
+import com.hippo.ehviewer.ios.source.CoreSources
 import com.hippo.ehviewer.ios.source.Site
 import com.hippo.ehviewer.ios.source.installPlatformSources
+import com.hippo.ehviewer.ios.source.smokeRoute
 import com.hippo.ehviewer.ios.store.Account
 import com.hippo.ehviewer.ios.store.Prefs
 import com.hippo.ehviewer.ios.ui.DetailScreen
@@ -154,11 +156,46 @@ fun App() {
 
 @Composable
 private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
-    var screen by remember { mutableStateOf<Screen>(Screen.Main) }
-    var site by remember { mutableStateOf(Site.EHENTAI) }
+    // 模拟器冒烟用：DSH_SMOKE_ROUTE=hitomi / hitomi-detail 时直接落到目标页，
+    // 正式包里 smokeRoute() 恒为 null，行为不变
+    val route = remember { smokeRoute() }
+    var screen by remember {
+        mutableStateOf<Screen>(
+            if (route == "hitomi-detail") {
+                Screen.Detail(Site.HITOMI, 4380650L, "4380650", "")
+            } else {
+                Screen.Main
+            },
+        )
+    }
+    var site by remember {
+        mutableStateOf(if (route?.startsWith("hitomi") == true) Site.HITOMI else Site.EHENTAI)
+    }
     var navIndex by remember { mutableIntStateOf(0) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+
+    // DSH_SMOKE_ROUTE=hitomi-read：直接拉详情再进阅读器，验第 1 页能不能出图
+    LaunchedEffect(route) {
+        if (route != "hitomi-read") return@LaunchedEffect
+        runCatching { CoreSources.detail(SourceId.HITOMI, "4380650") }
+            .onSuccess { detail ->
+                val pages = detail.pages.map { img ->
+                    PageRef(
+                        url = img.primaryUrl,
+                        width = img.width,
+                        height = img.height,
+                        headers = img.headers,
+                    )
+                }
+                screen = if (pages.isEmpty()) {
+                    Screen.Detail(Site.HITOMI, 4380650L, "4380650", detail.gallery.title)
+                } else {
+                    Screen.Reader(Site.HITOMI, 4380650L, detail.gallery.title, pages)
+                }
+            }
+            .onFailure { screen = Screen.Detail(Site.HITOMI, 4380650L, "4380650", "") }
+    }
 
     fun goMain() {
         screen = Screen.Main

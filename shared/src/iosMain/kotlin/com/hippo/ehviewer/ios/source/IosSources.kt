@@ -2,45 +2,47 @@ package com.hippo.ehviewer.ios.source
 
 import com.ehviewer.core.source.SourceHttp
 import com.ehviewer.core.source.SourceId
+import com.ehviewer.core.source.hitomi.HitomiSource
 import com.hippo.ehviewer.ios.net.DarwinSourceHttp
+import com.hippo.ehviewer.ios.net.LoggingSourceHttp
+import com.hippo.ehviewer.ios.store.Prefs
 
 /**
  * iOS 侧的源装配。
  *
- * 传输层永远是 [DarwinSourceHttp]；具体的源实现一律由 core 提供，这里只负责
+ * 传输层永远是 [DarwinSourceHttp]；具体的源实现由 core 提供，这里只负责
  * 「把 core 的实例塞进 [CoreSources]」，不在这边写任何解析逻辑。
  *
- * 当前状态（2026-12-06）：
- * - core/common 的 `com.ehviewer.core.source` 契约已在 main；
- * - `core/common/.../source/hitomi/HitomiSource.kt` 还在 feat/hitomi-source（渔夫），
- *   没进 main，所以这里暂时装空。合入后把下面那行打开即可，UI 不用改。
+ * hitomi（2026-12-06 接入）：实现在 `core/common/.../source/hitomi/`，
+ * 构造签名 `HitomiSource(http, fallbackDomain: String?, defaultLanguage: String)`。
  */
 object IosSources {
     /** 全 App 复用一个 Ktor Darwin 客户端，复用连接、共用超时。 */
-    val http: SourceHttp = DarwinSourceHttp()
+    val http: SourceHttp = LoggingSourceHttp(DarwinSourceHttp())
 
     fun install() {
-        // 幂等：App() 每次重组都可能调，重复装会覆盖同一个实例，没问题
-        installHitomiIfAvailable()
+        // 幂等：App() 每次重组都可能调，已经装过就不再重建（重建会丢掉 core 里的缓存）
+        if (CoreSources.has(SourceId.HITOMI)) return
+        installHitomi()
     }
 
     /**
-     * hitomi 的安装点。core 的 HitomiSource 合入后写成一行：
-     *
-     * ```kotlin
-     * CoreSources.install(
-     *     HitomiSource(
-     *         http = http,
-     *         // 域名兜底来自设置项（SettingsScreen 的「hitomi 域名」输入框）
-     *         fallbackDomain = { Prefs.getString("hitomi.domain")?.takeIf { it.isNotBlank() } },
-     *     ),
-     * )
-     * ```
-     *
-     * 依赖方向保持 core → shared 单向：shared 引用 core 的类，core 不认识 iOS。
+     * 重建 hitomi 源。设置里改了域名/语言之后要调一次，
+     * 否则 [HitomiSource] 里缓存的域名兜底和默认语言还是旧值。
      */
-    private fun installHitomiIfAvailable() {
-        if (CoreSources.has(SourceId.HITOMI)) return
-        // 接口就绪，实现未合入；见 docs/IOS-HITOMI-DIFF.md §5「待接项」
+    fun reinstall() {
+        CoreSources.uninstall(SourceId.HITOMI)
+        installHitomi()
+    }
+
+    private fun installHitomi() {
+        CoreSources.install(
+            HitomiSource(
+                http = http,
+                // 域名兜底：自动发现失败时用设置里手填的（域名会轮换）
+                fallbackDomain = Prefs.getString("hitomi.domain")?.takeIf { it.isNotBlank() },
+                defaultLanguage = Prefs.getString("hitomi.language")?.takeIf { it.isNotBlank() } ?: "all",
+            ),
+        )
     }
 }
