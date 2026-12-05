@@ -1,8 +1,9 @@
-#requires -Version 5.1
+﻿#requires -Version 5.1
 <#
   本地调试构建脚本（Windows）。
   用法：
-    .\tools\dev-build.ps1                 # 构建 debug APK
+    .\tools\dev-build.ps1                 # 构建 debug APK（三个 ABI 全编）
+    .\tools\dev-build.ps1 -Abi arm64-v8a  # 只编 arm64，本地迭代快很多
     .\tools\dev-build.ps1 -Task testDebugUnitTest
     .\tools\dev-build.ps1 -Task lint
   依赖：JDK 25、Android SDK（platform 37.0 / build-tools 37.0.0 / NDK 29 / CMake 3.31.6）、Rust nightly-2026-08-22。
@@ -10,7 +11,10 @@
 #>
 param(
     [string]$Task = ':app:assembleDebug',
-    [switch]$Offline
+    [switch]$Offline,
+    # 只编一个 ABI，显著缩短本地构建时间（不传则三个 ABI 全编）
+    [ValidateSet('arm64-v8a', 'armeabi-v7a', 'x86_64', 'universal')]
+    [string]$Abi
 )
 
 $ErrorActionPreference = 'Stop'
@@ -38,6 +42,7 @@ Write-Host "ANDROID_HOME= $env:ANDROID_HOME" -ForegroundColor Cyan
 Write-Host "task        = $Task" -ForegroundColor Cyan
 
 $args = @('--no-daemon', '--console=plain', '-p', $projectRoot, $Task)
+if ($Abi) { $args = @("-PreleaseAbi=$Abi") + $args }
 if ($Offline) { $args = @('-offline') + $args }
 
 & $gradle @args
@@ -45,9 +50,14 @@ $code = $LASTEXITCODE
 
 # 出包后统一改名，产物固定为 out\很太之家.apk（安装后显示的名字同样是「很太之家」）
 if ($code -eq 0 -and $Task -eq ':app:assembleDebug') {
-    $apkDir = Join-Path $projectRoot 'app\build\intermediates\apk\debug'
-    $apk = Get-ChildItem $apkDir -Filter '*.apk' -ErrorAction SilentlyContinue |
-        Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    # AGP 9 的产物在 outputs\apk\debug（intermediates\apk\debug 这个老路径已不存在，别再找它）。
+    # 有 universal 包就优先拷贝它：一个文件任何设备都能装。
+    $apkDir = Join-Path $projectRoot 'app\build\outputs\apk\debug'
+    $apk = Get-ChildItem $apkDir -Filter '*universal*.apk' -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $apk) {
+        $apk = Get-ChildItem $apkDir -Filter '*.apk' -ErrorAction SilentlyContinue |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    }
     if ($apk) {
         $outDir = Join-Path $projectRoot 'out'
         New-Item -ItemType Directory -Force -Path $outDir | Out-Null
@@ -56,6 +66,8 @@ if ($code -eq 0 -and $Task -eq ':app:assembleDebug') {
         $target = Join-Path $outDir "$appName.apk"
         Copy-Item $apk.FullName $target -Force
         Write-Host "APK -> $target ($([math]::Round($apk.Length / 1MB, 1)) MB, $($apk.Name))" -ForegroundColor Green
+    } else {
+        Write-Warning "没有找到 APK，检查目录：$apkDir"
     }
 }
 
