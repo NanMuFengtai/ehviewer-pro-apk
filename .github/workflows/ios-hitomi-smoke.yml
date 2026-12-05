@@ -104,6 +104,7 @@ jobs:
           shoot hitomi hitomi-list 40
           shoot hitomi-detail hitomi-detail 40
           shoot hitomi-read hitomi-reader 45
+          shoot hitomi-search hitomi-search 45
 
           # App 自己写到 Documents 里的诊断日志（有 Kotlin 未捕获异常时会在这里）
           CONTAINER=$(xcrun simctl get_app_container "$UDID" moe.tarsin.ehviewer data 2>/dev/null || true)
