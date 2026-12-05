@@ -14,6 +14,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.FixedScale
 import com.hippo.ehviewer.Settings
 import eu.kanade.tachiyomi.ui.reader.setting.OrientationType
+import eu.kanade.tachiyomi.ui.reader.viewer.ViewerNavigation
 
 /**
  * Forces the user preferred [orientation] on the activity.
@@ -83,6 +84,24 @@ suspend fun PagerState.moveToNext() {
     if (target < pageCount) {
         performScrollToPage(target)
     }
+}
+
+/** 一次点击换来的翻页方向。 */
+enum class PageTurnDirection { NEXT, PREVIOUS }
+
+/**
+ * 点击区域 → 翻页方向。扣除「图片还没平移到头」的情况后由它决定往哪翻。
+ *
+ * 关键点：物理左右边缘在 RTL（默认漫画阅读方向）下的语义是反的 ——
+ * 第 1 页上「点右缘 / 向左滑」是**上一页**，本来就没有上一页，看起来就像翻页失灵。
+ * NEXT/PREV 是语义区域（L 型导航那种），不随 RTL 翻转。
+ */
+fun ViewerNavigation.NavigationRegion.pageTurn(isRtl: Boolean): PageTurnDirection? = when (this) {
+    ViewerNavigation.NavigationRegion.MENU -> null
+    ViewerNavigation.NavigationRegion.NEXT -> PageTurnDirection.NEXT
+    ViewerNavigation.NavigationRegion.PREV -> PageTurnDirection.PREVIOUS
+    ViewerNavigation.NavigationRegion.RIGHT -> if (isRtl) PageTurnDirection.PREVIOUS else PageTurnDirection.NEXT
+    ViewerNavigation.NavigationRegion.LEFT -> if (isRtl) PageTurnDirection.NEXT else PageTurnDirection.PREVIOUS
 }
 
 suspend fun LazyListState.performScrollBy(value: Float) {
