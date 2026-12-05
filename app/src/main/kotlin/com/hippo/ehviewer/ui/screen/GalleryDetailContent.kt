@@ -180,7 +180,7 @@ fun GalleryDetailContent(
     val thumbColumns by Settings.thumbColumns.collectAsState()
     val readText = stringResource(R.string.read)
     val startPage by rememberInVM {
-        EhDB.getReadProgressFlow(galleryInfo.gid)
+        EhDB.getReadProgressFlow(galleryInfo.site, galleryInfo.gid)
     }.collectAsState(0)
     val readButtonText = if (startPage == 0) {
         readText

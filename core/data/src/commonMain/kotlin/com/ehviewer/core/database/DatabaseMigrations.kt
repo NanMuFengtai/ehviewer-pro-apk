@@ -126,3 +126,139 @@ class Schema20to21 : AutoMigrationSpec {
 // Virtual tables can't be altered, so we use rename to recreate it
 @RenameTable(fromTableName = "GalleryFts", toTableName = "GALLERIES_FTS")
 class Schema21to22 : AutoMigrationSpec
+
+/**
+ * 23 → 24：给所有业务表加站点列，主键从 `GID` 改成 `(SITE, GID)`。
+ *
+ * 旧数据全部归 E 站（[com.ehviewer.core.model.SiteKey.EH]）。
+ * 语句拆到 [MIGRATION_23_24_STATEMENTS] 里，是为了让主机测试能拿同一个列表去跑真实 SQLite 断言，
+ * 而不是在测试里再抄一份 DDL（抄一份就等于没测）。
+ *
+ * DDL 必须和 Room 依据实体生成的 24 版 schema 逐字一致，否则打开库时 schema 校验直接失败。
+ */
+class Schema23to24 : Migration(23, 24) {
+    override fun migrate(connection: SQLiteConnection) {
+        MIGRATION_23_24_STATEMENTS.forEach { connection.execSQL(it) }
+    }
+}
+
+/**
+ * 23 → 24 的逐条 SQL。
+ *
+ * 故意是 public：迁移测试要拿它去跑真实 SQLite（不能测一份、跑另一份），
+ * 将来的 WebDAV 导入/降级工具也用得上。生产路径只有 [Schema23to24] 会执行它。
+ */
+val MIGRATION_23_24_STATEMENTS: List<String> = buildList {
+    // 这里不需要 PRAGMA foreign_keys = OFF：Room 只在 onOpen 里执行 `PRAGMA foreign_keys = ON`
+    // （见生成的 EhDatabase_Impl.onOpen），迁移阶段外键本来就是关的，所以重建表不会撞约束。
+    // 之所以还要过滤孤儿行，是为了让迁移后的 `PRAGMA foreign_key_check` 干净——
+    // 外键一开，脏数据会在下一次写操作时冒出来。
+
+    // 1) 先建新表（DDL 照抄 24 版 schema，Room 会逐字段校验）
+    add(
+        "CREATE TABLE IF NOT EXISTS `_new_GALLERIES` (`GID` INTEGER NOT NULL, `TOKEN` TEXT NOT NULL, " +
+            "`TITLE` TEXT, `TITLE_JPN` TEXT, `THUMB` TEXT, `CATEGORY` INTEGER NOT NULL, `POSTED` TEXT, " +
+            "`UPLOADER` TEXT, `RATING` REAL NOT NULL, `SIMPLE_TAGS` TEXT, `PAGES` INTEGER NOT NULL DEFAULT 0, " +
+            "`SIMPLE_LANGUAGE` TEXT, `FAVORITE_SLOT` INTEGER NOT NULL, `SITE` TEXT NOT NULL, PRIMARY KEY(`SITE`, `GID`))",
+    )
+    add(
+        "CREATE TABLE IF NOT EXISTS `_new_HISTORY` (`SITE` TEXT NOT NULL, `GID` INTEGER NOT NULL, `TIME` INTEGER NOT NULL, " +
+            "PRIMARY KEY(`SITE`, `GID`), FOREIGN KEY(`SITE`, `GID`) REFERENCES `GALLERIES`(`SITE`, `GID`) " +
+            "ON UPDATE NO ACTION ON DELETE NO ACTION )",
+    )
+    add(
+        "CREATE TABLE IF NOT EXISTS `_new_LOCAL_FAVORITES` (`SITE` TEXT NOT NULL, `GID` INTEGER NOT NULL, `TIME` INTEGER NOT NULL, " +
+            "PRIMARY KEY(`SITE`, `GID`), FOREIGN KEY(`SITE`, `GID`) REFERENCES `GALLERIES`(`SITE`, `GID`) " +
+            "ON UPDATE NO ACTION ON DELETE NO ACTION )",
+    )
+    add(
+        "CREATE TABLE IF NOT EXISTS `_new_PROGRESS` (`SITE` TEXT NOT NULL, `GID` INTEGER NOT NULL, `PAGE` INTEGER NOT NULL, " +
+            "PRIMARY KEY(`SITE`, `GID`), FOREIGN KEY(`SITE`, `GID`) REFERENCES `GALLERIES`(`SITE`, `GID`) " +
+            "ON UPDATE NO ACTION ON DELETE CASCADE )",
+    )
+    add(
+        "CREATE TABLE IF NOT EXISTS `_new_DOWNLOADS` (`GID` INTEGER NOT NULL, `STATE` INTEGER NOT NULL, " +
+            "`LEGACY` INTEGER NOT NULL, `TIME` INTEGER NOT NULL, `LABEL` TEXT, `SITE` TEXT NOT NULL, " +
+            "PRIMARY KEY(`SITE`, `GID`), FOREIGN KEY(`SITE`, `GID`) REFERENCES `GALLERIES`(`SITE`, `GID`) " +
+            "ON UPDATE NO ACTION ON DELETE NO ACTION , FOREIGN KEY(`LABEL`) REFERENCES `DOWNLOAD_LABELS`(`LABEL`) " +
+            "ON UPDATE CASCADE ON DELETE SET NULL )",
+    )
+    add(
+        "CREATE TABLE IF NOT EXISTS `_new_DOWNLOAD_DIRNAME` (`SITE` TEXT NOT NULL, `GID` INTEGER NOT NULL, " +
+            "`DIRNAME` TEXT NOT NULL, PRIMARY KEY(`SITE`, `GID`))",
+    )
+    add(
+        "CREATE TABLE IF NOT EXISTS `_new_DOWNLOAD_ARTISTS` (`SITE` TEXT NOT NULL, `GID` INTEGER NOT NULL, " +
+            "`ARTIST` TEXT NOT NULL, PRIMARY KEY(`SITE`, `GID`, `ARTIST`), FOREIGN KEY(`SITE`, `GID`) " +
+            "REFERENCES `DOWNLOADS`(`SITE`, `GID`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+    )
+
+    // 2) 搬数据，旧数据全部归 E 站。
+    //    子表用 EXISTS 过滤孤儿行：历史上 Schema17to18 丢过 TOKEN 为空的画廊，
+    //    留着孤儿会在提交时撞外键、把整个迁移搞失败（用户就卡在启动页了）。
+    add(
+        "INSERT INTO `_new_GALLERIES` (`GID`, `TOKEN`, `TITLE`, `TITLE_JPN`, `THUMB`, `CATEGORY`, `POSTED`, " +
+            "`UPLOADER`, `RATING`, `SIMPLE_TAGS`, `PAGES`, `SIMPLE_LANGUAGE`, `FAVORITE_SLOT`, `SITE`) " +
+            "SELECT `GID`, `TOKEN`, `TITLE`, `TITLE_JPN`, `THUMB`, `CATEGORY`, `POSTED`, `UPLOADER`, `RATING`, " +
+            "`SIMPLE_TAGS`, `PAGES`, `SIMPLE_LANGUAGE`, `FAVORITE_SLOT`, 'eh' FROM `GALLERIES`",
+    )
+    add(
+        "INSERT INTO `_new_HISTORY` (`SITE`, `GID`, `TIME`) " +
+            "SELECT 'eh', `GID`, `TIME` FROM `HISTORY` " +
+            "WHERE EXISTS (SELECT 1 FROM `GALLERIES` WHERE `GALLERIES`.`GID` = `HISTORY`.`GID`)",
+    )
+    add(
+        "INSERT INTO `_new_LOCAL_FAVORITES` (`SITE`, `GID`, `TIME`) " +
+            "SELECT 'eh', `GID`, `TIME` FROM `LOCAL_FAVORITES` " +
+            "WHERE EXISTS (SELECT 1 FROM `GALLERIES` WHERE `GALLERIES`.`GID` = `LOCAL_FAVORITES`.`GID`)",
+    )
+    add(
+        "INSERT INTO `_new_PROGRESS` (`SITE`, `GID`, `PAGE`) " +
+            "SELECT 'eh', `GID`, `PAGE` FROM `PROGRESS` " +
+            "WHERE EXISTS (SELECT 1 FROM `GALLERIES` WHERE `GALLERIES`.`GID` = `PROGRESS`.`GID`)",
+    )
+    add(
+        "INSERT INTO `_new_DOWNLOADS` (`GID`, `STATE`, `LEGACY`, `TIME`, `LABEL`, `SITE`) " +
+            "SELECT `GID`, `STATE`, `LEGACY`, `TIME`, `LABEL`, 'eh' FROM `DOWNLOADS` " +
+            "WHERE EXISTS (SELECT 1 FROM `GALLERIES` WHERE `GALLERIES`.`GID` = `DOWNLOADS`.`GID`)",
+    )
+    add(
+        "INSERT INTO `_new_DOWNLOAD_DIRNAME` (`SITE`, `GID`, `DIRNAME`) " +
+            "SELECT 'eh', `GID`, `DIRNAME` FROM `DOWNLOAD_DIRNAME` " +
+            "WHERE EXISTS (SELECT 1 FROM `GALLERIES` WHERE `GALLERIES`.`GID` = `DOWNLOAD_DIRNAME`.`GID`)",
+    )
+    add(
+        "INSERT INTO `_new_DOWNLOAD_ARTISTS` (`SITE`, `GID`, `ARTIST`) " +
+            "SELECT 'eh', `GID`, `ARTIST` FROM `DOWNLOAD_ARTISTS` " +
+            "WHERE EXISTS (SELECT 1 FROM `DOWNLOADS` WHERE `DOWNLOADS`.`GID` = `DOWNLOAD_ARTISTS`.`GID`)",
+    )
+
+    // 3) 先删子表再删父表，然后改名（顺序照抄已有的 Schema17to18，Room 迁移里这个套路是验证过的）
+    add("DROP TABLE `DOWNLOAD_ARTISTS`")
+    add("DROP TABLE `DOWNLOADS`")
+    add("DROP TABLE `DOWNLOAD_DIRNAME`")
+    add("DROP TABLE `PROGRESS`")
+    add("DROP TABLE `LOCAL_FAVORITES`")
+    add("DROP TABLE `HISTORY`")
+    add("DROP TABLE `GALLERIES`")
+
+    add("ALTER TABLE `_new_GALLERIES` RENAME TO `GALLERIES`")
+    add("ALTER TABLE `_new_HISTORY` RENAME TO `HISTORY`")
+    add("ALTER TABLE `_new_LOCAL_FAVORITES` RENAME TO `LOCAL_FAVORITES`")
+    add("ALTER TABLE `_new_PROGRESS` RENAME TO `PROGRESS`")
+    add("ALTER TABLE `_new_DOWNLOADS` RENAME TO `DOWNLOADS`")
+    add("ALTER TABLE `_new_DOWNLOAD_DIRNAME` RENAME TO `DOWNLOAD_DIRNAME`")
+    add("ALTER TABLE `_new_DOWNLOAD_ARTISTS` RENAME TO `DOWNLOAD_ARTISTS`")
+
+    // 4) 索引（漏一个 Room 打开库时就报 schema 不一致）
+    add("CREATE INDEX IF NOT EXISTS `index_DOWNLOADS_LABEL` ON `DOWNLOADS` (`LABEL`)")
+
+    // 5) 全文索引必须重建：主键换了，GALLERIES 的 rowid 全变了，
+    //    FTS4 外部内容表按 docid 对 rowid，不 rebuild 会出现「搜不到任何东西且不报错」。
+    add("DROP TABLE `GALLERIES_FTS`")
+    add(
+        "CREATE VIRTUAL TABLE IF NOT EXISTS `GALLERIES_FTS` USING FTS4(`TITLE` TEXT NOT NULL, " +
+            "`TITLE_JPN` TEXT NOT NULL, `SIMPLE_TAGS` TEXT, content=`GALLERIES`)",
+    )
+    add("INSERT INTO `GALLERIES_FTS`(`GALLERIES_FTS`) VALUES('rebuild')")
+}

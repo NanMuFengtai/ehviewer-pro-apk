@@ -11,17 +11,18 @@ import com.ehviewer.core.database.model.HistoryInfo
 
 @Dao
 interface HistoryDao {
-    @Query("SELECT HISTORY.* FROM HISTORY JOIN GALLERIES USING(GID) ORDER BY TIME")
+    @Query("SELECT HISTORY.* FROM HISTORY JOIN GALLERIES USING(SITE, GID) ORDER BY TIME")
     suspend fun list(): List<HistoryInfo>
 
-    @Query("SELECT GALLERIES.* FROM HISTORY JOIN GALLERIES USING(GID) ORDER BY TIME DESC")
-    fun joinListLazy(): PagingSource<Int, GalleryEntity>
+    @Query("SELECT GALLERIES.* FROM HISTORY JOIN GALLERIES USING(SITE, GID) WHERE GALLERIES.SITE = :site ORDER BY TIME DESC")
+    fun joinListLazy(site: String): PagingSource<Int, GalleryEntity>
 
     @Query(
-        """SELECT GALLERIES.* FROM HISTORY JOIN GALLERIES USING(GID)
-        JOIN GALLERIES_FTS ON GALLERIES.rowid = docid WHERE GALLERIES_FTS MATCH :title ORDER BY TIME DESC""",
+        """SELECT GALLERIES.* FROM HISTORY JOIN GALLERIES USING(SITE, GID)
+        JOIN GALLERIES_FTS ON GALLERIES.rowid = docid
+        WHERE GALLERIES.SITE = :site AND GALLERIES_FTS MATCH :title ORDER BY TIME DESC""",
     )
-    fun joinListLazy(title: String): PagingSource<Int, GalleryEntity>
+    fun joinListLazy(site: String, title: String): PagingSource<Int, GalleryEntity>
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertOrIgnore(historyInfoList: List<HistoryInfo>)
@@ -29,8 +30,8 @@ interface HistoryDao {
     @Upsert
     suspend fun upsert(historyInfo: HistoryInfo)
 
-    @Query("DELETE FROM HISTORY WHERE GID = :gid")
-    suspend fun deleteByKey(gid: Long)
+    @Query("DELETE FROM HISTORY WHERE SITE = :site AND GID = :gid")
+    suspend fun deleteByKey(site: String, gid: Long)
 
     @Query("DELETE FROM HISTORY")
     suspend fun deleteAll()

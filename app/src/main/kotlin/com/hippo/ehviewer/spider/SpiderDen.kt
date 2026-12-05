@@ -589,8 +589,8 @@ class SpiderDen(val info: GalleryInfo) {
 
     private suspend fun saveDownloadArtists(metadata: ComicInfo) {
         DownloadManager.getDownloadInfo(gid)?.let { downloadInfo ->
-            downloadInfo.artistInfoList = DownloadArtist.from(gid, metadata.penciller.orEmpty())
-            EhDB.putDownloadArtist(gid, downloadInfo.artistInfoList)
+            downloadInfo.artistInfoList = DownloadArtist.from(info.site, gid, metadata.penciller.orEmpty())
+            EhDB.putDownloadArtist(info.site, gid, downloadInfo.artistInfoList)
         }
     }
 }
@@ -608,11 +608,11 @@ private val FileHashRegex = Regex("/h/([0-9a-f]{40})")
 fun perFilename(index: Int, extension: String = ""): String = "%08d.%s".format(index + 1, extension)
 
 suspend fun GalleryInfo.downloadDirname(): String {
-    var dirname = EhDB.getDownloadDirname(gid)
+    var dirname = EhDB.getDownloadDirname(site, gid)
     if (dirname == null) {
         val title = getSuitableTitle(this)
         dirname = FileUtils.sanitizeFilename("$gid-$title")
-        EhDB.putDownloadDirname(gid, dirname)
+        EhDB.putDownloadDirname(site, gid, dirname)
     }
     return dirname
 }

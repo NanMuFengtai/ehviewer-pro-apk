@@ -108,7 +108,7 @@ fun DownloadCard(
                     }
                     DownloadInfo.STATE_FINISH -> {
                         if (showProgress) {
-                            val readProgress by remember { EhDB.getReadProgressFlow(info.gid) }.collectAsState(0)
+                            val readProgress by remember { EhDB.getReadProgressFlow(info.site, info.gid) }.collectAsState(0)
                             if (readProgress > 0) "${readProgress + 1}/${info.pages}P" else "${info.pages}P"
                         } else {
                             "${info.pages}P"

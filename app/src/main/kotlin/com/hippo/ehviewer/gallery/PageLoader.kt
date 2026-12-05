@@ -333,7 +333,7 @@ abstract class PageLoader(val scope: CoroutineScope, val info: GalleryInfo?, sta
         val page = startPage.coerceIn(0, size - 1)
         info?.run {
             progressScope.launch {
-                EhDB.putReadProgress(gid, page)
+                EhDB.putReadProgress(site, gid, page)
             }
         }
         saveReadProgress(page)

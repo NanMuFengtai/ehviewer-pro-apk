@@ -10,11 +10,11 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface ProgressDao {
-    @Query("SELECT IFNULL(PAGE, 0) FROM PROGRESS WHERE GID = :gid")
-    suspend fun getPage(gid: Long): Int
+    @Query("SELECT IFNULL(PAGE, 0) FROM PROGRESS WHERE SITE = :site AND GID = :gid")
+    suspend fun getPage(site: String, gid: Long): Int
 
-    @Query("SELECT IFNULL(PAGE, 0) FROM PROGRESS WHERE GID = :gid")
-    fun getPageFlow(gid: Long): Flow<Int>
+    @Query("SELECT IFNULL(PAGE, 0) FROM PROGRESS WHERE SITE = :site AND GID = :gid")
+    fun getPageFlow(site: String, gid: Long): Flow<Int>
 
     @Query("SELECT * FROM PROGRESS")
     suspend fun list(): List<ProgressInfo>
