@@ -20,7 +20,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 if ([string]::IsNullOrWhiteSpace($Apk)) {
     $apkName = -join ([char]0x5F88, [char]0x592A, [char]0x4E4B, [char]0x5BB6) # 很太之家
-    $Apk = Join-Path $root "out\$apkName.apk"
+    $Apk = Join-Path $root "out\${apkName}Pro.apk"
 }
 if (-not (Test-Path $Apk)) { throw "找不到 APK：$Apk" }
 
@@ -48,6 +48,14 @@ $notesFile = Join-Path $env:TEMP "ehviewer-release-$buildTime.md"
 
 # 资产名固定：客户端只取第一个 .apk 结尾的资产，名字老变就会堆出一串旧包
 $assetName = "default.apk"
+
+# gh 不认 "路径#别名" 这种写法，中文路径还会被截断
+# （实测 很太之家Pro.apk 上传后变成 Pro.apk）。上传前统一复制到临时目录、
+# 再以 default.apk 这个名字传上去，资产名才稳定。
+$uploadDir = Join-Path $env:TEMP "ehviewer-release-$buildTime"
+New-Item -ItemType Directory -Force -Path $uploadDir | Out-Null
+$uploadSrc = Join-Path $uploadDir $assetName
+Copy-Item $Apk $uploadSrc -Force
 # 注意：PowerShell 5.1 下原生命令往 stderr 写东西会触发 NativeCommandError，
 # 这里临时把 ErrorActionPreference 放宽，只看退出码
 $prevEap = $ErrorActionPreference
@@ -69,10 +77,10 @@ if ($exists) {
             & gh release delete-asset $tag $n --repo $Repo --yes *> $null
         }
     }
-    & gh release upload $tag "$Apk#$assetName" --repo $Repo --clobber
+    & gh release upload $tag $uploadSrc --repo $Repo --clobber
 } else {
     Write-Host "创建 Release $tag ..." -ForegroundColor Cyan
-    & gh release create $tag "$Apk#$assetName" --repo $Repo --title "很太之家 $tag" --notes-file $notesFile
+    & gh release create $tag $uploadSrc --repo $Repo --title "很太之家 $tag" --notes-file $notesFile
 }
 if ($LASTEXITCODE -ne 0) { throw "gh 发布失败（exit $LASTEXITCODE）" }
 
