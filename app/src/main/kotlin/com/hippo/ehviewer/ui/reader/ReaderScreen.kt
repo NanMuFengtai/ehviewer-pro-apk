@@ -132,6 +132,7 @@ import okio.Path.Companion.toPath
 sealed interface ReaderScreenArgs {
     @Serializable
     data class Gallery(val info: BaseGalleryInfo, val page: Int) : ReaderScreenArgs
+
     @Serializable
     data class Archive(val path: String) : ReaderScreenArgs
 
