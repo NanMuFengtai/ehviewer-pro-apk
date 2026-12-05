@@ -17,6 +17,7 @@ kotlin {
                 api(libs.kotlinx.io)
                 api(libs.okio)
                 api(libs.serialization.cbor)
+                api(libs.serialization.json)
                 api(libs.logcat)
                 api(project.dependencies.platform(libs.arrow.stack))
                 api(libs.bundles.arrow)
