@@ -119,13 +119,28 @@ D:/dev/android-toolchain/gradle/gradle-9.7.1/bin/gradle.bat \
 
 **不能做的**：任何 Apple 目标（`compileKotlinIosSimulatorArm64` / `linkDebugFramework*`）都要 macOS。
 
-**已知阻塞**：`shared` 的 commonMain 只要引用 `com.ehviewer.core.*`，上面这个 metadata 编译就报
-`Unresolved reference: ehviewer`。原因是 `:core:common` 的 metadata 产物只有
-`META-INF/kotlin-project-structure-metadata.json`，没有 linkdata（`core/common/build/classes` 根本不存在）。
-也就是说**本地 Windows 无法类型检查引用 core 的 commonMain 代码**，这一层的验证只能靠 macOS runner。
-这一点影响的不只是 iOS，后续任何 shared↔core 的协作都会被它绊住，需要码匠在构建层拍板。
+**已知阻塞**（本轮已定位并修掉，见 §6.2）：修之前，`shared` 的 commonMain 只要引用
+`com.ehviewer.core.*`，这个 metadata 编译就报 `Unresolved reference: ehviewer`，macOS 上也一样。
+修完之后本机还会停在镜像缺 `arrow-resilience-iosarm64` 的 metadata jar 上（Central 有、aliyun 没有），
+所以**这个 task 只能当「没有明显语法/类型错」的粗略检查，权威还是 macOS runner**。
 
-### 6.2 macOS runner（权威验证）
+### 6.2 构建层：iOS 复用 core 原本是走不通的（本轮修掉）
+
+这是本轮最要紧的发现，和 hitomi 无关、但卡住整条 iOS 线：
+
+| # | 现象（证据） | 根因 | 修法 |
+|---|---|---|---|
+| 1 | CI run 47545069718 里 `:core:common:compileKotlinIosSimulatorArm64` = **NO-SOURCE**；shared 里 `import com.ehviewer.core.*` 全部 `Unresolved reference: ehviewer`（macOS 上与 Windows 上一样报） | `MultiplatformLibraryConventionPlugin` 用的 `applyHierarchyTemplate {}` 是**从零定义一套层级模板**，只声明了 `common → jvm`，`native/ios` 的源集关联被丢掉了 | 换成 `applyDefaultHierarchyTemplate {}`（在默认模板上追加 jvm 组） |
+| 2 | 修完 #1 后立刻露出：`No matching variant of com.squareup.logcat:logcat:0.4`（consumer 要 `platform.type=native`） | `core/common` 的 commonMain 依赖了只有 JVM 变体的 `logcat` | `Logcat.kt` 挪到 `core/common/src/androidMain`（core 零调用、只有 app 用），依赖从 commonMain 移到 androidMain |
+
+两个修法都在 commit `5510492`，只碰 `build-logic` 和 `core/common`，app 侧 import 路径不变。
+**这是 shared ↔ core 协作的前提**：不修，iOS 侧一行 core 代码都引用不了，任何「iOS 复用 core」的方案都不成立。
+
+> 本地 Windows 还有一个只属于本机的问题：aliyun 镜像缺 `arrow-resilience-iosarm64-2.2.3-metadata.jar`
+> （Maven Central 上有这个文件，CI 直连能解析），所以本地 `compileCommonMainKotlinMetadata` 仍会被它挡住。
+> 本机的 metadata 类型检查因此还不能完全当作权威，以 macOS runner 为准。
+
+### 6.3 macOS runner（权威验证）
 
 `ios-smoke.yml`：Kotlin framework（simulator arm64）→ XcodeGen → xcodebuild → 模拟器安装启动 → 抓日志和崩溃报告。
 

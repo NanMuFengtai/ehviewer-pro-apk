@@ -26,7 +26,8 @@ data class SourceResponse(
     /** 头名大小写不敏感。 */
     fun header(name: String): String? = headers[name.lowercase()]
 
-    fun text(): String = body.toString(Charsets.UTF_8)
+    // ByteArray.toString(charset) 是 JVM 专用扩展，Kotlin/Native 上编不过；decodeToString 是 common 的
+    fun text(): String = body.decodeToString()
 
     val isSuccess: Boolean get() = status in 200..299
 }
