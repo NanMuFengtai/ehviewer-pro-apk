@@ -8,6 +8,7 @@ import com.ehviewer.core.database.dao.DownloadArtistDao
 import com.ehviewer.core.database.dao.DownloadDirnameDao
 import com.ehviewer.core.database.dao.DownloadLabelDao
 import com.ehviewer.core.database.dao.DownloadsDao
+import com.ehviewer.core.database.dao.ExportJobDao
 import com.ehviewer.core.database.dao.FilterDao
 import com.ehviewer.core.database.dao.GalleryDao
 import com.ehviewer.core.database.dao.HistoryDao
@@ -19,6 +20,7 @@ import com.ehviewer.core.database.model.DownloadArtist
 import com.ehviewer.core.database.model.DownloadDirname
 import com.ehviewer.core.database.model.DownloadEntity
 import com.ehviewer.core.database.model.DownloadLabel
+import com.ehviewer.core.database.model.ExportJobEntity
 import com.ehviewer.core.database.model.Filter
 import com.ehviewer.core.database.model.FilterModeConverter
 import com.ehviewer.core.database.model.GalleryEntity
@@ -33,9 +35,9 @@ import com.ehviewer.core.database.model.Search
     entities = [
         GalleryEntity::class, DownloadLabel::class, DownloadEntity::class, DownloadDirname::class, DownloadArtist::class,
         Filter::class, HistoryInfo::class, LocalFavoriteInfo::class, ProgressInfo::class, QuickSearch::class,
-        GalleryFtsEntity::class,
+        GalleryFtsEntity::class, ExportJobEntity::class,
     ],
-    version = 25,
+    version = 26,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 4, to = 5, spec = Schema4to5::class),
@@ -70,6 +72,7 @@ abstract class EhDatabase : RoomDatabase() {
     abstract fun localFavoritesDao(): LocalFavoritesDao
     abstract fun progressDao(): ProgressDao
     abstract fun quickSearchDao(): QuickSearchDao
+    abstract fun exportJobDao(): ExportJobDao
 }
 
 @Database(

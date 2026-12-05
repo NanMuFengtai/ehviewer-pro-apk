@@ -361,6 +361,7 @@ fun AnimatedVisibilityScope.DownloadScreen(navigator: DestinationsNavigator) = S
                 val cnt = list.count { runCatching { it.delete() }.getOrNull() != null }
                 launchSnackbar(FINAL_CLEAR_REDUNDANCY_MSG(cnt))
             }
+            ExportHistorySection()
         }
     }
 }

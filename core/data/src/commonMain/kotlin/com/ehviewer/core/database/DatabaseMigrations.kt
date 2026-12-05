@@ -295,3 +295,21 @@ val MIGRATION_24_25_STATEMENTS: List<String> = listOf(
     // 槽位里的本地哨兵归零成「没有网络收藏」
     "UPDATE `GALLERIES` SET `FAVORITE_SLOT` = -2 WHERE `FAVORITE_SLOT` = -1",
 )
+
+/**
+ * 25 → 26：加批量导出的任务表。
+ *
+ * 只建表、不动老数据，所以语句就一条；队列状态整体存 JSON，条目生命周期短，不值得拆表。
+ */
+class Schema25to26 : Migration(25, 26) {
+    override fun migrate(connection: SQLiteConnection) {
+        MIGRATION_25_26_STATEMENTS.forEach { connection.execSQL(it) }
+    }
+}
+
+/** 同 [MIGRATION_23_24_STATEMENTS]：public 是为了让主机测试跑同一份 SQL。 */
+val MIGRATION_25_26_STATEMENTS: List<String> = listOf(
+    "CREATE TABLE IF NOT EXISTS `EXPORT_JOB` (`_id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+        "`TARGET_URI` TEXT NOT NULL, `POLICY` INTEGER NOT NULL, `STATE` INTEGER NOT NULL, " +
+        "`ITEMS_JSON` TEXT NOT NULL, `CREATED_AT` INTEGER NOT NULL, `UPDATED_AT` INTEGER NOT NULL)",
+)
