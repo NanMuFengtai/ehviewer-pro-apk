@@ -569,6 +569,10 @@
     <string name="two_page_viewer">Two-page</string>
     <string name="two_page_reversed_viewer">Two-page (reversed)</string>
     <string name="two_page_cover_alone">First page on its own</string>
+    <string name="pref_auto_page">Auto page turn</string>
+    <string name="pref_auto_page_summary">Start automatically when opening the reader. You can also toggle it in the reader\'s bottom bar.</string>
+    <string name="pref_auto_page_interval">Interval</string>
+    <string name="pref_auto_page_loop">Loop back to the first page</string>
     <string name="pager_viewer">Paged</string>
     <string name="pref_fullscreen">Fullscreen</string>
     <string name="pref_cutout_short">Show content in cutout area</string>
