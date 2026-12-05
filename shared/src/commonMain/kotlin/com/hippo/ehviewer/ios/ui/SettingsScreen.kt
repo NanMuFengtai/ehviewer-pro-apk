@@ -40,6 +40,7 @@ import coil3.compose.AsyncImage
 import com.ehviewer.core.source.SourceId
 import com.hippo.ehviewer.ios.source.Site
 import com.hippo.ehviewer.ios.source.installedSourceIds
+import com.hippo.ehviewer.ios.source.refreshPlatformSources
 import com.hippo.ehviewer.ios.store.Account
 import com.hippo.ehviewer.ios.store.HistoryStore
 import com.hippo.ehviewer.ios.store.Prefs
@@ -185,7 +186,13 @@ private fun HitomiSettings() {
             singleLine = true,
             modifier = Modifier.weight(1f),
         )
-        TextButton(onClick = { Prefs.putString("hitomi.domain", domain.trim()) }) { Text("保存") }
+        TextButton(
+            onClick = {
+                Prefs.putString("hitomi.domain", domain.trim())
+                // 兜底域名是构造 HitomiSource 时传进去的，改完要重建一次才生效
+                refreshPlatformSources()
+            },
+        ) { Text("保存") }
     }
     SmallLine("域名会轮换（以前是 hitomi.la，现在是 gold-usergeneratedcontent.net）。自动发现失败时用这里手填。")
 }
