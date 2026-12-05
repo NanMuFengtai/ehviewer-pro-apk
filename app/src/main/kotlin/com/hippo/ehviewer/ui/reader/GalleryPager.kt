@@ -25,6 +25,7 @@ import com.hippo.ehviewer.gallery.PageLoader
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingModeType
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingModeType.CONTINUOUS_VERTICAL
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingModeType.RIGHT_TO_LEFT
+import eu.kanade.tachiyomi.ui.reader.setting.ReadingModeType.TWO_PAGE_REVERSED
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingModeType.VERTICAL
 import eu.kanade.tachiyomi.ui.reader.setting.TappingInvertMode
 import eu.kanade.tachiyomi.ui.reader.viewer.ViewerNavigation
@@ -35,6 +36,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 @Composable
 fun GalleryPager(
     type: ReadingModeType,
+    twoPage: TwoPagePager?,
     pagerState: PagerState,
     lazyListState: LazyListState,
     pageLoader: PageLoader,
@@ -64,6 +66,8 @@ fun GalleryPager(
         navigation.regions(TappingInvertMode.entries[invertMode])
     }
     val navigator by rememberUpdatedState(regions)
+    // 双页反向模式同样是从右往左翻；屏内两页的顺序由 TwoPagePager.reversed 决定
+    val isRtl = type == RIGHT_TO_LEFT || type == TWO_PAGE_REVERSED
     if (isPagerType) {
         val channel = remember { Channel<Float>(Channel.CONFLATED) }
         LaunchedEffect(channel) {
@@ -73,24 +77,38 @@ fun GalleryPager(
                 }
             }
         }
-        PagerViewer(
-            pagerState = pagerState,
-            isRtl = type == RIGHT_TO_LEFT,
-            isVertical = type == VERTICAL,
-            pageLoader = pageLoader,
-            navigator = { navigator },
-            onSelectPage = onSelectPage,
-            onMenuRegionClick = onMenuRegionClick,
-            modifier = modifier.pointerInput(channel) {
-                awaitPointerEventScope {
-                    while (true) {
-                        val event = awaitScrollEvent()
-                        val delta = calculateMouseWheelScroll(event)
-                        channel.trySend(delta)
-                    }
+        val wheelModifier = modifier.pointerInput(channel) {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitScrollEvent()
+                    val delta = calculateMouseWheelScroll(event)
+                    channel.trySend(delta)
                 }
-            },
-        )
+            }
+        }
+        if (twoPage != null) {
+            TwoPageViewer(
+                pagerState = pagerState,
+                pager = twoPage,
+                isRtl = isRtl,
+                pageLoader = pageLoader,
+                navigator = { navigator },
+                onSelectPage = onSelectPage,
+                onMenuRegionClick = onMenuRegionClick,
+                modifier = wheelModifier,
+            )
+        } else {
+            PagerViewer(
+                pagerState = pagerState,
+                isRtl = type == RIGHT_TO_LEFT,
+                isVertical = type == VERTICAL,
+                pageLoader = pageLoader,
+                navigator = { navigator },
+                onSelectPage = onSelectPage,
+                onMenuRegionClick = onMenuRegionClick,
+                modifier = wheelModifier,
+            )
+        }
     } else {
         WebtoonViewer(
             lazyListState = lazyListState,
