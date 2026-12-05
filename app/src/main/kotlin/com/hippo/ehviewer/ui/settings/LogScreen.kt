@@ -69,6 +69,14 @@ fun AnimatedVisibilityScope.LogScreen(navigator: DestinationsNavigator) = Screen
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    // 在组合期把文案取好：在 onClick 里读 LocalContext 拿资源会触发
+    // LocalContextGetResourceValueCall，且语言切换后不一定跟着重建。
+    val msgCleared = stringResource(R.string.logs_cleared)
+    val msgSynced = stringResource(R.string.logs_synced)
+    val titleNetDiag = stringResource(R.string.logs_net_diag)
+    val titleEvents = stringResource(R.string.logs_events)
+    val msgExportDone = stringResource(R.string.logs_export_done)
+    val msgExportFailed = stringResource(R.string.logs_export_failed)
     var refreshKey by remember { mutableIntStateOf(0) }
     var showRecent by remember { mutableStateOf(false) }
     var recentText by remember { mutableStateOf("") }
@@ -179,7 +187,7 @@ fun AnimatedVisibilityScope.LogScreen(navigator: DestinationsNavigator) = Screen
                         AppLog.clear()
                         showClearDialog = false
                         refreshKey++
-                        scope.launch { snackbar(context.getString(R.string.logs_cleared)) }
+                        scope.launch { snackbar(msgCleared) }
                     },
                 ) {
                     Text(text = stringResource(R.string.logs_clear))
@@ -226,7 +234,7 @@ fun AnimatedVisibilityScope.LogScreen(navigator: DestinationsNavigator) = Screen
                 summary = AppLog.fileNameOfDay(),
                 onClick = {
                     AppLog.flushNow()
-                    scope.launch { snackbar(context.getString(R.string.logs_synced)) }
+                    scope.launch { snackbar(msgSynced) }
                     refreshKey++
                 },
             )
@@ -245,7 +253,7 @@ fun AnimatedVisibilityScope.LogScreen(navigator: DestinationsNavigator) = Screen
                     val body = NetStats.summary()
                     // 顺手写一份进日志文件，事后回看不用再点一遍
                     AppLog.i("NetStats", "诊断快照\n$body")
-                    diagTitle = context.getString(R.string.logs_net_diag)
+                    diagTitle = titleNetDiag
                     diagText = body
                 },
             )
@@ -253,7 +261,7 @@ fun AnimatedVisibilityScope.LogScreen(navigator: DestinationsNavigator) = Screen
                 title = stringResource(R.string.logs_events),
                 summary = stringResource(R.string.logs_events_summary),
                 onClick = {
-                    diagTitle = context.getString(R.string.logs_events)
+                    diagTitle = titleEvents
                     diagText = NetStats.recentEvents(150)
                 },
             )
@@ -266,7 +274,7 @@ fun AnimatedVisibilityScope.LogScreen(navigator: DestinationsNavigator) = Screen
                 if (uri != null) {
                     val ok = runCatching { exportLogs(context, uri) }.isSuccess
                     scope.launch {
-                        snackbar(context.getString(if (ok) R.string.logs_export_done else R.string.logs_export_failed))
+                        snackbar(if (ok) msgExportDone else msgExportFailed)
                     }
                 }
             }

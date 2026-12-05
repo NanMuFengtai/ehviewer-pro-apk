@@ -12,9 +12,12 @@ plugins {
     alias(libs.plugins.baselineprofile)
 }
 
-// 版本号自增：基准提交 e32f0d6 对应 1.15.13，之后每多一个提交 patch +1。
-// 这样每次改动提交后自动变成 1.15.14、1.15.15……不用手改。
-val versionBaseCommit = "e32f0d6"
+// 版本号自增：每多一个提交 patch +1，versionCode 同步 +1。
+// 基准提交 97a7de3 是「很太之家 Pro」独立化那次提交，必须选远端历史里存在的提交，
+// 否则 CI 上 git rev-list 会 128（旧的 e32f0d6 只存在于本地旧仓库，不在远端历史里）。
+// offset 28 是旧基准 e32f0d6 到 97a7de3 之间已经发布过的提交数，补上它保证版本号连续、不倒退。
+val versionBaseCommit = "97a7de3"
+val versionBaseOffset = 28
 val versionBasePatch = 13
 // CI 上推的是单提交快照，没有基准提交的历史，git 调用会失败并让配置缓存报错；
 // 加 -PciBuild 时跳过所有 git 查询，用固定值。
@@ -28,7 +31,8 @@ val commitsSinceBase = if (ciBuild) {
         }.standardOutput.asText.get().trim().toInt()
     }.getOrDefault(0)
 }
-val releaseVersion = "1.15.${versionBasePatch + commitsSinceBase}"
+val versionCodeValue = 180077 + versionBaseOffset + commitsSinceBase
+val releaseVersion = "1.15.${versionBasePatch + versionBaseOffset + commitsSinceBase}"
 
 val supportedAbis = arrayOf("arm64-v8a", "x86_64", "armeabi-v7a")
 val releaseAbi = providers.gradleProperty("releaseAbi").orNull
@@ -109,7 +113,7 @@ android {
     defaultConfig {
         applicationId = "moe.tarsin.ehviewer.pro"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 180077 + commitsSinceBase
+        versionCode = versionCodeValue
         versionName = if (snapshot) {
             "$releaseVersion-SNAPSHOT"
         } else {
