@@ -65,7 +65,8 @@ actual object CoverCache {
         val st = alloc<stat>()
         if (stat(path, st.ptr) != 0) return@memScoped null
         if (st.st_size <= 0L) return@memScoped null
-        val ageMs = (time(null) - st.st_mtime) * 1000L
+        // Darwin 的 stat 用 st_mtimespec（timespec），不是 Linux 的 st_mtime
+        val ageMs = (time(null) - st.st_mtimespec.tv_sec) * 1000L
         if (ageMs > COVER_TTL_MS) return@memScoped null
         runCatching { readBytes(path) }.getOrNull()
     }
