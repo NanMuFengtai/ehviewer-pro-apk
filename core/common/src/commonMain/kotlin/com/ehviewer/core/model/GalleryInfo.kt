@@ -39,7 +39,18 @@ interface GalleryInfo {
     var thumbWidth: Int
     var thumbHeight: Int
     var simpleLanguage: String?
+
+    /**
+     * 网络收藏夹槽位：`-2` 没有网络收藏，`0..9` 是 E 站的收藏夹。
+     *
+     * **不要再拿它表示「本地收藏」**。24 版以前 `-1` 兼表本地收藏，导致「本地也收了、
+     * 网络夹 3 也收了」这种状态存不下。25 版起本地收藏看 [localFavorited]（库里的镜像列）
+     * 或 LOCAL_FAVORITES 表。
+     */
     var favoriteSlot: Int
+
+    /** 是否在本地收藏（与网络收藏夹互不影响）。 */
+    var localFavorited: Boolean
     var favoriteName: String?
     var favoriteNote: String?
 
@@ -135,6 +146,13 @@ interface GalleryInfo {
         }
 
         const val NOT_FAVORITED = -2
+
+        /**
+         * 24 版以前的「只在本地收藏」哨兵值。
+         *
+         * 25 版起 [favoriteSlot] 里不会再出现它，只留常量给迁移与老数据识别用，业务代码别再用。
+         */
+        @Deprecated("用 localFavorited 判断本地收藏；这个值只给迁移和老数据用")
         const val LOCAL_FAVORITED = -1
     }
 }

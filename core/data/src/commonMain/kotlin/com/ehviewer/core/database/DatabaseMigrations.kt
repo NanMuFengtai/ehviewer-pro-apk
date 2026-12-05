@@ -262,3 +262,36 @@ val MIGRATION_23_24_STATEMENTS: List<String> = buildList {
     )
     add("INSERT INTO `GALLERIES_FTS`(`GALLERIES_FTS`) VALUES('rebuild')")
 }
+
+/**
+ * 24 → 25：把「本地收藏」从 `FAVORITE_SLOT` 里拆出来。
+ *
+ * 24 版以前 `-1` 兼表「只在本地收藏」，于是「本地也收了、网络夹 3 也收了」存不下来，
+ * 收藏互转（本地 ↔ 网络）根本没法做。25 版之后：
+ * - `FAVORITE_SLOT` 只表示网络收藏夹：`-2` 无、`0..9` 夹号，不再出现 `-1`
+ * - 本地收藏看 `GALLERIES.LOCAL_FAVORITED`（镜像列）与 `LOCAL_FAVORITES` 表（真相，带时间）
+ *
+ * 迁移里要顺手修两种脏数据：
+ * 1. 槽位是 `-1` 但本地表里没有行（理论上不该有，历史 bug 或手工改库会产生）→ 补一行
+ * 2. 本地表里有行但槽位是 `-1` → 补标记后把槽位归成 `-2`
+ */
+class Schema24to25 : Migration(24, 25) {
+    override fun migrate(connection: SQLiteConnection) {
+        MIGRATION_24_25_STATEMENTS.forEach { connection.execSQL(it) }
+    }
+}
+
+/** 同 [MIGRATION_23_24_STATEMENTS]：public 是为了让主机测试跑同一份 SQL。 */
+val MIGRATION_24_25_STATEMENTS: List<String> = listOf(
+    "ALTER TABLE `GALLERIES` ADD COLUMN `LOCAL_FAVORITED` INTEGER NOT NULL DEFAULT 0",
+    // 槽位 -1 的补上本地收藏行（时间记为 0：迁移时确实不知道当初什么时候收藏的）
+    "INSERT OR IGNORE INTO `LOCAL_FAVORITES` (`SITE`, `GID`, `TIME`) " +
+        "SELECT `SITE`, `GID`, 0 FROM `GALLERIES` WHERE `FAVORITE_SLOT` = -1",
+    // 本地表里有行的，标记置 1
+    "UPDATE `GALLERIES` SET `LOCAL_FAVORITED` = 1 WHERE EXISTS (" +
+        "SELECT 1 FROM `LOCAL_FAVORITES` " +
+        "WHERE `LOCAL_FAVORITES`.`SITE` = `GALLERIES`.`SITE` " +
+        "AND `LOCAL_FAVORITES`.`GID` = `GALLERIES`.`GID`)",
+    // 槽位里的本地哨兵归零成「没有网络收藏」
+    "UPDATE `GALLERIES` SET `FAVORITE_SLOT` = -2 WHERE `FAVORITE_SLOT` = -1",
+)

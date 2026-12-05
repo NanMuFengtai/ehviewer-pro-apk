@@ -47,9 +47,8 @@ suspend fun GalleryDetail.fillInfo() {
     simpleTags = tagGroups.fastFlatMap(GalleryTagGroup::tags).map { (text, power, _) ->
         if (power == PowerStatus.Weak) "_$text" else text
     }
-    if (favoriteSlot == GalleryInfo.NOT_FAVORITED && EhDB.containLocalFavorites(site, gid)) {
-        favoriteSlot = GalleryInfo.LOCAL_FAVORITED
-    }
+    // 本地收藏是独立的布尔状态，不再塞进 favoriteSlot（25 版拆义）
+    localFavorited = EhDB.containLocalFavorites(site, gid)
 }
 
 suspend fun GalleryDetail.filterComments() {

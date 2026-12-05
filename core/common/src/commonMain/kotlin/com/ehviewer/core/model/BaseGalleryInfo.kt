@@ -38,6 +38,7 @@ open class BaseGalleryInfo(
     override var thumbHeight: Int = 0,
     override var simpleLanguage: String? = null,
     override var favoriteSlot: Int = NOT_FAVORITED,
+    override var localFavorited: Boolean = false,
     override var favoriteName: String? = null,
     override var favoriteNote: String? = null,
 ) : GalleryInfo {
@@ -55,6 +56,7 @@ open class BaseGalleryInfo(
         if (thumbWidth != other.thumbWidth) return false
         if (thumbHeight != other.thumbHeight) return false
         if (favoriteSlot != other.favoriteSlot) return false
+        if (localFavorited != other.localFavorited) return false
         if (token != other.token) return false
         if (title != other.title) return false
         if (titleJpn != other.titleJpn) return false
@@ -80,6 +82,7 @@ open class BaseGalleryInfo(
         result = 31 * result + thumbWidth
         result = 31 * result + thumbHeight
         result = 31 * result + favoriteSlot
+        result = 31 * result + localFavorited.hashCode()
         result = 31 * result + token.hashCode()
         result = 31 * result + (title?.hashCode() ?: 0)
         result = 31 * result + (titleJpn?.hashCode() ?: 0)

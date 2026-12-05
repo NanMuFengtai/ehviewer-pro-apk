@@ -58,6 +58,15 @@ class GalleryEntity(
 
     @ColumnInfo(name = "SITE")
     override var site: String = SiteKey.EH,
+
+    /**
+     * 本地收藏镜像列。
+     *
+     * 真相在 LOCAL_FAVORITES 表（带收藏时间、支持分页），这一列只是给「渲染列表行的收藏图标」
+     * 用的，省掉每行一次查表。写入口统一在 EhDB，别在别处直接改。
+     */
+    @ColumnInfo(name = "LOCAL_FAVORITED", defaultValue = "0")
+    override var localFavorited: Boolean = false,
 ) : BaseGalleryInfo() {
 
     @Ignore

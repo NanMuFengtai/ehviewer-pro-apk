@@ -25,6 +25,7 @@ import com.ehviewer.core.data.model.asEntity
 import com.ehviewer.core.database.EhDatabase
 import com.ehviewer.core.database.Schema17to18
 import com.ehviewer.core.database.Schema23to24
+import com.ehviewer.core.database.Schema24to25
 import com.ehviewer.core.database.getDatabasePath
 import com.ehviewer.core.database.model.DownloadArtist
 import com.ehviewer.core.database.model.DownloadDirname
@@ -73,7 +74,7 @@ object EhDB {
         val backup = backupBeforeMigration()
         return try {
             roomDb<EhDatabase>(DB_NAME) {
-                addMigrations(Schema17to18(), Schema23to24())
+                addMigrations(Schema17to18(), Schema23to24(), Schema24to25())
             }
         } catch (t: Throwable) {
             val dir = quarantineUnmigratableDatabase(t, backup)
@@ -151,8 +152,18 @@ object EhDB {
 
     private const val TAG = "EhDB"
 
+    /**
+     * 写画廊元数据。
+     *
+     * `LOCAL_FAVORITED` 是本地收藏的镜像列，而网络列表拿回来的快照永远带 `false`——
+     * 直接 upsert 会把已有的本地收藏标记抹掉。所以写之前把库里那一列读回来盖上。
+     */
     suspend fun putGalleryInfo(galleryInfo: GalleryEntity) {
-        db.galleryDao().upsert(galleryInfo)
+        val dao = db.galleryDao()
+        dao.load(galleryInfo.site, galleryInfo.gid)?.let { existing ->
+            galleryInfo.localFavorited = existing.localFavorited
+        }
+        dao.upsert(galleryInfo)
     }
 
     private suspend fun deleteGalleryInfo(galleryInfo: GalleryEntity) {
@@ -160,7 +171,13 @@ object EhDB {
     }
 
     suspend fun updateGalleryInfo(galleryInfoList: List<GalleryEntity>) {
-        db.galleryDao().update(galleryInfoList)
+        val dao = db.galleryDao()
+        galleryInfoList.forEach { galleryInfo ->
+            dao.load(galleryInfo.site, galleryInfo.gid)?.let { existing ->
+                galleryInfo.localFavorited = existing.localFavorited
+            }
+        }
+        dao.update(galleryInfoList)
     }
 
     suspend fun updateGalleryPageCount(site: String, gid: Long, pages: Int) = db.galleryDao().updatePageCount(site, gid, pages)
@@ -267,6 +284,8 @@ object EhDB {
 
     suspend fun removeLocalFavorites(galleryInfo: GalleryInfo) {
         db.localFavoritesDao().deleteByKey(galleryInfo.site, galleryInfo.gid)
+        db.galleryDao().markLocalFavorited(galleryInfo.site, galleryInfo.gid, false)
+        galleryInfo.localFavorited = false
         deleteGalleryInfo(galleryInfo.asEntity())
     }
 
@@ -284,6 +303,8 @@ object EhDB {
     suspend fun putLocalFavorites(galleryInfo: GalleryInfo) {
         putGalleryInfo(galleryInfo.asEntity())
         db.localFavoritesDao().upsert(LocalFavoriteInfo(site = galleryInfo.site, gid = galleryInfo.gid))
+        db.galleryDao().markLocalFavorited(galleryInfo.site, galleryInfo.gid, true)
+        galleryInfo.localFavorited = true
     }
 
     suspend fun putLocalFavorites(galleryInfoList: Collection<GalleryInfo>) {
@@ -294,6 +315,7 @@ object EhDB {
 
     private suspend fun importLocalFavorites(localFavorites: List<LocalFavoriteInfo>) {
         db.localFavoritesDao().insertOrIgnore(localFavorites)
+        localFavorites.forEach { db.galleryDao().markLocalFavorited(it.site, it.gid, true) }
     }
 
     suspend fun getAllQuickSearch() = db.quickSearchDao().list()
@@ -380,9 +402,15 @@ object EhDB {
 
     suspend fun syncGalleryExists(site: String, gid: Long): Boolean = db.galleryDao().load(site, gid) != null
 
-    suspend fun syncPutFavorite(site: String, gid: Long, time: Long) = db.localFavoritesDao().upsert(LocalFavoriteInfo(site = site, gid = gid, time = time))
+    suspend fun syncPutFavorite(site: String, gid: Long, time: Long) {
+        db.localFavoritesDao().upsert(LocalFavoriteInfo(site = site, gid = gid, time = time))
+        db.galleryDao().markLocalFavorited(site, gid, true)
+    }
 
-    suspend fun syncDeleteFavorite(site: String, gid: Long) = db.localFavoritesDao().deleteByKey(site, gid)
+    suspend fun syncDeleteFavorite(site: String, gid: Long) {
+        db.localFavoritesDao().deleteByKey(site, gid)
+        db.galleryDao().markLocalFavorited(site, gid, false)
+    }
 
     suspend fun syncPutHistory(site: String, gid: Long, time: Long) = db.historyDao().upsert(HistoryInfo(site = site, gid = gid, time = time))
 

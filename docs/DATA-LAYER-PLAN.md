@@ -614,3 +614,5 @@ M0（站点隔离，v24 复合主键）已合入 main。实施过程中发现、
 | 下载目录还原固定判 `eh`（现有目录只有 E 站格式） | `ui/settings/DownloadScreen.kt` | 别的站点也落盘下载时按来源判站 |
 | 迁移失败走「隔离 + 空库顶上」，缺一个提示用户导入备份的 UI | `EhDB.migrationFailure` | 等设置页改版时接一个横幅，现在只有日志和高级设置的导入入口 |
 | `SiteIsolationTest` 是设备侧测试，主机跑不了 | `app/src/androidTest/.../SiteIsolationTest.kt` | 有设备/CI 有 device lane 时跑，别指望 `testAndroidHostTest` 罩住它 |
+
+**事实澄清（2026-12-06，质检升级验证后提出）**：「本地历史/收藏按关键词过滤」的入口不是漏的。历史页和收藏页顶栏的搜索框展开后直接回车，`HistoryScreen` 会走 `EhDB.searchHistory(site, keyword)` → `GALLERIES_FTS MATCH`，收藏页同理走 `searchLocalFav`；`SearchBarScreen` 的 `localSearch` 默认 true，建议列表走标签库而不是 `o:/p:/g:` 全局搜索。质检看到「跳 E 站」是点了建议列表里的条目（那些是全局搜索入口）。发现性确实一般，但这属于交互打磨，不是数据层缺口。

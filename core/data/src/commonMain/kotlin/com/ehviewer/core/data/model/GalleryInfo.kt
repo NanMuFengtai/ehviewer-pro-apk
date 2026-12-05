@@ -32,4 +32,5 @@ fun GalleryInfo.toEntitySnapshot() = GalleryEntity(
     pages = pages,
     simpleLanguage = simpleLanguage,
     favoriteSlot = favoriteSlot,
+    localFavorited = localFavorited,
 )

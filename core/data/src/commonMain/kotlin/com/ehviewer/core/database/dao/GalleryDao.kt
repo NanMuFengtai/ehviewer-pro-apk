@@ -30,6 +30,9 @@ interface GalleryDao {
     @Update
     suspend fun update(galleryInfoList: List<GalleryEntity>)
 
+    @Query("UPDATE GALLERIES SET LOCAL_FAVORITED = :localFavorited WHERE SITE = :site AND GID = :gid")
+    suspend fun markLocalFavorited(site: String, gid: Long, localFavorited: Boolean)
+
     @Query("UPDATE GALLERIES SET PAGES = :pages WHERE SITE = :site AND GID = :gid")
     suspend fun updatePageCount(site: String, gid: Long, pages: Int)
 
