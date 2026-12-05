@@ -247,6 +247,73 @@ class HitomiSourceTest {
         assertTrue(detail.pages.first().primaryUrl.startsWith("https://w1.$DOMAIN/"))
         assertEquals(5, detail.relatedIds.size)
     }
+
+    // 搜索框的命名空间语法：`female:sole female` 的空格属于标签，不拆成两个词
+    @Test
+    fun parsesNamespacedQueryAsSingleTerm() {
+        assertEquals(
+            HitomiTerms(positive = listOf("female:sole female"), negative = emptyList()),
+            HitomiIndex.parseTerms("female:sole female"),
+        )
+        assertEquals(
+            HitomiTerms(positive = listOf("artist:fei"), negative = emptyList()),
+            HitomiIndex.parseTerms("artist:fei"),
+        )
+        assertEquals(
+            HitomiTerms(positive = emptyList(), negative = emptyList(), language = "chinese"),
+            HitomiIndex.parseTerms("language:chinese"),
+        )
+        // 多词 + 排除仍然按空格拆
+        assertEquals(
+            HitomiTerms(positive = listOf("big", "breasts"), negative = listOf("ahegao")),
+            HitomiIndex.parseTerms("big breasts -ahegao"),
+        )
+    }
+
+    // 语言过滤：nozomi 是降序的，交集前要排序，否则只剩交集算法的第一条
+    @Test
+    fun languageFilterKeepsAllIds() = runHitomiTest {
+        val http = FakeHttp { url, _, _ ->
+            when {
+                url == "https://hitomi.la/" -> response(200, HOME_HTML.encodeToByteArray())
+                url.contains("/n/index-chinese.nozomi") -> response(200, idBytes(4380650, 4380649, 4380648))
+                url.endsWith("/gg.js") -> response(200, fixture("gg.js"))
+                url.contains("/galleries/") -> response(200, fixture("gallery_4380650.js"))
+                else -> error("unexpected url: $url")
+            }
+        }
+        val source = HitomiSource(http)
+        val page = source.list(SourceQuery(mode = QueryMode.SEARCH, text = "language:chinese", pageSize = 3))
+        assertEquals(3, page.galleries.size)
+        assertEquals(false, page.hasMore)
+    }
+
+    // 命名空间词条要打到站点自己的 nozomi 路径，而不是 b-tree
+    @Test
+    fun routesNamespacedTermsToNozomi() = runHitomiTest {
+        val requested = mutableListOf<String>()
+        val http = FakeHttp { url, _, _ ->
+            requested += url
+            when {
+                url == "https://hitomi.la/" -> response(200, HOME_HTML.encodeToByteArray())
+                url.contains("/n/artist/fei-all.nozomi") -> response(200, idBytes(4380650, 4380649))
+                url.contains("/n/tag/female%3Asole%20female-all.nozomi") -> response(200, idBytes(4380648))
+                url.contains("/n/index-chinese.nozomi") -> response(200, idBytes(4380647))
+                else -> error("unexpected url: $url")
+            }
+        }
+        val index = HitomiIndex(HitomiApi(http, sleep = {}))
+        assertEquals(listOf(4380649L, 4380650L), index.idsForTerm("artist:fei", "all"))
+        assertEquals(listOf(4380648L), index.idsForTerm("female:sole female", "all"))
+        assertEquals(listOf(4380647L), index.idsForTerm("language:chinese", "all"))
+        assertTrue(requested.any { it.endsWith("/n/artist/fei-all.nozomi") })
+        assertTrue(requested.any { it.endsWith("/n/index-chinese.nozomi") })
+    }
+}
+
+private fun idBytes(vararg ids: Int): ByteArray = ByteArray(ids.size * 4) { index ->
+    val id = ids[index / 4]
+    (id shr ((3 - index % 4) * 8)).toByte()
 }
 
 private fun ByteArray.toHex(): String = joinToString("") { byte ->
