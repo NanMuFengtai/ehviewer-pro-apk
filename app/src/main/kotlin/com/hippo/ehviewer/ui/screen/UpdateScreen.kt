@@ -32,7 +32,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
-import androidx.compose.ui.text.intl.toJavaLocale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.hippo.ehviewer.Settings
@@ -70,7 +69,7 @@ fun AnimatedVisibilityScope.UpdateScreen(navigator: DestinationsNavigator) = Scr
     var downloadJob by remember { mutableStateOf<Job?>(null) }
     var downloadToken by remember { mutableStateOf(0) }
     // 用组合期的 Locale，避免在 onClick 里读 Locale.getDefault()（NonObservableLocale）
-    val javaLocale = LocalLocale.current.toJavaLocale()
+    val javaLocale = LocalLocale.current.platformLocale
 
     fun check() {
         if (checking || downloading) return
