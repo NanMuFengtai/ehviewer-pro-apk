@@ -248,7 +248,6 @@ internal class HitomiIndex(private val api: HitomiApi) {
                             if (normalized != "all") language = normalized
                         }
                     }
-
                     term.startsWith("-") && term.length > 1 -> negative += term.substring(1)
                     else -> positive += term
                 }

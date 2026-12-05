@@ -60,8 +60,7 @@ internal object HitomiEndpoints {
      * 站点自己的搜索就是拼这个路径（`/n/<area>/<tag>-<language>.nozomi`），
      * 不是每种标签都能在 b-tree 里命中。
      */
-    fun areaNozomi(domain: String, area: String, tag: String, language: String): String =
-        "https://ltn.$domain/n/${percentEncode(area)}/${percentEncode(tag)}-${normalizeLanguage(language)}.nozomi"
+    fun areaNozomi(domain: String, area: String, tag: String, language: String): String = "https://ltn.$domain/n/${percentEncode(area)}/${percentEncode(tag)}-${normalizeLanguage(language)}.nozomi"
 
     fun indexVersion(domain: String): String = "https://ltn.$domain/galleriesindex/version"
 
