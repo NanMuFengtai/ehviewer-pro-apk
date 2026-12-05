@@ -211,6 +211,8 @@
         <item>@string/vertical_viewer</item>
         <item>@string/webtoon_viewer</item>
         <item>@string/vertical_plus_viewer</item>
+        <item>@string/two_page_viewer</item>
+        <item>@string/two_page_reversed_viewer</item>
     </string-array>
 
     <string-array name="reader_themes">

@@ -23,17 +23,19 @@ enum class ReadingModeType(
     VERTICAL(3, R.string.vertical_viewer, EhIcons.Reader.Vertical),
     WEBTOON(4, R.string.webtoon_viewer, EhIcons.Reader.Webtoon),
     CONTINUOUS_VERTICAL(5, R.string.vertical_plus_viewer, EhIcons.Reader.ContinuousVertical),
+    TWO_PAGE(6, R.string.two_page_viewer, EhIcons.Reader.LeftToRight),
+    TWO_PAGE_REVERSED(7, R.string.two_page_reversed_viewer, EhIcons.Reader.RightToLeft),
     ;
 
     companion object {
         @Stable
         fun isWebtoon(type: ReadingModeType) = when (type) {
-            DEFAULT, LEFT_TO_RIGHT, RIGHT_TO_LEFT, VERTICAL -> false
+            DEFAULT, LEFT_TO_RIGHT, RIGHT_TO_LEFT, VERTICAL, TWO_PAGE, TWO_PAGE_REVERSED -> false
             WEBTOON, CONTINUOUS_VERTICAL -> true
         }
 
         fun isVertical(type: ReadingModeType) = when (type) {
-            DEFAULT, LEFT_TO_RIGHT, RIGHT_TO_LEFT -> false
+            DEFAULT, LEFT_TO_RIGHT, RIGHT_TO_LEFT, TWO_PAGE, TWO_PAGE_REVERSED -> false
             VERTICAL, WEBTOON, CONTINUOUS_VERTICAL -> true
         }
 

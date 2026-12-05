@@ -25,12 +25,21 @@ import eu.kanade.tachiyomi.ui.reader.setting.ReadingModeType
 
 @Composable
 fun ReaderModeSetting(isWebtoon: Boolean) = Column(modifier = Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()) {
+    val readingMode = Settings.readingMode.asMutableState()
     SpinnerChoice(
         title = stringResource(id = R.string.pref_category_reading_mode),
         entries = stringArrayResource(id = com.hippo.ehviewer.R.array.viewers_selector),
         values = ReadingModeType.entries.map { it.prefValue },
-        field = Settings.readingMode.asMutableState(),
+        field = readingMode,
     )
+    val isTwoPage = readingMode.value == ReadingModeType.TWO_PAGE.prefValue ||
+        readingMode.value == ReadingModeType.TWO_PAGE_REVERSED.prefValue
+    AnimatedVisibility(visible = isTwoPage) {
+        SwitchChoice(
+            title = stringResource(id = R.string.two_page_cover_alone),
+            field = Settings.twoPageCoverAlone.asMutableState(),
+        )
+    }
     SpinnerChoice(
         title = stringResource(id = R.string.rotation_type),
         entries = stringArrayResource(id = com.hippo.ehviewer.R.array.rotation_type),
