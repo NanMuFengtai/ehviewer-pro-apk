@@ -27,3 +27,7 @@ build
 out/
 build-*.log
 tools/__pycache__/
+
+# QA 冒烟证据（截图/UI dump 体积大，不入库）
+/qa-evidence/
+build-qa.log
