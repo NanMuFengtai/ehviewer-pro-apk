@@ -18,15 +18,18 @@ kotlin {
                 api(libs.okio)
                 api(libs.serialization.cbor)
                 api(libs.serialization.json)
-                api(libs.logcat)
                 api(project.dependencies.platform(libs.arrow.stack))
                 api(libs.bundles.arrow)
+                // logcat 只有 JVM 变体，放 commonMain 会让 iOS 目标解析失败
+                // （No matching variant ... platform.type native）；它也只被 app 用，
+                // 所以 Logcat.kt 一起挪到了 androidMain。
             }
         }
         androidMain {
             dependencies {
                 api(libs.kotlinx.coroutines.android)
                 api(libs.splitties.appctx)
+                api(libs.logcat)
                 implementation(libs.androidx.core)
             }
         }

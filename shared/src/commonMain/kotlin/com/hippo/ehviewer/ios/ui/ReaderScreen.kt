@@ -99,8 +99,9 @@ fun ReaderScreen(
                     if (page.isPageUrl) {
                         EhSinglePage(page.url, index)
                     } else {
-                        AsyncImage(
-                            model = page.url,
+                        HeaderImage(
+                            url = page.url,
+                            headers = page.headers,
                             contentDescription = "第 ${index + 1} 页",
                             contentScale = ContentScale.Fit,
                             modifier = Modifier.fillMaxSize(),
@@ -137,8 +138,9 @@ private fun DirectPageView(index: Int, page: PageRef) {
         0.7f
     }
     Box(modifier = Modifier.fillMaxWidth().background(Color(0xFF1A1A1A))) {
-        AsyncImage(
-            model = page.url,
+        HeaderImage(
+            url = page.url,
+            headers = page.headers,
             contentDescription = "第 ${index + 1} 页",
             contentScale = ContentScale.FillWidth,
             modifier = Modifier.fillMaxWidth().aspectRatio(ratio),

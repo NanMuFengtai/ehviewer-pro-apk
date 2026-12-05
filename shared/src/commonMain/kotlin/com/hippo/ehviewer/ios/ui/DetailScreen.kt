@@ -56,6 +56,12 @@ data class PageRef(
     val width: Int,
     val height: Int,
     val isPageUrl: Boolean = false,
+    /**
+     * 拉这张图必须带的请求头。hitomi 不带 `Referer: https://hitomi.la/` 一律 404，
+     * 所以阅读器不能只拿 URL 去请求（见 [HeaderImage](com.hippo.ehviewer.ios.ui.HeaderImage)）。
+     * E/N/禁 三个站留空即可。
+     */
+    val headers: Map<String, String> = emptyMap(),
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -90,6 +96,8 @@ fun DetailScreen(
                     nh = NhentaiApi.detail(galleryId)
                 }
                 Site.JMCOMIC -> jm = JmSource.album(galleryId)
+                // hitomi 不走这个页面（App 里路由到 SourceDetailScreen），这里只保证 when 穷尽
+                Site.HITOMI -> Unit
             }
         }.onFailure { error = it.message ?: it.toString() }
         loading = false
@@ -219,6 +227,8 @@ fun DetailScreen(
                                             Site.EHENTAI -> EhSource.addFavorite(galleryId, token)
                                             Site.NHENTAI -> NhentaiApi.setFavorite(galleryId, !favorited)
                                             Site.JMCOMIC -> JmSource.setFavorite(galleryId, !favorited)
+                                            // hitomi 没有收藏（无账号体系），到这里说明路由错了
+                                            Site.HITOMI -> false
                                         }
                                     }.onSuccess { ok ->
                                         if (ok) {
