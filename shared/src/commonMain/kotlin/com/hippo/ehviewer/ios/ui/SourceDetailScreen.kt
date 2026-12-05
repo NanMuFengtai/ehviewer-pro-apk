@@ -120,7 +120,7 @@ fun SourceDetailScreen(
                             .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        HeaderImage(
+                        CoverImage(
                             url = gallery.cover?.primaryUrl.orEmpty(),
                             headers = gallery.cover?.headers.orEmpty(),
                             contentDescription = title,
