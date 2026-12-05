@@ -68,7 +68,6 @@ fun AnimatedVisibilityScope.HitomiDetailScreen(
         detail == null && vm.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             CircularProgressIndicator()
         }
-
         detail == null && error != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
@@ -87,7 +86,6 @@ fun AnimatedVisibilityScope.HitomiDetailScreen(
                 )
             }
         }
-
         detail != null -> HitomiDetailContent(
             detail = detail,
             related = vm.related,

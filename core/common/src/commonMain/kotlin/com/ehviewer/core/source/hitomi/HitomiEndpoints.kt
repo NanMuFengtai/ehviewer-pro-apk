@@ -21,8 +21,7 @@ internal object HitomiEndpoints {
     private val languageRegex = Regex("""^[a-z]{2,12}(?:-[a-z]{2,12})?$""")
 
     /** 首页 HTML 里形如 `//ltn.gold-usergeneratedcontent.net/common.js`。 */
-    fun discoverDomain(html: String): String? =
-        domainRegex.find(html)?.groupValues?.get(1)?.trimEnd('.')
+    fun discoverDomain(html: String): String? = domainRegex.find(html)?.groupValues?.get(1)?.trimEnd('.')
 
     /** 语言代码只放行 `all` / `chinese` / `zh-cn` 这类，别把用户输入拼进 URL。 */
     fun normalizeLanguage(language: String?): String {
@@ -49,23 +48,18 @@ internal object HitomiEndpoints {
         "referer" to HOME,
     )
 
-    fun indexNozomi(domain: String, language: String): String =
-        "https://ltn.$domain/n/index-${normalizeLanguage(language)}.nozomi"
+    fun indexNozomi(domain: String, language: String): String = "https://ltn.$domain/n/index-${normalizeLanguage(language)}.nozomi"
 
-    fun popularNozomi(domain: String, period: String, language: String): String =
-        "https://ltn.$domain/n/popular/${periodName(period)}-${normalizeLanguage(language)}.nozomi"
+    fun popularNozomi(domain: String, period: String, language: String): String = "https://ltn.$domain/n/popular/${periodName(period)}-${normalizeLanguage(language)}.nozomi"
 
     /** `female:xxx` / `male:xxx` 的标签 nozomi；冒号和空格都要转义。 */
-    fun tagNozomi(domain: String, tag: String, language: String): String =
-        "https://ltn.$domain/n/tag/${percentEncode(tag)}-${normalizeLanguage(language)}.nozomi"
+    fun tagNozomi(domain: String, tag: String, language: String): String = "https://ltn.$domain/n/tag/${percentEncode(tag)}-${normalizeLanguage(language)}.nozomi"
 
     fun indexVersion(domain: String): String = "https://ltn.$domain/galleriesindex/version"
 
-    fun indexFile(domain: String, version: String): String =
-        "https://ltn.$domain/galleriesindex/galleries.$version.index"
+    fun indexFile(domain: String, version: String): String = "https://ltn.$domain/galleriesindex/galleries.$version.index"
 
-    fun dataFile(domain: String, version: String): String =
-        "https://ltn.$domain/galleriesindex/galleries.$version.data"
+    fun dataFile(domain: String, version: String): String = "https://ltn.$domain/galleriesindex/galleries.$version.data"
 
     fun gallery(domain: String, id: Long): String = "https://ltn.$domain/galleries/$id.js"
 

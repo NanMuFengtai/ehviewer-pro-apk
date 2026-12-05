@@ -25,8 +25,7 @@ object HitomiImages {
 
     fun pageFile(galleryId: String, index: Int): Path = root / galleryId / "${index + 1}.webp"
 
-    fun localPage(galleryId: String, index: Int): Path? =
-        pageFile(galleryId, index).takeIf { it.exists() }
+    fun localPage(galleryId: String, index: Int): Path? = pageFile(galleryId, index).takeIf { it.exists() }
 
     /** 拿一页的本地文件；没有就按 [image] 的 URL 和头下载。 */
     suspend fun ensure(galleryId: String, index: Int, image: SourceImage): Path = withContext(Dispatchers.IO) {

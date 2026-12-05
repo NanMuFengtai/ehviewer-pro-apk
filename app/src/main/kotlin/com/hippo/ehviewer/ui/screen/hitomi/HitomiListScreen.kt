@@ -158,7 +158,6 @@ fun AnimatedVisibilityScope.HitomiListScreen(
                         )
                     }
                 }
-
                 vm.items.isEmpty() -> Centered { Text(text = "没有结果") }
                 else -> LazyVerticalGrid(
                     columns = GridCells.Fixed(3),

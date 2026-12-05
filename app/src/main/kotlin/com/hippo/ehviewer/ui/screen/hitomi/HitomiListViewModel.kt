@@ -115,19 +115,16 @@ class HitomiListViewModel(private val args: HitomiListArgs) : ViewModel() {
             text = appliedQuery,
             page = next,
         )
-
         args.mode == HITOMI_MODE_TAGS && args.tagName.isNotBlank() -> SourceQuery(
             mode = QueryMode.TAGS,
             tags = listOf(SourceTag(args.tagNamespace.ifBlank { "tag" }, args.tagName)),
             page = next,
         )
-
         args.mode == HITOMI_MODE_POPULAR -> SourceQuery(
             mode = QueryMode.POPULAR,
             period = popularPeriod(period),
             page = next,
         )
-
         else -> SourceQuery(mode = QueryMode.LATEST, page = next)
     }
 

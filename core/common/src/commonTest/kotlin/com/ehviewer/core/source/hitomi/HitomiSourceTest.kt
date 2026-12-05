@@ -226,7 +226,6 @@ class HitomiSourceTest {
                     fixture("nozomi_25.bin"),
                     mapOf("content-range" to "bytes ${range!!.first}-${range.last}/5013216"),
                 )
-
                 url.endsWith("/gg.js") -> response(200, fixture("gg.js"))
                 url.contains("/galleries/") -> response(200, galleryBody)
                 else -> error("unexpected url: $url")

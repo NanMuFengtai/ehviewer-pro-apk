@@ -95,8 +95,7 @@ class HitomiPageLoader(
         pages.forEach { onRequest(it) }
     }
 
-    override fun isRequestInFlight(index: Int): Boolean =
-        jobs[index]?.isActive == true || isDecoding(index)
+    override fun isRequestInFlight(index: Int): Boolean = jobs[index]?.isActive == true || isDecoding(index)
 
     override fun cancelAllRequests() {
         val snapshot = jobs.values.toList()

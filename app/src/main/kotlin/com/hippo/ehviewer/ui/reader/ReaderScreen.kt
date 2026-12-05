@@ -96,8 +96,8 @@ import com.hippo.ehviewer.gallery.status
 import com.hippo.ehviewer.gallery.unblock
 import com.hippo.ehviewer.gallery.useArchivePageLoader
 import com.hippo.ehviewer.gallery.useEhPageLoader
-import com.hippo.ehviewer.jm.useJmPageLoader
 import com.hippo.ehviewer.hitomi.useHitomiPageLoader
+import com.hippo.ehviewer.jm.useJmPageLoader
 import com.hippo.ehviewer.nhentai.useNhentaiPageLoader
 import com.hippo.ehviewer.ui.MainActivity
 import com.hippo.ehviewer.ui.Screen

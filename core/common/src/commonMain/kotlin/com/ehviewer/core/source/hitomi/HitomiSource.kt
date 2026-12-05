@@ -56,14 +56,12 @@ class HitomiSource(
                 val page = api.nozomiPage(HitomiEndpoints.indexNozomi(domain, language), query.page, pageSize)
                 buildPage(page.ids, page.hasMore, domain, query.page)
             }
-
             QueryMode.POPULAR -> {
                 val period = query.period.name.lowercase()
                 val url = HitomiEndpoints.popularNozomi(domain, period, language)
                 val page = api.nozomiPage(url, query.page, pageSize)
                 buildPage(page.ids, page.hasMore, domain, query.page)
             }
-
             QueryMode.SEARCH -> {
                 if (query.text.isBlank()) {
                     SourcePage(emptyList(), query.page, hasMore = false)
@@ -72,7 +70,6 @@ class HitomiSource(
                     buildPage(slice(ids, query.page, pageSize), (query.page + 1) * pageSize < ids.size, domain, query.page)
                 }
             }
-
             QueryMode.TAGS -> {
                 val ids = tagIds(query.tags, language)
                 buildPage(slice(ids, query.page, pageSize), (query.page + 1) * pageSize < ids.size, domain, query.page)
@@ -83,7 +80,6 @@ class HitomiSource(
                 val ids = api.gallery(relatedId).related
                 buildPage(slice(ids, query.page, pageSize), (query.page + 1) * pageSize < ids.size, domain, query.page)
             }
-
             QueryMode.RANDOM -> throw SourceException.Unsupported(SourceCapability.RANDOM)
         }
     }
@@ -147,24 +143,23 @@ class HitomiSource(
         return SourcePage(galleries = galleries, page = page, hasMore = hasMore)
     }
 
-    private suspend fun hydrate(ids: List<Long>, domain: String, gg: HitomiGg?): List<SourceGallery> =
-        coroutineScope {
-            val semaphore = Semaphore(HYDRATE_CONCURRENCY)
-            ids.map { galleryId ->
-                async {
-                    semaphore.withPermit {
-                        try {
-                            api.gallery(galleryId).toCard(domain, gg)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: SourceException) {
-                            // 单本被删/解析不了，不影响整页
-                            null
-                        }
+    private suspend fun hydrate(ids: List<Long>, domain: String, gg: HitomiGg?): List<SourceGallery> = coroutineScope {
+        val semaphore = Semaphore(HYDRATE_CONCURRENCY)
+        ids.map { galleryId ->
+            async {
+                semaphore.withPermit {
+                    try {
+                        api.gallery(galleryId).toCard(domain, gg)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: SourceException) {
+                        // 单本被删/解析不了，不影响整页
+                        null
                     }
                 }
-            }.awaitAll().filterNotNull()
-        }
+            }
+        }.awaitAll().filterNotNull()
+    }
 
     /** 标签浏览：单个标签直接查，多个标签取交集。 */
     private suspend fun tagIds(tags: List<SourceTag>, language: String): List<Long> {

@@ -53,7 +53,6 @@ fun hitomiErrorText(error: Throwable): String = when (error) {
         404, 410 -> "内容不存在或已删除"
         else -> "服务器返回 HTTP ${error.status}"
     }
-
     is SourceException.NotFound -> "内容不存在或已删除"
     is SourceException.RateLimited -> "请求太频繁，稍后重试"
     is SourceException.Parse -> "解析失败，hitomi 可能改版了"

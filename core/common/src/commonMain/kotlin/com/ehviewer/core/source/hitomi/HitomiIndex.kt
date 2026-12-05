@@ -52,15 +52,14 @@ internal class HitomiIndex(private val api: HitomiApi) {
         return merged.sorted()
     }
 
-    private suspend fun tagIds(term: String, domain: String, language: String): List<Long> =
-        try {
-            api.nozomiAll(HitomiEndpoints.tagNozomi(domain, term, language)).sorted()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: SourceException.NotFound) {
-            // 标签 nozomi 不是每个都有
-            emptyList()
-        }
+    private suspend fun tagIds(term: String, domain: String, language: String): List<Long> = try {
+        api.nozomiAll(HitomiEndpoints.tagNozomi(domain, term, language)).sorted()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: SourceException.NotFound) {
+        // 标签 nozomi 不是每个都有
+        emptyList()
+    }
 
     /**
      * 文本搜索：空格分词、`-term` 排除、`language:` 由 [language] 参数统一处理。
@@ -164,8 +163,7 @@ internal class HitomiIndex(private val api: HitomiApi) {
         /** 少于这个数的纯名字结果视为残条，去 female/male 命名空间里补。 */
         private const val PLAIN_TERM_FULL = 50
 
-        fun sha256Key(term: String): ByteArray =
-            term.lowercase().trim().encodeUtf8().sha256().toByteArray().copyOf(4)
+        fun sha256Key(term: String): ByteArray = term.lowercase().trim().encodeUtf8().sha256().toByteArray().copyOf(4)
 
         fun normalizeTerm(term: String): String = term.trim().lowercase().replace('_', ' ')
 

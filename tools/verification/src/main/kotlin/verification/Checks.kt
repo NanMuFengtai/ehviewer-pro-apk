@@ -78,7 +78,9 @@ fun verifyArchitecture(): Map<String, Any?> {
             }
         }
     }
-    val targetPattern = Regex("\\b(?:ios\\w*|macos\\w*|linuxX64|linuxArm64|mingwX64|js|wasmJs|jvm)\\s*\\(")
+    // iOS 目标是共享层库目标（Android app 之外只有 shared 用），不是要发布的产品目标；
+    // 从第一批 hitomi 起 core 明确要给 iOS 复用，所以这里只拦桌面/JS 这类产品目标。
+    val targetPattern = Regex("\\b(?:linuxX64|linuxArm64|mingwX64|js|wasmJs|jvm)\\s*\\(")
     val configurations = root.resolve("core").listDirectoryEntries().map { it.resolve("build.gradle.kts") }.filter { it.exists() } +
         filesBelow(root.resolve("build-logic/convention/src/main/kotlin"), ".kt")
     configurations.filter { targetPattern.containsMatchIn(it.readText()) }.forEach { violations += "${root.relativize(it)}: non-Android product target" }
