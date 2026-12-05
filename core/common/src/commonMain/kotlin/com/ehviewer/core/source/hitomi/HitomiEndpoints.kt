@@ -55,6 +55,14 @@ internal object HitomiEndpoints {
     /** `female:xxx` / `male:xxx` 的标签 nozomi；冒号和空格都要转义。 */
     fun tagNozomi(domain: String, tag: String, language: String): String = "https://ltn.$domain/n/tag/${percentEncode(tag)}-${normalizeLanguage(language)}.nozomi"
 
+    /**
+     * 其余命名空间的 nozomi：artist / series / character / group。
+     * 站点自己的搜索就是拼这个路径（`/n/<area>/<tag>-<language>.nozomi`），
+     * 不是每种标签都能在 b-tree 里命中。
+     */
+    fun areaNozomi(domain: String, area: String, tag: String, language: String): String =
+        "https://ltn.$domain/n/${percentEncode(area)}/${percentEncode(tag)}-${normalizeLanguage(language)}.nozomi"
+
     fun indexVersion(domain: String): String = "https://ltn.$domain/galleriesindex/version"
 
     fun indexFile(domain: String, version: String): String = "https://ltn.$domain/galleriesindex/galleries.$version.index"

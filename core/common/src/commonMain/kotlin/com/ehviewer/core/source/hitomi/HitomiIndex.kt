@@ -4,10 +4,11 @@ import com.ehviewer.core.source.SourceException
 import kotlinx.coroutines.CancellationException
 import okio.ByteString.Companion.encodeUtf8
 
-/** 搜索词拆出来的正负项。 */
+/** 搜索词拆出来的正负项，以及 `language:` 指定的语言。 */
 internal data class HitomiTerms(
     val positive: List<String>,
     val negative: List<String>,
+    val language: String? = null,
 )
 
 /** b-tree 节点：keys 升序，每个 key 对应一个 data 段，children 是 17 个子节点地址。 */
@@ -30,12 +31,14 @@ internal class HitomiIndex(private val api: HitomiApi) {
     private val nodeCache = TtlCache<String, HitomiNode>(NODE_CACHE_SIZE, Long.MAX_VALUE)
     private val dataCache = TtlCache<String, List<Long>>(DATA_CACHE_SIZE, Long.MAX_VALUE)
 
-    /** 单个逻辑词条的全部 id（升序）。`female:x` / `male:x` 走标签 nozomi，其余走 b-tree。 */
+    /** 单个逻辑词条的全部 id（升序）。带命名空间的前缀走对应索引，裸词走 b-tree。 */
     suspend fun idsForTerm(term: String, language: String): List<Long> {
         val normalized = normalizeTerm(term)
         if (normalized.isEmpty()) return emptyList()
         val domain = api.domain()
-        if (isTagNozomiTerm(normalized)) return tagIds(normalized, domain, language)
+        splitNamespace(normalized)?.let { (namespace, value) ->
+            return namespacedIds(namespace, value, domain, language)
+        }
         val version = api.version()
         val plain = lookup(normalized, domain, version).sorted()
         if (plain.size >= PLAIN_TERM_FULL) return plain
@@ -52,6 +55,34 @@ internal class HitomiIndex(private val api: HitomiApi) {
         return merged.sorted()
     }
 
+    /**
+     * 命名空间词条：先走站点自己的 nozomi（artist/series/character/group/tag），
+     * 没有这个标签（404）再退回 b-tree —— 先试带命名空间的键，再试裸名字。
+     */
+    private suspend fun namespacedIds(namespace: String, value: String, domain: String, language: String): List<Long> {
+        if (namespace == "language") {
+            return api.nozomiAll(HitomiEndpoints.indexNozomi(domain, value)).sorted()
+        }
+        val ids = try {
+            if (namespace == "female" || namespace == "male") {
+                api.nozomiAll(HitomiEndpoints.tagNozomi(domain, "$namespace:$value", language)).sorted()
+            } else {
+                // gallery 的 parodys 在站点上就是 series 路径
+                val area = if (namespace == "parody") "series" else namespace
+                api.nozomiAll(HitomiEndpoints.areaNozomi(domain, area, value, language)).sorted()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: SourceException.NotFound) {
+            emptyList()
+        }
+        if (ids.isNotEmpty()) return ids
+        val version = api.version()
+        val prefixed = lookup("$namespace:$value", domain, version).sorted()
+        if (prefixed.isNotEmpty()) return prefixed
+        return lookup(value, domain, version).sorted()
+    }
+
     private suspend fun tagIds(term: String, domain: String, language: String): List<Long> = try {
         api.nozomiAll(HitomiEndpoints.tagNozomi(domain, term, language)).sorted()
     } catch (e: CancellationException) {
@@ -62,26 +93,29 @@ internal class HitomiIndex(private val api: HitomiApi) {
     }
 
     /**
-     * 文本搜索：空格分词、`-term` 排除、`language:` 由 [language] 参数统一处理。
+     * 文本搜索：空格分词、`-term` 排除、`namespace:value` 走命名空间索引；
+     * 整个查询就是一条带命名空间的词时（如 `female:sole female`），把空格当作标签的一部分。
      * 多项取交集，结果按 id 降序（新→旧）。
      */
     suspend fun search(text: String, language: String): List<Long> {
         val terms = parseTerms(text)
+        val effectiveLanguage = terms.language ?: language
         val domain = api.domain()
         var result: List<Long>? = null
         for (term in terms.positive) {
-            val ids = idsForTerm(term, language)
+            val ids = idsForTerm(term, effectiveLanguage)
             val current = result
             result = if (current == null) ids else intersect(current, ids)
             if (result.isEmpty()) break
         }
-        var acc = result ?: api.nozomiAll(HitomiEndpoints.indexNozomi(domain, language)).sorted()
+        var acc = result ?: api.nozomiAll(HitomiEndpoints.indexNozomi(domain, effectiveLanguage)).sorted()
         for (term in terms.negative) {
-            acc = subtract(acc, idsForTerm(term, language))
+            acc = subtract(acc, idsForTerm(term, effectiveLanguage))
             if (acc.isEmpty()) break
         }
-        if (language.isNotBlank() && language != "all") {
-            val languageIds = api.nozomiAll(HitomiEndpoints.indexNozomi(domain, language))
+        if (effectiveLanguage.isNotBlank() && effectiveLanguage != "all") {
+            // nozomi 文件本身是新→旧；intersect 要求两边升序，这里必须排一次
+            val languageIds = api.nozomiAll(HitomiEndpoints.indexNozomi(domain, effectiveLanguage)).sorted()
             acc = intersect(acc, languageIds)
         }
         return acc.sortedDescending()
@@ -167,26 +201,59 @@ internal class HitomiIndex(private val api: HitomiApi) {
 
         fun normalizeTerm(term: String): String = term.trim().lowercase().replace('_', ' ')
 
-        fun isTagNozomiTerm(term: String): Boolean {
-            val namespace = term.substringBefore(':', "").lowercase()
-            return (namespace == "female" || namespace == "male") && term.contains(':')
+        /** 支持的命名空间；parody 在站点路径上叫 series（gallery 的 parodys 指向 /series/）。 */
+        private val NAMESPACES =
+            setOf("tag", "artist", "female", "male", "series", "parody", "character", "group", "language")
+
+        /** `artist:fei` → (`artist`, `fei`)；不是命名空间语法返回 null。 */
+        fun splitNamespace(term: String): Pair<String, String>? {
+            val colon = term.indexOf(':')
+            if (colon <= 0 || colon >= term.length - 1) return null
+            val namespace = term.substring(0, colon).trim()
+            if (namespace !in NAMESPACES) return null
+            val value = term.substring(colon + 1).trim()
+            if (value.isEmpty()) return null
+            return namespace to value
         }
 
         fun parseTerms(text: String): HitomiTerms {
+            val trimmed = text.trim().lowercase()
+            val tokens = trimmed.split(Regex("""\s+""")).filter { it.isNotBlank() }
+            val hasNegative = tokens.any { it.length > 1 && it.startsWith("-") }
+
+            // 整条查询就是一条命名空间词时，空格属于标签本身：
+            // `female:sole female`、`artist:fei`、`language:chinese`。
+            if (!hasNegative && trimmed.count { it == ':' } == 1) {
+                val namespace = trimmed.substringBefore(':').trim()
+                val value = trimmed.substringAfter(':').trim().replace('_', ' ')
+                if (namespace in NAMESPACES && value.isNotEmpty()) {
+                    if (namespace == "language") {
+                        val language = HitomiEndpoints.normalizeLanguage(value)
+                        return HitomiTerms(emptyList(), emptyList(), language.takeIf { it != "all" })
+                    }
+                    return HitomiTerms(positive = listOf("$namespace:$value"), negative = emptyList())
+                }
+            }
+
             val positive = mutableListOf<String>()
             val negative = mutableListOf<String>()
-            text.trim().lowercase()
-                .split(Regex("""\s+"""))
-                .filter { it.isNotBlank() }
-                .forEach { raw ->
-                    val term = raw.replace('_', ' ')
-                    when {
-                        term.startsWith("language:") -> Unit
-                        term.startsWith("-") && term.length > 1 -> negative += term.substring(1)
-                        else -> positive += term
+            var language: String? = null
+            tokens.forEach { raw ->
+                val term = raw.replace('_', ' ')
+                when {
+                    term.startsWith("language:") -> {
+                        val value = term.substringAfter(':')
+                        if (value.isNotBlank()) {
+                            val normalized = HitomiEndpoints.normalizeLanguage(value)
+                            if (normalized != "all") language = normalized
+                        }
                     }
+
+                    term.startsWith("-") && term.length > 1 -> negative += term.substring(1)
+                    else -> positive += term
                 }
-            return HitomiTerms(positive = positive, negative = negative)
+            }
+            return HitomiTerms(positive = positive, negative = negative, language = language)
         }
 
         fun parseNode(bytes: ByteArray): HitomiNode {
