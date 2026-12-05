@@ -196,7 +196,8 @@ private fun PageContainer(
                 val (x, y) = offset
                 val distance = size.width
                 val bounds = size.toRect()
-                when (navigator().getAction(Offset(x / w, y / h))) {
+                val action = navigator().getAction(Offset(x / w, y / h))
+                when (action) {
                     NavigationRegion.MENU -> onMenuRegionClick()
                     NavigationRegion.NEXT -> {
                         val canPan = if (isRtl) panRight(distance, bounds) else panLeft(distance, bounds)
@@ -212,12 +213,20 @@ private fun PageContainer(
                     }
                     NavigationRegion.RIGHT -> {
                         if (!panLeft(distance, bounds)) {
-                            if (isRtl) moveToPrevious() else moveToNext()
+                            when (action.pageTurn(isRtl)) {
+                                PageTurnDirection.NEXT -> moveToNext()
+                                PageTurnDirection.PREVIOUS -> moveToPrevious()
+                                null -> Unit
+                            }
                         }
                     }
                     NavigationRegion.LEFT -> {
                         if (!panRight(distance, bounds)) {
-                            if (isRtl) moveToNext() else moveToPrevious()
+                            when (action.pageTurn(isRtl)) {
+                                PageTurnDirection.NEXT -> moveToNext()
+                                PageTurnDirection.PREVIOUS -> moveToPrevious()
+                                null -> Unit
+                            }
                         }
                     }
                 }

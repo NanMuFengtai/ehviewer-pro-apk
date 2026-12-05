@@ -132,7 +132,6 @@ import okio.Path.Companion.toPath
 sealed interface ReaderScreenArgs {
     @Serializable
     data class Gallery(val info: BaseGalleryInfo, val page: Int) : ReaderScreenArgs
-
     @Serializable
     data class Archive(val path: String) : ReaderScreenArgs
 
@@ -153,6 +152,21 @@ sealed interface ReaderScreenArgs {
      */
     @Serializable
     data class Hitomi(val id: String, val page: Int = 0) : ReaderScreenArgs
+}
+
+/**
+ * 阅读方向：默认值（0）在没有 webtoon 标签时是**从右往左**，这是漫画的默认方向。
+ *
+ * 抽成纯函数是为了让单测钉住这条语义：点按区域、左右滑的「下一页」方向全都由它决定，
+ * RTL 下点右缘是**上一页**，别再把「第 1 页点右缘没反应」当成翻页坏了。
+ */
+fun resolveReadingMode(preference: Int, webtoon: Boolean): ReadingModeType {
+    val mode = ReadingModeType.fromPreference(preference)
+    return if (mode == ReadingModeType.DEFAULT) {
+        if (webtoon) ReadingModeType.WEBTOON else ReadingModeType.RIGHT_TO_LEFT
+    } else {
+        mode
+    }
 }
 
 @Composable
@@ -249,12 +263,7 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
         pageLoader.defaultWebtoon || info?.simpleTags?.any { it.endsWith("webtoon") } == true
     }
     val showSeekbar by Settings.showReaderSeekbar.collectAsState()
-    val readingMode by Settings.readingMode.collectAsState {
-        when (val mode = ReadingModeType.fromPreference(it)) {
-            ReadingModeType.DEFAULT -> if (webtoon) ReadingModeType.WEBTOON else ReadingModeType.RIGHT_TO_LEFT
-            else -> mode
-        }
-    }
+    val readingMode by Settings.readingMode.collectAsState { resolveReadingMode(it, webtoon) }
     val volumeKeysEnabled by Settings.readWithVolumeKeys.collectAsState()
     val volumeKeysInverted by Settings.readWithVolumeKeysInverted.collectAsState()
     val fullscreen by Settings.fullscreen.collectAsState()
