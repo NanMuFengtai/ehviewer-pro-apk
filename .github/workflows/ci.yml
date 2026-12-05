@@ -163,14 +163,16 @@ jobs:
           PUBLIC_KEY: ${{ vars.DIAGNOSTICS_PUBLIC_KEY }}
         run: |
           args=(prepare-snapshot --sdk "$ANDROID_HOME" --output release-output/snapshot)
-          if [[ "$GITHUB_EVENT_NAME" == push || ("$GITHUB_REF" == refs/heads/main && "$GITHUB_EVENT_NAME" == workflow_dispatch) ]]; then
-            [[ -n "$PUBLIC_KEY" ]] || { echo "::error::Snapshot diagnostics encryption key is required."; exit 1; }
+          if [[ -n "$PUBLIC_KEY" ]]; then
             args+=(--private-dir "$RUNNER_TEMP/private-snapshot")
           else
+            # 仓库还没配 vars.DIAGNOSTICS_PUBLIC_KEY 时退化成 test-signing，
+            # 保留验证能力，但不产出加密诊断包。
+            echo "::warning::DIAGNOSTICS_PUBLIC_KEY is not configured; building a test-signed snapshot."
             args+=(--test-signing)
           fi
           tools/verification/build/install/verification/bin/verification "${args[@]}" > reports/snapshot.json
-          if [[ "$GITHUB_EVENT_NAME" == push || ("$GITHUB_REF" == refs/heads/main && "$GITHUB_EVENT_NAME" == workflow_dispatch) ]]; then
+          if [[ -n "$PUBLIC_KEY" && ( "$GITHUB_EVENT_NAME" == push || ( "$GITHUB_REF" == refs/heads/main && "$GITHUB_EVENT_NAME" == workflow_dispatch ) ) ]]; then
             if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main ]]; then
               [[ $(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha) == "$GITHUB_SHA" ]] || { echo "::error::Snapshot source was superseded."; exit 1; }
             fi
@@ -181,7 +183,7 @@ jobs:
           fi
       - name: Retain encrypted snapshot diagnostics
         id: snapshot_diagnostics
-        if: steps.snapshot.outputs.build == 'true' && (github.event_name == 'push' || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'))
+        if: steps.snapshot.outputs.build == 'true' && vars.DIAGNOSTICS_PUBLIC_KEY != '' && (github.event_name == 'push' || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'))
         uses: actions/upload-artifact@v7
         with:
           name: snapshot-diagnostics-${{ github.sha }}
