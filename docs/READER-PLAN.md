@@ -50,7 +50,7 @@ ReaderScreenArgs (Gallery / Archive / Nhentai / Jm)
 
 ### 1.2 PageLoader：一个基类管掉所有页加载
 
-`app/src/main/kotlin/com/hippo/ehviewer/gallery/PageLoader.kt`（686 行）是所有源的公共底座，子类只实现 5 个抽象方法：
+`app/src/main/kotlin/com/hippo/ehviewer/gallery/PageLoader.kt`（686 行）是所有源的公共底座，子类只实现下面这几个抽象的加载方法：
 
 ```kotlin
 abstract fun prefetchPages(pages: List<Int>, bounds: IntRange)
@@ -175,7 +175,7 @@ class TwoPagePager(
     val coverAlone: Boolean = true,
 ) {
     val screenCount: Int = if (coverAlone) {
-        if (pageCount == 0) 0 else 1 + (pageCount - 1 + 1) / 2
+        if (pageCount == 0) 0 else 1 + pageCount / 2
     } else {
         (pageCount + 1) / 2
     }
@@ -202,7 +202,7 @@ class TwoPagePager(
 
 | coverAlone | screenCount | 屏幕内容 |
 |---|---|---|
-| true | 1 + ceil(17/2) = 10 | 0:[0]；1:[1,2]；2:[3,4]；…；9:[17] |
+| true | 1 + 18/2 = 10 | 0:[0]；1:[1,2]；2:[3,4]；…；9:[17] |
 | false | 9 | 0:[0,1]；1:[2,3]；…；8:[16,17] |
 
 19 页、`coverAlone=false`：10 屏，最后一屏 `[18]`（单张）。
@@ -373,18 +373,25 @@ override fun dispatchKeyEvent(event: KeyEvent): Boolean {
 `ReaderScreen` 里：
 
 ```kotlin
-DisposableEffect(volumeKeysEnabled) {
-    MainActivity.readerKeyInterceptor = { keyCode ->
-        if (!volumeKeysEnabled || appbarVisible) return@DisposableEffect false
+DisposableEffect(volumeKeysEnabled, volumeKeysInverted, appbarVisible) {
+    fun onKey(keyCode: Int): Boolean {
+        // 开关关着 / 工具栏打开时不接管，用户正常调音量
+        if (!volumeKeysEnabled || appbarVisible) return false
         val next = when (keyCode) {
             KeyEvent.KEYCODE_VOLUME_UP -> !volumeKeysInverted
             KeyEvent.KEYCODE_VOLUME_DOWN -> volumeKeysInverted
-            else -> return@DisposableEffect false
+            else -> return false
         }
-        launch { if (isWebtoon) { if (next) lazyListState.scrollDown() else lazyListState.scrollUp() }
-               else { if (next) pagerState.moveToNext() else pagerState.moveToPrevious() } }
-        true
+        launch {
+            if (isWebtoon) {
+                if (next) lazyListState.scrollDown() else lazyListState.scrollUp()
+            } else {
+                if (next) pagerState.moveToNext() else pagerState.moveToPrevious()
+            }
+        }
+        return true
     }
+    MainActivity.readerKeyInterceptor = ::onKey
     onDispose { MainActivity.readerKeyInterceptor = null }
 }
 ```
