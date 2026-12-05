@@ -43,7 +43,7 @@ object FavouriteStatusRouter {
     val globalFlow = MutableSharedFlow<GalleryInfo>(extraBufferCapacity = 1).apply {
         listenerScope.launch {
             collect { info ->
-                EhDB.updateFavoriteSlot(info.gid, info.favoriteSlot)
+                EhDB.updateFavoriteSlot(info.site, info.gid, info.favoriteSlot)
             }
         }
     }

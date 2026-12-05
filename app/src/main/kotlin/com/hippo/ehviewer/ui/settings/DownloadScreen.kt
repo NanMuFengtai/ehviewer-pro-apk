@@ -47,6 +47,7 @@ import com.ehviewer.core.files.toUri
 import com.ehviewer.core.i18n.R
 import com.ehviewer.core.model.BaseGalleryInfo
 import com.ehviewer.core.model.GalleryInfo
+import com.ehviewer.core.model.SiteKey
 import com.ehviewer.core.util.isAtLeastQ
 import com.ehviewer.core.util.launch
 import com.ehviewer.core.util.launchIO
@@ -299,9 +300,11 @@ fun AnimatedVisibilityScope.DownloadScreen(navigator: DestinationsNavigator) = S
                         val dirname = file.name
                         if (DownloadManager.containDownloadInfo(gid)) {
                             // Restore download dir to avoid redownload
-                            val dbdirname = EhDB.getDownloadDirname(gid)
+                            // 现有下载目录里的元数据文件只有 E 站格式（.ehviewer / ComicInfo），
+                            // 所以还原出来的条目固定归 E 站；将来别的站也落盘下载时要按来源判站。
+                            val dbdirname = EhDB.getDownloadDirname(SiteKey.EH, gid)
                             if (null == dbdirname || dirname != dbdirname) {
-                                EhDB.putDownloadDirname(gid, dirname)
+                                EhDB.putDownloadDirname(SiteKey.EH, gid, dirname)
                                 restoreDirCount++
                             }
                             return null
@@ -320,7 +323,7 @@ fun AnimatedVisibilityScope.DownloadScreen(navigator: DestinationsNavigator) = S
                     } else {
                         val count = result.parMap {
                             if (it.pages != 0) {
-                                EhDB.putDownloadDirname(it.gid, it.dirname)
+                                EhDB.putDownloadDirname(it.site, it.gid, it.dirname)
                                 DownloadManager.restoreDownload(it.galleryInfo, it.dirname)
                                 SpiderDen(it.galleryInfo, it.dirname).writeComicInfo(false)
                             }
@@ -366,7 +369,7 @@ private class RestoreItem(
     val dirname: String,
     gid: Long,
     token: String,
-    val galleryInfo: BaseGalleryInfo = BaseGalleryInfo(gid, token),
+    val galleryInfo: BaseGalleryInfo = BaseGalleryInfo(gid = gid, token = token),
 ) : GalleryInfo by galleryInfo
 private val RESTORE_NOT_FOUND = appCtx.getString(R.string.settings_download_restore_not_found)
 private val RESTORE_COUNT_MSG = { cnt: Int -> if (cnt == 0) RESTORE_NOT_FOUND else appCtx.getString(R.string.settings_download_restore_successfully, cnt) }

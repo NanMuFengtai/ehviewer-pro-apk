@@ -20,6 +20,7 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 open class BaseGalleryInfo(
+    override var site: String = SiteKey.EH,
     override var gid: Long = 0,
     override var token: String = "",
     override var title: String? = null,
@@ -44,6 +45,7 @@ open class BaseGalleryInfo(
         if (this === other) return true
         if (other !is BaseGalleryInfo) return false
 
+        if (site != other.site) return false
         if (gid != other.gid) return false
         if (category != other.category) return false
         if (disowned != other.disowned) return false
@@ -68,7 +70,8 @@ open class BaseGalleryInfo(
     }
 
     override fun hashCode(): Int {
-        var result = gid.hashCode()
+        var result = site.hashCode()
+        result = 31 * result + gid.hashCode()
         result = 31 * result + category
         result = 31 * result + disowned.hashCode()
         result = 31 * result + rating.hashCode()

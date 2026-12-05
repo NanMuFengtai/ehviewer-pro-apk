@@ -3,16 +3,24 @@ package com.ehviewer.core.database.model
 import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
-import androidx.room.PrimaryKey
+import com.ehviewer.core.model.SiteKey
 
 @Entity(
     tableName = "PROGRESS",
+    primaryKeys = ["SITE", "GID"],
     foreignKeys = [
-        ForeignKey(GalleryEntity::class, ["GID"], ["GID"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(
+            entity = GalleryEntity::class,
+            parentColumns = ["SITE", "GID"],
+            childColumns = ["SITE", "GID"],
+            onDelete = ForeignKey.CASCADE,
+        ),
     ],
 )
 class ProgressInfo(
-    @PrimaryKey
+    @ColumnInfo(name = "SITE")
+    val site: String = SiteKey.EH,
+
     @ColumnInfo(name = "GID")
     val gid: Long,
 

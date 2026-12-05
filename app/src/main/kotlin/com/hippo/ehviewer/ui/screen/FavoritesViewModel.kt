@@ -19,6 +19,7 @@ import com.ehviewer.core.model.BaseGalleryInfo
 import com.ehviewer.core.util.withIOContext
 import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.Sites
 import com.hippo.ehviewer.client.EhEngine
 import com.hippo.ehviewer.client.data.FavListUrlBuilder
 import com.hippo.ehviewer.ui.tools.foldToLoadResult
@@ -35,16 +36,19 @@ class FavoritesViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
         mutableStateOf(FavListUrlBuilder(favCat = Settings.recentFavCat))
     }
 
-    val localFavCount = EhDB.localFavCount
+    /** 本地收藏在库里按站点隔离，这里取当前内容源。 */
+    private val site = Sites.keyOf(Settings.contentSource.value)
+
+    val localFavCount = EhDB.localFavCount(site)
 
     val data = snapshotFlow { urlBuilder.value.isLocal }.flatMapLatest { isLocalFav ->
         if (isLocalFav) {
             Pager(PagingConfig(20, jumpThreshold = 40)) {
                 val keywordNow = urlBuilder.value.keyword.orEmpty()
                 if (keywordNow.isBlank()) {
-                    EhDB.localFavLazyList
+                    EhDB.localFavLazyList(site)
                 } else {
-                    EhDB.searchLocalFav(keywordNow)
+                    EhDB.searchLocalFav(site, keywordNow)
                 }
             }.flow.map { data -> data.map<_, BaseGalleryInfo> { it } }
         } else {

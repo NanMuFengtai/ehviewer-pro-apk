@@ -70,6 +70,7 @@ import com.ehviewer.core.util.onEachLatest
 import com.ehviewer.core.util.withUIContext
 import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.Sites
 import com.hippo.ehviewer.client.EhEngine
 import com.hippo.ehviewer.client.data.FavListUrlBuilder
 import com.hippo.ehviewer.collectAsState
@@ -310,7 +311,7 @@ fun AnimatedVisibilityScope.FavouritesScreen(navigator: DestinationsNavigator, v
         if (!selectMode) {
             if (urlBuilder.isLocal) {
                 onClick(Icons.Default.Shuffle) {
-                    EhDB.randomLocalFav()?.let { info ->
+                    EhDB.randomLocalFav(Sites.keyOf(Settings.contentSource.value))?.let { info ->
                         withUIContext { navigate(info.asDst()) }
                     }
                 }

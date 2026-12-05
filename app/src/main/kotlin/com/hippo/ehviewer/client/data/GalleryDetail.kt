@@ -47,7 +47,7 @@ suspend fun GalleryDetail.fillInfo() {
     simpleTags = tagGroups.fastFlatMap(GalleryTagGroup::tags).map { (text, power, _) ->
         if (power == PowerStatus.Weak) "_$text" else text
     }
-    if (favoriteSlot == GalleryInfo.NOT_FAVORITED && EhDB.containLocalFavorites(gid)) {
+    if (favoriteSlot == GalleryInfo.NOT_FAVORITED && EhDB.containLocalFavorites(site, gid)) {
         favoriteSlot = GalleryInfo.LOCAL_FAVORITED
     }
 }

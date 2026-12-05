@@ -17,6 +17,8 @@ fun GalleryInfo.asGalleryDetail(): GalleryDetail? = this as? GalleryDetail
 fun GalleryInfo.asEntity() = this as? GalleryEntity ?: toEntitySnapshot()
 
 fun GalleryInfo.toEntitySnapshot() = GalleryEntity(
+    // site 必须跟着走：漏了它，非 E 站的画廊一落库就会被归到 E 站（主键里带 SITE）
+    site = site,
     gid = gid,
     token = token,
     title = title,

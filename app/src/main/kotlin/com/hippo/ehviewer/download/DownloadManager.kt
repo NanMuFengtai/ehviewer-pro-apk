@@ -82,6 +82,9 @@ object DownloadManager : CoroutineScope {
         get() = allInfoList
 
     // All download info map
+    // TODO(数据层 M5)：key 只用了 gid，等别的站点也落盘下载时会串。
+    //  下载侧目前只服务 E 站（其余站点各有一套下载实现），所以这轮先不动签名，
+    //  等 WebDAV/多站下载一起改成 site:gid。
     private val mAllInfoMap = java.util.concurrent.ConcurrentHashMap(allInfoList.associateBy { it.gid })
 
     // All labels without default label
@@ -440,7 +443,7 @@ object DownloadManager : CoroutineScope {
                 SpiderQueen.awaitDownloadCleanup(gid)
                 info.downloadDir?.delete()
                 info.tempDownloadDir?.delete()
-                persist { EhDB.removeDownloadDirname(info.gid) }
+                persist { EhDB.removeDownloadDirname(info.site, info.gid) }
             }
         }
     }
@@ -640,8 +643,8 @@ object DownloadManager : CoroutineScope {
                     }
 
                     val artistList = if (updateArtist && comicInfo.penciller != null) {
-                        info.artistInfoList = DownloadArtist.from(info.gid, comicInfo.penciller)
-                        info.gid to info.artistInfoList
+                        info.artistInfoList = DownloadArtist.from(info.site, info.gid, comicInfo.penciller)
+                        Triple(info.site, info.gid, info.artistInfoList)
                     } else {
                         null
                     }
@@ -671,8 +674,8 @@ object DownloadManager : CoroutineScope {
                 info?.let {
                     add(it)
                 }
-                artists?.let { (gid, updateList) ->
-                    EhDB.putDownloadArtist(gid, updateList)
+                artists?.let { (site, gid, updateList) ->
+                    EhDB.putDownloadArtist(site, gid, updateList)
                 }
             }
         }
@@ -763,7 +766,7 @@ object DownloadManager : CoroutineScope {
             info.archiving = false
             if (!failed && total > 0 && info.pages != total) {
                 info.pages = total
-                persist { EhDB.updateGalleryPageCount(info.gid, total) }
+                persist { EhDB.updateGalleryPageCount(info.site, info.gid, total) }
             }
             info.legacy = total - finished
             info.state = if (failed) DownloadInfo.STATE_FAILED else DownloadInfo.STATE_FINISH

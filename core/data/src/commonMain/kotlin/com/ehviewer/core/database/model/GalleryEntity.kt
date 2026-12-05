@@ -3,15 +3,20 @@ package com.ehviewer.core.database.model
 import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Ignore
-import androidx.room.PrimaryKey
 import androidx.room.TypeConverters
 import com.ehviewer.core.database.util.SimpleTagsConverter
 import com.ehviewer.core.model.BaseGalleryInfo
+import com.ehviewer.core.model.SiteKey
 
-@Entity(tableName = "GALLERIES")
+/**
+ * 画廊元数据总表。
+ *
+ * 主键是 (SITE, GID) 而不是单个 GID —— E 站、nhentai、hitomi 的 id 都是纯数字，单主键必然撞号。
+ * [site] 的取值见 [SiteKey]，是稳定字符串，不要改成 enum（数据库主键、跨端传输、同步日志都用它）。
+ */
+@Entity(tableName = "GALLERIES", primaryKeys = ["SITE", "GID"])
 @TypeConverters(SimpleTagsConverter::class)
 class GalleryEntity(
-    @PrimaryKey
     @ColumnInfo(name = "GID")
     override var gid: Long,
 
@@ -50,6 +55,9 @@ class GalleryEntity(
 
     @ColumnInfo(name = "FAVORITE_SLOT")
     override var favoriteSlot: Int,
+
+    @ColumnInfo(name = "SITE")
+    override var site: String = SiteKey.EH,
 ) : BaseGalleryInfo() {
 
     @Ignore

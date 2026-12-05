@@ -178,7 +178,7 @@ suspend fun startDownload(forceDefault: Boolean, vararg galleryInfos: BaseGaller
 
 context(_: DialogState)
 suspend fun modifyFavorites(galleryInfo: GalleryInfo): Boolean {
-    val localFavorited = EhDB.containLocalFavorites(galleryInfo.gid)
+    val localFavorited = EhDB.containLocalFavorites(galleryInfo.site, galleryInfo.gid)
     if (Settings.hasSignedIn.value) {
         val isFavorited = galleryInfo.favoriteSlot != NOT_FAVORITED
         val defaultFavSlot = Settings.defaultFavSlot.value
@@ -262,7 +262,7 @@ private suspend fun doModifyFavorites(
 
 suspend fun removeFromFavorites(galleryInfo: GalleryInfo) = doModifyFavorites(
     galleryInfo = galleryInfo,
-    localFavorited = EhDB.containLocalFavorites(galleryInfo.gid),
+    localFavorited = EhDB.containLocalFavorites(galleryInfo.site, galleryInfo.gid),
 )
 
 context(_: DestinationsNavigator)
@@ -376,7 +376,7 @@ suspend fun confirmRemoveDownloadRange(list: Collection<DownloadInfo>) {
                 info.downloadDir?.delete()
                 info.tempDownloadDir?.delete()
                 // Remove download path
-                EhDB.removeDownloadDirname(info.gid)
+                EhDB.removeDownloadDirname(info.site, info.gid)
             }
         }
     }
