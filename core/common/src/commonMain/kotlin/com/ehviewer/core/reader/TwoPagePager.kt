@@ -1,10 +1,10 @@
-package com.hippo.ehviewer.ui.reader
+package com.ehviewer.core.reader
 
 /**
  * 双页模式的「逻辑页 ↔ 屏幕」映射。
  *
- * 双页不改 [com.hippo.ehviewer.gallery.PageLoader]：它永远按逻辑页（0-based）管理缓存、
- * 预取和进度，双页只多一层「一屏放哪几页」的映射，这样所有内容源自动支持双页。
+ * 双页不改页缓存层（Android 的 `PageLoader` / iOS 的按页 Coil 请求）：它永远按逻辑页（0-based）
+ * 管理缓存、预取和进度，双页只多一层「一屏放哪几页」的映射，这样所有内容源自动支持双页。
  *
  * 分屏规则（[coverAlone] = true，默认）：
  * - 第 0 页（封面）单独占屏幕 0
@@ -14,9 +14,9 @@ package com.hippo.ehviewer.ui.reader
  * [coverAlone] = false 时两页一屏、不特殊处理首页：18 页 → 9 屏 0:[0,1] … 8:[16,17]。
  *
  * [reversed] 只影响一屏内两页的左右顺序（从右往左读时先读的页在右边），
- * 翻页方向由 pager 的 reverseLayout 负责，分屏本身不变。
+ * 翻页方向由调用方（pager 的 reverseLayout）负责，分屏本身不变。
  *
- * 所有这些方法都是纯函数，UI 线程直接调，不需要协程。
+ * 纯逻辑、零依赖：Android 和 iOS 共用这一份，别再各写一遍。
  */
 class TwoPagePager(
     val pageCount: Int,

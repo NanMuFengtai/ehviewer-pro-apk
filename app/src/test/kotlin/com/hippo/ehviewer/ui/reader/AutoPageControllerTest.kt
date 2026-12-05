@@ -1,5 +1,7 @@
 package com.hippo.ehviewer.ui.reader
 
+import com.ehviewer.core.reader.AutoPageController
+import com.ehviewer.core.reader.TwoPagePager
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

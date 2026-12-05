@@ -1,5 +1,6 @@
 package com.hippo.ehviewer.ui.reader
 
+import com.ehviewer.core.reader.TwoPagePager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
