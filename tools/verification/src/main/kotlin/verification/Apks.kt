@@ -46,6 +46,10 @@ fun elfAlignment(data: ByteArray, abi: String): List<Long> {
 
 data class ApkInput(val abi: String, val file: String, val version: String, val code: Int)
 
+/** 很太之家 Pro 的正式包名；debug 变体是它加 `.debug` 后缀。校验工具里统一用这两个常量。 */
+const val APP_ID = "moe.tarsin.ehviewer.pro"
+const val DEBUG_APP_ID = "$APP_ID.debug"
+
 fun apkInputs(metadata: Map<String, Any?>, applicationId: String, expectedAbis: Set<String> = abis.keys + "universal"): List<ApkInput> {
     require(metadata["artifactType"].obj()["type"] == "APK" && metadata["applicationId"] == applicationId) { "Unexpected artifact/application ID" }
     val inputs = metadata["elements"].array().map { value ->
@@ -66,7 +70,7 @@ fun apkInputs(metadata: Map<String, Any?>, applicationId: String, expectedAbis: 
     return inputs
 }
 
-fun verifyApks(directory: Path, tools: AndroidTools, applicationId: String = "moe.tarsin.ehviewer", release: Boolean = true, code: Int? = null, expectedAbis: Set<String> = abis.keys + "universal"): List<Map<String, Any?>> {
+fun verifyApks(directory: Path, tools: AndroidTools, applicationId: String = APP_ID, release: Boolean = true, code: Int? = null, expectedAbis: Set<String> = abis.keys + "universal"): List<Map<String, Any?>> {
     val inputs = apkInputs(readJson(directory.resolve("output-metadata.json")), applicationId, expectedAbis)
     require(code == null || inputs.first().code == code) { "Unexpected versionCode" }
     require(directory.listDirectoryEntries("*.apk").map { it.name }.toSet() == inputs.map { it.file }.toSet()) { "Unexpected/stale APK" }
@@ -127,8 +131,8 @@ fun verifyApks(directory: Path, tools: AndroidTools, applicationId: String = "mo
     }
 }
 
-fun verifyDiagnostics(symbols: Path, apkDirectory: Path, tools: AndroidTools, expectedAbis: Set<String> = abis.keys + "universal"): List<Map<String, Any?>> = temporary { temp ->
-    val inputs = apkInputs(readJson(apkDirectory.resolve("output-metadata.json")), "moe.tarsin.ehviewer", expectedAbis)
+fun verifyDiagnostics(symbols: Path, apkDirectory: Path, tools: AndroidTools, expectedAbis: Set<String> = abis.keys + "universal", applicationId: String = APP_ID): List<Map<String, Any?>> = temporary { temp ->
+    val inputs = apkInputs(readJson(apkDirectory.resolve("output-metadata.json")), applicationId, expectedAbis)
     val nativeAbis = if ("universal" in expectedAbis) abis.keys else expectedAbis
     fun buildId(path: Path): String = Regex("Build ID: ([0-9a-f]+)").find(command(tools.llvm.resolve("llvm-readelf"), "--notes", path))?.groupValues?.get(1) ?: error("Native build ID missing")
     ZipFile(symbols.toFile()).use { zip ->

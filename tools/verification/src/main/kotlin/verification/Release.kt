@@ -36,7 +36,7 @@ fun versionFromTag(tag: String): String {
 
 fun attachmentPlan(metadata: Map<String, Any?>, tag: String, expectedAbis: Set<String> = abis.keys + "universal"): List<Pair<ApkInput, String>> {
     val version = versionFromTag(tag)
-    val inputs = apkInputs(metadata, "moe.tarsin.ehviewer", expectedAbis)
+    val inputs = apkInputs(metadata, APP_ID, expectedAbis)
     require(inputs.all { it.version == version }) { "Release tag and packaged versionName differ" }
     return inputs.map { it to "EhViewer-$version-${it.abi}.apk" }.sortedBy { it.second }
 }
