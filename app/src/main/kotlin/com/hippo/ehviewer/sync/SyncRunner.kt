@@ -1,0 +1,54 @@
+package com.hippo.ehviewer.sync
+
+import com.ehviewer.core.sync.DavCredentials
+import com.ehviewer.core.sync.SyncEngine
+import com.ehviewer.core.sync.SyncOptions
+import com.ehviewer.core.sync.SyncReport
+import com.ehviewer.core.sync.WebDavClient
+import com.hippo.ehviewer.Settings
+import java.util.UUID
+import kotlin.time.Clock
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * 手动同步入口：设置页的「立即同步」和 WorkManager 的一次性任务都走这里。
+ *
+ * 没有自动同步：M1 只做手动触发，周期同步留到后面（要先解决「后台被系统杀」和「和下载抢网络」）。
+ */
+object SyncRunner {
+    suspend fun run(): SyncReport = withContext(Dispatchers.IO) {
+        val snapshot = Settings.snapshot()
+        val url = snapshot[Settings.webDavUrl].trim()
+        if (url.isEmpty()) error("请先填写 WebDAV 服务器地址")
+        val user = snapshot[Settings.webDavUser].trim()
+        val password = SyncSecretStore.load()
+        if (user.isNotEmpty() && password == null) error("密码没有保存成功，请重新填写")
+
+        val deviceId = snapshot[Settings.webDavDeviceId] ?: UUID.randomUUID().toString().also { generated ->
+            Settings.withMutableSnapshot { it[Settings.webDavDeviceId] = generated }
+        }
+
+        val client = WebDavClient(
+            baseUrl = url,
+            transport = OkHttpDavTransport(),
+            credentials = if (user.isEmpty()) null else DavCredentials(user, password.orEmpty()),
+        )
+        val store = EhSyncStore(snapshot[Settings.webDavHistoryLimit])
+        val engine = SyncEngine(
+            client = client,
+            source = store,
+            sink = store,
+            deviceId = deviceId,
+            options = SyncOptions(remoteRoot = snapshot[Settings.webDavRoot]),
+            now = { Clock.System.now().toEpochMilliseconds() },
+            localLog = com.ehviewer.core.sync.SyncLocalLog(FileSyncLogStore()),
+        )
+        val report = engine.sync(snapshot[Settings.webDavMaxSeq])
+        Settings.withMutableSnapshot {
+            it[Settings.webDavMaxSeq] = report.maxSeq
+            it[Settings.webDavLastSyncAt] = Clock.System.now().toEpochMilliseconds()
+        }
+        report
+    }
+}

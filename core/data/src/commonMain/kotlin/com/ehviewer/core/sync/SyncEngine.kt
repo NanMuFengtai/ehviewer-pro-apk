@@ -1,0 +1,122 @@
+package com.ehviewer.core.sync
+
+/**
+ * 本机数据的读取侧：把当前库里的状态变成一组 op。
+ *
+ * 抽成接口是为了引擎本身不依赖 Room——这样合并、推送、冲突统计都能在纯 JVM 测试里跑。
+ */
+interface SyncSource {
+    /** 当前库里该同步的全部记录，key 是 [SyncOp.slot]，value 是载荷。 */
+    suspend fun snapshot(entity: String): Map<String, Map<String, Any?>>
+}
+
+/** 应用侧：把合并结果写回库。 */
+interface SyncSink {
+    suspend fun apply(entity: String, live: Map<String, SyncOp>, tombstones: Map<String, SyncOp>)
+}
+
+data class SyncOptions(
+    /** 要同步的实体；按拍板默认：收藏/画廊/进度/历史开，下载与设置关 */
+    val entities: List<String> = listOf(
+        SyncEntity.GALLERY,
+        SyncEntity.FAVORITE,
+        SyncEntity.PROGRESS,
+        SyncEntity.HISTORY,
+    ),
+    /** 历史只留最近 N 条，避免越同步越大 */
+    val historyLimit: Int = 500,
+    /** 远端根目录 */
+    val remoteRoot: String = "ehviewer-pro",
+    /** 上传后读回校验（防服务端静默截断） */
+    val verifyUpload: Boolean = true,
+)
+
+data class SyncReport(
+    val pushedOps: Int,
+    val pulledOps: Int,
+    val appliedRecords: Int,
+    val tombstones: Int,
+    val conflicts: List<SyncConflict>,
+    val corruptLines: Int,
+    val devices: Int,
+    val maxSeq: Long,
+) {
+    val ok: Boolean get() = pushedOps >= 0
+}
+
+/**
+ * 一次同步 = 推本机日志 + 拉所有设备日志 + 合并 + 落库。
+ *
+ * 远端布局（每个设备一个文件，只由自己写，避免 WebDAV 没有 CAS 导致的互相覆盖）：
+ * ```
+ * <remoteRoot>/devices/<deviceId>/ops.jsonl
+ * ```
+ * 一行一条 [SyncOp]。追加写，读的时候整份读回来（op 量级是千条，几十 KB 的事）。
+ */
+class SyncEngine(
+    private val client: WebDavClient,
+    private val source: SyncSource,
+    private val sink: SyncSink,
+    private val deviceId: String,
+    private val options: SyncOptions = SyncOptions(),
+    private val now: () -> Long = { 0 },
+    private val localLog: SyncLocalLog = SyncLocalLog(),
+) {
+    /**
+     * @param knownMaxSeq 本机目前见过最大的 seq（上一次同步的 [SyncReport.maxSeq]）
+     */
+    suspend fun sync(knownMaxSeq: Long): SyncReport {
+        val root = options.remoteRoot.trim('/')
+        client.ensureCollection("$root/devices")
+
+        // 1. 本机变更 → 新 op
+        val localOps = localLog.collectLocalChanges(source, options, deviceId, knownMaxSeq, now())
+        if (localOps.isNotEmpty()) {
+            client.ensureCollection("$root/devices/$deviceId")
+            client.put(
+                path = "$root/devices/$deviceId/ops.jsonl",
+                bytes = SyncCodec.encodeAll(localLog.allOps(deviceId)).encodeToByteArray(),
+                verify = options.verifyUpload,
+            )
+        }
+
+        // 2. 拉所有设备的日志
+        val deviceDirs = client.list("$root/devices", depth = 1).filter { it.isCollection }
+        val remoteOps = ArrayList<SyncOp>()
+        var corrupt = 0
+        deviceDirs.forEach { dir ->
+            val path = "${dir.path}/ops.jsonl"
+            val text = runCatching { client.get(path).decodeToString() }.getOrElse {
+                if (it is DavException && it.kind == DavException.Kind.NOT_FOUND) return@forEach
+                throw it
+            }
+            val decoded = SyncCodec.decodeAll(text)
+            corrupt += decoded.corruptLines
+            remoteOps += decoded.ops
+        }
+
+        // 3. 合并（本机日志也在里面，所以结果是全局一致的）
+        val merged = SyncMerge.merge(remoteOps, now())
+        options.entities.forEach { entity ->
+            val live = merged.live.filterKeys { it.startsWith("$entity|") }.mapKeys { it.key }
+            val tomb = merged.tombstones.filterKeys { it.startsWith("$entity|") }
+            if (live.isNotEmpty() || tomb.isNotEmpty()) {
+                sink.apply(entity, live, tomb)
+            }
+        }
+
+        // 4. 记下这次见过什么，下次只推真正变过的
+        localLog.remember(deviceId, merged)
+
+        return SyncReport(
+            pushedOps = localOps.size,
+            pulledOps = remoteOps.size,
+            appliedRecords = merged.live.size,
+            tombstones = merged.tombstones.size,
+            conflicts = merged.conflicts,
+            corruptLines = corrupt,
+            devices = deviceDirs.size,
+            maxSeq = maxOf(merged.maxSeq, knownMaxSeq),
+        )
+    }
+}

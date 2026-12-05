@@ -97,6 +97,28 @@ object Settings : DataStorePreferences(null) {
     // Content source
     val contentSource = intPref("content_source", 0)
 
+    /** WebDAV 同步服务器地址（含路径，如 https://dav.example.com/remote.php/dav/files/user） */
+    val webDavUrl = stringPref("webdav_url", "")
+
+    /** 远端根目录名，默认 ehviewer-pro */
+    val webDavRoot = stringPref("webdav_root", "ehviewer-pro")
+
+    val webDavUser = stringPref("webdav_user", "")
+
+    /** 密码密文（base64），明文只在 AndroidKeyStore 里，见 SyncSecretStore */
+    val webDavPasswordCipher = stringOrNullPref("webdav_password_cipher")
+
+    /** 设备 id：首次同步时生成，同步日志按它分文件 */
+    val webDavDeviceId = stringOrNullPref("webdav_device_id")
+
+    /** 历史同步条数上限 */
+    val webDavHistoryLimit = intPref("webdav_history_limit", 500)
+
+    /** 上一次同步见过的最大的 seq */
+    val webDavMaxSeq = longPref("webdav_max_seq", 0L)
+
+    val webDavLastSyncAt = longPref("webdav_last_sync_at", 0L)
+
     /** hitomi 静态资源域名手填兜底（域名发现失败时用）；空串表示自动发现。 */
     val hitomiDomain = stringPref("hitomi_domain", "")
 
