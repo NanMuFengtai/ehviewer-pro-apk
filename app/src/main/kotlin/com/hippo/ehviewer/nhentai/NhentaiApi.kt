@@ -113,34 +113,28 @@ object NhentaiApi {
         }
     }
 
-    suspend fun list(page: Int, perPage: Int = PER_PAGE): PagedGalleries =
-        nJson.decodeFromString(getText("$BASE/api/v2/galleries", page, mapOf("per_page" to "$perPage")))
+    suspend fun list(page: Int, perPage: Int = PER_PAGE): PagedGalleries = nJson.decodeFromString(getText("$BASE/api/v2/galleries", page, mapOf("per_page" to "$perPage")))
 
-    suspend fun search(query: String, page: Int, sort: String = SORT_DATE): PagedGalleries =
-        nJson.decodeFromString(
-            getText("$BASE/api/v2/search", page, mapOf("query" to query, "sort" to sort)),
-        )
+    suspend fun search(query: String, page: Int, sort: String = SORT_DATE): PagedGalleries = nJson.decodeFromString(
+        getText("$BASE/api/v2/search", page, mapOf("query" to query, "sort" to sort)),
+    )
 
-    suspend fun tagged(tagId: Long, page: Int, sort: String = SORT_DATE): PagedGalleries =
-        nJson.decodeFromString(
-            getText(
-                "$BASE/api/v2/galleries/tagged",
-                page,
-                mapOf("tag_id" to "$tagId", "sort" to sort),
-            ),
-        )
+    suspend fun tagged(tagId: Long, page: Int, sort: String = SORT_DATE): PagedGalleries = nJson.decodeFromString(
+        getText(
+            "$BASE/api/v2/galleries/tagged",
+            page,
+            mapOf("tag_id" to "$tagId", "sort" to sort),
+        ),
+    )
 
     /** 热门接口不给分页，一次返回一页。 */
-    suspend fun popular(): List<GalleryItem> =
-        nJson.decodeFromString(getText("$BASE/api/v2/galleries/popular"))
+    suspend fun popular(): List<GalleryItem> = nJson.decodeFromString(getText("$BASE/api/v2/galleries/popular"))
 
-    suspend fun detail(id: Long): Detail =
-        nJson.decodeFromString(getText("$BASE/api/v2/galleries/$id"))
+    suspend fun detail(id: Long): Detail = nJson.decodeFromString(getText("$BASE/api/v2/galleries/$id"))
 
-    suspend fun tags(type: String = "tag", page: Int = 1, perPage: Int = 100): PagedTags =
-        nJson.decodeFromString(
-            getText("$BASE/api/v2/tags/$type", page, mapOf("per_page" to "$perPage")),
-        )
+    suspend fun tags(type: String = "tag", page: Int = 1, perPage: Int = 100): PagedTags = nJson.decodeFromString(
+        getText("$BASE/api/v2/tags/$type", page, mapOf("per_page" to "$perPage")),
+    )
 
     suspend fun cdn(): Cdn = nJson.decodeFromString(getText("$BASE/api/v2/cdn"))
 
@@ -207,21 +201,18 @@ object NhentaiApi {
         return nJson.decodeFromString(text)
     }
 
-    suspend fun favorites(page: Int, perPage: Int = PER_PAGE): PagedGalleries =
-        nJson.decodeFromString(
-            authedText("$BASE/api/v2/favorites", page = page, params = mapOf("per_page" to "$perPage")),
-        )
+    suspend fun favorites(page: Int, perPage: Int = PER_PAGE): PagedGalleries = nJson.decodeFromString(
+        authedText("$BASE/api/v2/favorites", page = page, params = mapOf("per_page" to "$perPage")),
+    )
 
-    suspend fun favoriteState(galleryId: Long): FavoriteState =
-        nJson.decodeFromString(authedText("$BASE/api/v2/galleries/$galleryId/favorite"))
+    suspend fun favoriteState(galleryId: Long): FavoriteState = nJson.decodeFromString(authedText("$BASE/api/v2/galleries/$galleryId/favorite"))
 
-    suspend fun setFavorite(galleryId: Long, favorited: Boolean): FavoriteState =
-        nJson.decodeFromString(
-            authedText(
-                "$BASE/api/v2/galleries/$galleryId/favorite",
-                method = if (favorited) HttpMethod.Post else HttpMethod.Delete,
-            ),
-        )
+    suspend fun setFavorite(galleryId: Long, favorited: Boolean): FavoriteState = nJson.decodeFromString(
+        authedText(
+            "$BASE/api/v2/galleries/$galleryId/favorite",
+            method = if (favorited) HttpMethod.Post else HttpMethod.Delete,
+        ),
+    )
 
     @Serializable
     private data class RefreshBody(val refresh_token: String)

@@ -37,8 +37,7 @@ data class NhentaiHistoryEntry(
     }
 
     /** 有进度时显示 `读到 13/164`。 */
-    fun progressText(): String? =
-        if (lastPage > 0 && pages > 0) "${lastPage + 1}/$pages" else null
+    fun progressText(): String? = if (lastPage > 0 && pages > 0) "${lastPage + 1}/$pages" else null
 }
 
 /**
@@ -65,7 +64,8 @@ object NhentaiHistory {
         mutex.withLock { loadLocked() }
     }
 
-    fun record(entry: NhentaiHistoryEntry) {        scope.launch {
+    fun record(entry: NhentaiHistoryEntry) {
+        scope.launch {
             mutex.withLock {
                 loadLocked()
                 // 重新打开同一个本子时保留原来的阅读进度

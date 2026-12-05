@@ -56,11 +56,11 @@ import coil3.compose.AsyncImage
 import com.ehviewer.core.i18n.R
 import com.hippo.ehviewer.jm.JmApi
 import com.hippo.ehviewer.jm.JmAuth
+import com.hippo.ehviewer.ui.DrawerHandle
 import com.hippo.ehviewer.ui.Screen
 import com.hippo.ehviewer.ui.destinations.JmDetailScreenDestination
 import com.hippo.ehviewer.ui.destinations.JmFavoriteScreenDestination
 import com.hippo.ehviewer.ui.destinations.JmLoginScreenDestination
-import com.hippo.ehviewer.ui.DrawerHandle
 import com.hippo.ehviewer.ui.screen.SearchBarScreen
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
@@ -242,8 +242,7 @@ fun AnimatedVisibilityScope.JmListScreen(
 /** 「1233797」「JM1233797」「jm 1233797」都算 JM 码；返回 null 表示不是码，走普通搜索。 */
 private val JM_CODE_REGEX = Regex("(?i)^(?:jm)?\\s*0*(\\d{1,9})$")
 
-internal fun parseJmCode(text: String): Long? =
-    JM_CODE_REGEX.matchEntire(text.trim())?.groupValues?.get(1)?.toLongOrNull()?.takeIf { it > 0 }
+internal fun parseJmCode(text: String): Long? = JM_CODE_REGEX.matchEntire(text.trim())?.groupValues?.get(1)?.toLongOrNull()?.takeIf { it > 0 }
 
 @Composable
 private fun Centered(content: @Composable () -> Unit) {

@@ -56,12 +56,12 @@ import com.hippo.ehviewer.util.appendTo
 import com.hippo.ehviewer.util.copyTo
 import com.hippo.ehviewer.util.copyWithSha1
 import com.hippo.ehviewer.util.sha1Hex
+import io.ktor.client.request.header
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.client.statement.request
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
-import io.ktor.client.request.header
 import java.io.File
 import java.util.concurrent.locks.ReentrantReadWriteLock
 import kotlin.concurrent.read
@@ -254,8 +254,7 @@ class SpiderDen(val info: GalleryInfo) {
     }.onSuccess { readPartDir = it }.getOrNull()
 
     /** 分片名沿用 00000001.tmp：PageFileIndex 认得它，清理冗余文件时也会一起带走。 */
-    private fun partFile(index: Int, tag: String = ""): Path? =
-        imagePartDir()?.resolve(perFilename(index, "tmp" + tag))
+    private fun partFile(index: Int, tag: String = ""): Path? = imagePartDir()?.resolve(perFilename(index, "tmp" + tag))
 
     private fun partSize(part: Path): Long = runCatching { part.metadataOrNull()?.size ?: 0L }.getOrDefault(0L)
 

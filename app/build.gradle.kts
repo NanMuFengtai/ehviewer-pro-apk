@@ -19,11 +19,15 @@ val versionBasePatch = 13
 // CI 上推的是单提交快照，没有基准提交的历史，git 调用会失败并让配置缓存报错；
 // 加 -PciBuild 时跳过所有 git 查询，用固定值。
 val ciBuild = providers.gradleProperty("ciBuild").isPresent
-val commitsSinceBase = if (ciBuild) 0 else runCatching {
-    providers.exec {
-        commandLine = "git rev-list --count $versionBaseCommit..HEAD".split(' ')
-    }.standardOutput.asText.get().trim().toInt()
-}.getOrDefault(0)
+val commitsSinceBase = if (ciBuild) {
+    0
+} else {
+    runCatching {
+        providers.exec {
+            commandLine = "git rev-list --count $versionBaseCommit..HEAD".split(' ')
+        }.standardOutput.asText.get().trim().toInt()
+    }.getOrDefault(0)
+}
 val releaseVersion = "1.15.${versionBasePatch + commitsSinceBase}"
 
 val supportedAbis = arrayOf("arm64-v8a", "x86_64", "armeabi-v7a")
@@ -75,18 +79,30 @@ android {
         signingConfigs.getByName("debug") // Secret-free CI snapshots cannot be installed over production.
     }
 
-    val commitSha = if (ciBuild) "cibuild" else providers.exec {
-        commandLine = "git rev-parse --short=7 HEAD".split(' ')
-    }.standardOutput.asText.get().trim()
+    val commitSha = if (ciBuild) {
+        "cibuild"
+    } else {
+        providers.exec {
+            commandLine = "git rev-parse --short=7 HEAD".split(' ')
+        }.standardOutput.asText.get().trim()
+    }
 
-    val commitTime = if (ciBuild) "0" else providers.exec {
-        commandLine = "git log -1 --format=%ct".split(' ')
-    }.standardOutput.asText.get().trim()
+    val commitTime = if (ciBuild) {
+        "0"
+    } else {
+        providers.exec {
+            commandLine = "git log -1 --format=%ct".split(' ')
+        }.standardOutput.asText.get().trim()
+    }
 
-    val repoName = if (ciBuild) "ehviewer-ios" else providers.exec {
-        commandLine = "git remote get-url origin".split(' ')
-    }.standardOutput.asText.get().trim().removePrefix("https://github.com/").removePrefix("git@github.com:")
-        .removeSuffix(".git")
+    val repoName = if (ciBuild) {
+        "ehviewer-ios"
+    } else {
+        providers.exec {
+            commandLine = "git remote get-url origin".split(' ')
+        }.standardOutput.asText.get().trim().removePrefix("https://github.com/").removePrefix("git@github.com:")
+            .removeSuffix(".git")
+    }
 
     val snapshot = !hasProperty("release")
 

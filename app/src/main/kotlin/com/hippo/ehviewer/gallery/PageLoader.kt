@@ -27,8 +27,8 @@ import kotlin.concurrent.write
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -64,6 +64,7 @@ private const val DIAG_EVERY_TICKS = 8
  */
 private const val STALL_TIMEOUT_MS = 25_000L
 internal const val CANCELLED_MESSAGE = "Cancelled"
+
 /**
  * 一次预热铺多少页。
  *
@@ -150,8 +151,7 @@ abstract class PageLoader(val scope: CoroutineScope, val info: GalleryInfo?, sta
     private val downloadSemaphore = Semaphore(DOWNLOAD_SLOTS)
 
     /** 子类下载时套一层，保证同时在飞的页数不超过 [DOWNLOAD_SLOTS]。 */
-    protected suspend fun <T> withDownloadSlot(block: suspend () -> T): T =
-        downloadSemaphore.withPermit { block() }
+    protected suspend fun <T> withDownloadSlot(block: suspend () -> T): T = downloadSemaphore.withPermit { block() }
 
     protected val downloadSlotsFree: Int
         get() = downloadSemaphore.availablePermits
@@ -287,7 +287,7 @@ abstract class PageLoader(val scope: CoroutineScope, val info: GalleryInfo?, sta
         val failures = failCount.merge(index, 1, Int::plus) ?: 1
         val wait = backoffOf(failures)
         retryAt[index] = SystemClock.elapsedRealtime() + wait
-        AppLog.w(TAG, "page ${index + 1} failed ${failures} 次: ${error ?: "unknown"}，${wait}ms 后重试")
+        AppLog.w(TAG, "page ${index + 1} failed $failures 次: ${error ?: "unknown"}，${wait}ms 后重试")
         // 失败时把预览图留下来当底图（钉住引用，缓存移除后仍可用），错误提示叠在上面
         val preview = lock.read { cache[index] }?.takeIf { it.isPreview }
         if (preview != null && preview.pin()) {
@@ -534,8 +534,7 @@ abstract class PageLoader(val scope: CoroutineScope, val info: GalleryInfo?, sta
     }
 
     /** 排序键：当前页之后由近及远；之前的页权重放大，只在名额富余时才补。 */
-    private fun fillPriority(index: Int, anchor: Int): Int =
-        if (index >= anchor) index - anchor else (anchor - index) * 4 + 10_000
+    private fun fillPriority(index: Int, anchor: Int): Int = if (index >= anchor) index - anchor else (anchor - index) * 4 + 10_000
 
     private fun currentAnchor(): Int {
         val prev = prevIndex.load()

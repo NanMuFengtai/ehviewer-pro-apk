@@ -44,12 +44,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.ehviewer.core.i18n.R
+import com.hippo.ehviewer.jm.JmApi
 import com.hippo.ehviewer.jm.JmHistory
 import com.hippo.ehviewer.jm.JmHistoryEntry
-import com.hippo.ehviewer.jm.JmApi
+import com.hippo.ehviewer.ui.DrawerHandle
 import com.hippo.ehviewer.ui.Screen
 import com.hippo.ehviewer.ui.destinations.JmDetailScreenDestination
-import com.hippo.ehviewer.ui.DrawerHandle
 import com.hippo.ehviewer.ui.main.NavigationIcon
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph

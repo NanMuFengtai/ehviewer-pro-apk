@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,12 +25,11 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.NoAccounts
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.foundation.layout.Row
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -72,13 +72,13 @@ import com.ehviewer.core.i18n.R
 import com.ehviewer.core.ui.util.SETNodeGenerator
 import com.ehviewer.core.ui.util.SharedElementBox
 import com.ehviewer.core.ui.util.TransitionsVisibilityScope
+import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.nhentai.NhentaiApi
 import com.hippo.ehviewer.nhentai.NhentaiCdn
 import com.hippo.ehviewer.nhentai.NhentaiDetailCache
 import com.hippo.ehviewer.nhentai.NhentaiHistory
 import com.hippo.ehviewer.nhentai.NhentaiSession
-import com.hippo.ehviewer.Settings
-import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.ui.DrawerHandle
 import com.hippo.ehviewer.ui.Screen
 import com.hippo.ehviewer.ui.destinations.NhentaiAccountScreenDestination
@@ -241,88 +241,90 @@ fun AnimatedVisibilityScope.NhentaiListScreen(
                         NhentaiSignInButton(navigator, Modifier.padding(horizontal = 24.dp))
                     }
                 }
-            } else when {
-                vm.items.isEmpty() && vm.loading -> Centered { CircularProgressIndicator() }
-                vm.items.isEmpty() && error != null -> Centered {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = stringResource(R.string.nhentai_load_failed, error),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            text = stringResource(R.string.action_retry),
-                            modifier = Modifier
-                                .clip(MaterialTheme.shapes.small)
-                                .clickable { vm.reload() }
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                }
-                vm.items.isEmpty() && vm.hasDateFilter -> Centered {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = stringResource(R.string.nhentai_date_empty),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            text = stringResource(R.string.nhentai_date_clear),
-                            modifier = Modifier
-                                .clip(MaterialTheme.shapes.small)
-                                .clickable { vm.clearDateRange() }
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                }
-                vm.items.isEmpty() -> Centered { Text(text = stringResource(R.string.nhentai_empty)) }
-                else -> with(nhentaiListThumbs) {
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(3),
-                        state = gridState,
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        items(vm.items, key = { it.id }) { item ->
-                            NhentaiCard(
-                                item = item,
-                                progress = if (showProgress) progressById[item.id] ?: 0 else 0,
-                            ) {
-                                // 点下去就把详情请求发出去，转场这 200 多毫秒正好用来等它回来，
-                                // 进到详情页通常已经有内容，不用再盯着转圈
-                                NhentaiDetailCache.warm(item.id)
-                                navigator.navigate(NhentaiDetailScreenDestination(NhentaiDetailArgs(item.id)))
-                            }
+            } else {
+                when {
+                    vm.items.isEmpty() && vm.loading -> Centered { CircularProgressIndicator() }
+                    vm.items.isEmpty() && error != null -> Centered {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = stringResource(R.string.nhentai_load_failed, error),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            Text(
+                                text = stringResource(R.string.action_retry),
+                                modifier = Modifier
+                                    .clip(MaterialTheme.shapes.small)
+                                    .clickable { vm.reload() }
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                                color = MaterialTheme.colorScheme.primary,
+                            )
                         }
-                        if (vm.loading) {
-                            item(key = "loading", span = { GridItemSpan(maxLineSpan) }) {
-                                Box(
-                                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                                    contentAlignment = Alignment.Center,
+                    }
+                    vm.items.isEmpty() && vm.hasDateFilter -> Centered {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = stringResource(R.string.nhentai_date_empty),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            Text(
+                                text = stringResource(R.string.nhentai_date_clear),
+                                modifier = Modifier
+                                    .clip(MaterialTheme.shapes.small)
+                                    .clickable { vm.clearDateRange() }
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                    vm.items.isEmpty() -> Centered { Text(text = stringResource(R.string.nhentai_empty)) }
+                    else -> with(nhentaiListThumbs) {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(3),
+                            state = gridState,
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            items(vm.items, key = { it.id }) { item ->
+                                NhentaiCard(
+                                    item = item,
+                                    progress = if (showProgress) progressById[item.id] ?: 0 else 0,
                                 ) {
-                                    CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                                    // 点下去就把详情请求发出去，转场这 200 多毫秒正好用来等它回来，
+                                    // 进到详情页通常已经有内容，不用再盯着转圈
+                                    NhentaiDetailCache.warm(item.id)
+                                    navigator.navigate(NhentaiDetailScreenDestination(NhentaiDetailArgs(item.id)))
                                 }
                             }
-                        } else if (error != null) {
-                            item(key = "load-more-error", span = { GridItemSpan(maxLineSpan) }) {
-                                Box(
-                                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.nhentai_load_failed, error),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier
-                                            .clip(MaterialTheme.shapes.small)
-                                            .clickable { vm.loadMore() }
-                                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                                    )
+                            if (vm.loading) {
+                                item(key = "loading", span = { GridItemSpan(maxLineSpan) }) {
+                                    Box(
+                                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                                    }
+                                }
+                            } else if (error != null) {
+                                item(key = "load-more-error", span = { GridItemSpan(maxLineSpan) }) {
+                                    Box(
+                                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.nhentai_load_failed, error),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier
+                                                .clip(MaterialTheme.shapes.small)
+                                                .clickable { vm.loadMore() }
+                                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        )
+                                    }
                                 }
                             }
                         }

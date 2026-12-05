@@ -96,7 +96,7 @@ class NhentaiListViewModel(val args: NhentaiListArgs) : ViewModel() {
             .getOrNull()
             ?.also {
                 idRange = it
-                AppLog.i(TAG, "时间段 ${dateFrom}~${dateTo} → id ${it.first}..${it.last}")
+                AppLog.i(TAG, "时间段 $dateFrom~$dateTo → id ${it.first}..${it.last}")
             }
     }
 
@@ -145,8 +145,8 @@ class NhentaiListViewModel(val args: NhentaiListArgs) : ViewModel() {
             val newest = items.maxOf { it.id }
             val oldest = items.minOf { it.id }
             when {
-                newest < range.first -> hi = mid        // 整页都比区间旧，往后半段找
-                oldest > range.last -> lo = mid + 1     // 整页都比区间新，往前半段找
+                newest < range.first -> hi = mid // 整页都比区间旧，往后半段找
+                oldest > range.last -> lo = mid + 1 // 整页都比区间新，往前半段找
                 else -> return mid
             }
         }

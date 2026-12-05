@@ -39,12 +39,10 @@ class NhentaiPageLoader(
     private fun extension(index: Int) = NhentaiImages.extensionOf(pathOf(index))
 
     /** 已下载优先，其次阅读缓存。 */
-    private fun sourceOf(index: Int): Path =
-        NhentaiDownloads.localPage(detail.id, index, pathOf(index))
-            ?: NhentaiImages.file(detail.id, index, extension(index))
+    private fun sourceOf(index: Int): Path = NhentaiDownloads.localPage(detail.id, index, pathOf(index))
+        ?: NhentaiImages.file(detail.id, index, extension(index))
 
-    override fun getImageExtension(index: Int): String? =
-        detail.pages.getOrNull(index)?.let { extension(index) }
+    override fun getImageExtension(index: Int): String? = detail.pages.getOrNull(index)?.let { extension(index) }
 
     override fun save(index: Int, file: Path): Boolean = runCatching {
         val source = sourceOf(index)
@@ -93,8 +91,7 @@ class NhentaiPageLoader(
      * 补页按这个跳过在飞的页，才能每轮都挑到真正空闲的页把并发填满；
      * 否则会反复挑中正在下载的那几页、被去重掉，并发永远只有一路。
      */
-    override fun isRequestInFlight(index: Int): Boolean =
-        jobs[index]?.isActive == true || isDecoding(index)
+    override fun isRequestInFlight(index: Int): Boolean = jobs[index]?.isActive == true || isDecoding(index)
 
     /**
      * 看门狗回调：把所有在飞的下载掐掉。

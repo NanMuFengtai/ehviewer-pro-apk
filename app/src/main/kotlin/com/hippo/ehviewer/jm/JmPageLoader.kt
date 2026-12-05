@@ -36,11 +36,9 @@ object JmCache {
         chapters[page.chapterId] = Timed(page)
     }
 
-    suspend fun albumOrLoad(id: Long, force: Boolean = false): JmApi.Album =
-        (if (force) null else album(id)) ?: JmApi.album(id).also(::putAlbum)
+    suspend fun albumOrLoad(id: Long, force: Boolean = false): JmApi.Album = (if (force) null else album(id)) ?: JmApi.album(id).also(::putAlbum)
 
-    suspend fun chapterOrLoad(id: Long, force: Boolean = false): JmApi.ChapterPage =
-        (if (force) null else chapter(id)) ?: JmApi.chapter(id).also(::putChapter)
+    suspend fun chapterOrLoad(id: Long, force: Boolean = false): JmApi.ChapterPage = (if (force) null else chapter(id)) ?: JmApi.chapter(id).also(::putChapter)
 }
 
 /**

@@ -23,7 +23,7 @@ hitomi 已把静态资源域名从 `ltn.hitomi.la` 换成 **`ltn.gold-usergenera
 3. 不为这一个源新建 Gradle 模块，减少构建面。
 
 契约文件（已存在，按它实现，不要改签名；要改先跟我说）：
-- `SourceId.kt`、`SourceModels.kt`、`Source.kt`、`SourceHttp.kt`、`SourceSession.kt`、`SourceError.kt`
+- `SourceId.kt`、`SourceModels.kt`、`Source.kt`、`SourceHttp.kt`、`SourceSession.kt`、`SourceException.kt`
 
 ## 2. 模型映射（hitomi JSON → 契约）
 

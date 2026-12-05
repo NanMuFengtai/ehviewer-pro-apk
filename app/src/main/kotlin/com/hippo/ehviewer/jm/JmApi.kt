@@ -4,6 +4,8 @@ import java.io.IOException
 import java.security.MessageDigest
 import javax.crypto.Cipher
 import javax.crypto.spec.SecretKeySpec
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -11,8 +13,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 private val jmJson = Json {
     ignoreUnknownKeys = true
@@ -134,8 +134,7 @@ object JmApi {
 
     // ---- 请求层 ----
 
-    private fun md5Hex(text: String): String =
-        MessageDigest.getInstance("MD5").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
+    private fun md5Hex(text: String): String = MessageDigest.getInstance("MD5").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
 
     /** 解密接口返回：key = md5(ts + secret) 的字符串，AES-ECB，末尾是 padding 长度。 */
     private fun decrypt(data: String, ts: Long): String {
@@ -240,19 +239,15 @@ object JmApi {
         return jmJson.decodeFromString(getJson("/categories/filter", params))
     }
 
-    suspend fun album(albumId: Long): Album =
-        jmJson.decodeFromString(getJson("/album", mapOf("id" to "$albumId")))
+    suspend fun album(albumId: Long): Album = jmJson.decodeFromString(getJson("/album", mapOf("id" to "$albumId")))
 
-    suspend fun chapter(chapterId: Long): ChapterPage =
-        jmJson.decodeFromString(getJson("/chapter", mapOf("id" to "$chapterId")))
+    suspend fun chapter(chapterId: Long): ChapterPage = jmJson.decodeFromString(getJson("/chapter", mapOf("id" to "$chapterId")))
 
     /** 图片来源：图床 + /media/photos/<章节id>/<文件名>。 */
-    fun imageCandidates(chapterId: Long, fileName: String): List<String> =
-        imageHosts.map { "https://$it/media/photos/$chapterId/$fileName" }
+    fun imageCandidates(chapterId: Long, fileName: String): List<String> = imageHosts.map { "https://$it/media/photos/$chapterId/$fileName" }
 
     /** 封面：/media/albums/<本子id>.jpg */
-    fun coverCandidates(albumId: Long): List<String> =
-        imageHosts.map { "https://$it/media/albums/$albumId.jpg" }
+    fun coverCandidates(albumId: Long): List<String> = imageHosts.map { "https://$it/media/albums/$albumId.jpg" }
 
     /**
      * 图片被打乱成几段（数值 = 段数），0 表示没打乱。
@@ -423,5 +418,4 @@ object JmApi {
         val total = obj["total"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
         return CommentPage(list, total)
     }
-
 }

@@ -9,3 +9,8 @@
 docs/** linguist-documentation=true
 **/build/** linguist-generated=true
 **/target/** linguist-generated=true
+
+# 仓库内统一存 LF，任何人 checkout 出来都是 LF。
+# 背景：曾有 6 个 .kt 文件按 CRLF 入库，导致 CI（Linux）与 Windows 本地的
+# spotlessCheck 各判一批文件违规；钉死之后两边一致。
+* text=auto eol=lf

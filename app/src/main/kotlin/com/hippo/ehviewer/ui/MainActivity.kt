@@ -28,18 +28,25 @@ import android.view.View
 import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
@@ -49,13 +56,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Label
 import androidx.compose.material.icons.filled.Download
@@ -90,8 +90,8 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.currentCompositeKeyHashCode
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -107,7 +107,6 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -115,6 +114,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
@@ -139,38 +139,38 @@ import com.ehviewer.core.util.withIOContext
 import com.hippo.ehviewer.EhApplication.Companion.initialized
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.Sites
-import com.hippo.ehviewer.ui.main.SITE_SWITCH_ANIMATION_MS
-import com.hippo.ehviewer.ui.main.SiteAccent
 import com.hippo.ehviewer.client.data.ListUrlBuilder
 import com.hippo.ehviewer.client.parser.GalleryDetailUrlParser
 import com.hippo.ehviewer.client.parser.GalleryPageUrlParser
 import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.download.DownloadService
 import com.hippo.ehviewer.download.downloadLocation
+import com.hippo.ehviewer.nhentai.NhentaiApi
 import com.hippo.ehviewer.ui.destinations.DownloadScreenDestination
 import com.hippo.ehviewer.ui.destinations.DownloadsScreenDestination
 import com.hippo.ehviewer.ui.destinations.FavouritesScreenDestination
 import com.hippo.ehviewer.ui.destinations.HistoryScreenDestination
 import com.hippo.ehviewer.ui.destinations.HomePageScreenDestination
+import com.hippo.ehviewer.ui.destinations.JmFavoriteScreenDestination
+import com.hippo.ehviewer.ui.destinations.JmHistoryScreenDestination
+import com.hippo.ehviewer.ui.destinations.JmListScreenDestination
+import com.hippo.ehviewer.ui.destinations.NhentaiDownloadsScreenDestination
+import com.hippo.ehviewer.ui.destinations.NhentaiHistoryScreenDestination
+import com.hippo.ehviewer.ui.destinations.NhentaiListScreenDestination
+import com.hippo.ehviewer.ui.destinations.NhentaiTagsScreenDestination
 import com.hippo.ehviewer.ui.destinations.ProgressScreenDestination
 import com.hippo.ehviewer.ui.destinations.SettingsScreenDestination
 import com.hippo.ehviewer.ui.destinations.SignInScreenDestination
 import com.hippo.ehviewer.ui.destinations.SubscriptionScreenDestination
 import com.hippo.ehviewer.ui.destinations.ToplistScreenDestination
 import com.hippo.ehviewer.ui.destinations.WhatshotScreenDestination
-import com.hippo.ehviewer.ui.destinations.NhentaiListScreenDestination
-import com.hippo.ehviewer.ui.destinations.JmListScreenDestination
-import com.hippo.ehviewer.ui.destinations.JmFavoriteScreenDestination
-import com.hippo.ehviewer.ui.destinations.JmHistoryScreenDestination
-import com.hippo.ehviewer.ui.destinations.NhentaiTagsScreenDestination
-import com.hippo.ehviewer.ui.destinations.NhentaiHistoryScreenDestination
-import com.hippo.ehviewer.ui.destinations.NhentaiDownloadsScreenDestination
-import com.hippo.ehviewer.nhentai.NhentaiApi
+import com.hippo.ehviewer.ui.main.SITE_SWITCH_ANIMATION_MS
+import com.hippo.ehviewer.ui.main.SiteAccent
 import com.hippo.ehviewer.ui.main.SiteSwitcher
-import com.hippo.ehviewer.ui.screen.nhentai.NhentaiListArgs
 import com.hippo.ehviewer.ui.screen.asDst
 import com.hippo.ehviewer.ui.screen.asDstWith
 import com.hippo.ehviewer.ui.screen.navWithUrl
+import com.hippo.ehviewer.ui.screen.nhentai.NhentaiListArgs
 import com.hippo.ehviewer.ui.settings.showNewVersion
 import com.hippo.ehviewer.ui.tools.DialogState
 import com.hippo.ehviewer.ui.tools.awaitConfirmationOrCancel
@@ -188,9 +188,9 @@ import com.ramcosta.composedestinations.spec.Direction
 import com.ramcosta.composedestinations.utils.currentDestinationAsState
 import com.ramcosta.composedestinations.utils.rememberDestinationsNavigator
 import eu.kanade.tachiyomi.util.view.setSecureScreen
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -518,57 +518,57 @@ class MainActivity : AppCompatActivity() {
                                             ),
                                         ),
                                 ) {
-                                Column(
-                                    modifier = Modifier.verticalScroll(scrollState)
-                                        .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Bottom)),
-                                ) {
-                                    Image(
-                                        painter = painterResource(id = com.hippo.ehviewer.R.drawable.sadpanda_low_poly),
-                                        contentDescription = null,
-                                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                                        contentScale = ContentScale.FillWidth,
-                                    )
-                                    SiteSwitcher(
-                                        site = visualSite,
-                                        onSwitch = { target ->
-                                            if (target != site) {
-                                                // 只先动 visuals：胶囊滑过去、底色渐变，设置本身等动画结束再写
-                                                visualSite = target
-                                                switchSiteJob?.cancel()
-                                                switchSiteJob = scope.launch {
-                                                    delay(SITE_SWITCH_ANIMATION_MS)
-                                                    Settings.contentSource.value = target
-                                                    navigator.navigate(navItemsOf(target)[0].direction)
-                                                    // 给抽屉里的导航项留一点切换时间，再整块收起
-                                                    delay(240)
-                                                    navDrawerState.close()
+                                    Column(
+                                        modifier = Modifier.verticalScroll(scrollState)
+                                            .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Bottom)),
+                                    ) {
+                                        Image(
+                                            painter = painterResource(id = com.hippo.ehviewer.R.drawable.sadpanda_low_poly),
+                                            contentDescription = null,
+                                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                                            contentScale = ContentScale.FillWidth,
+                                        )
+                                        SiteSwitcher(
+                                            site = visualSite,
+                                            onSwitch = { target ->
+                                                if (target != site) {
+                                                    // 只先动 visuals：胶囊滑过去、底色渐变，设置本身等动画结束再写
+                                                    visualSite = target
+                                                    switchSiteJob?.cancel()
+                                                    switchSiteJob = scope.launch {
+                                                        delay(SITE_SWITCH_ANIMATION_MS)
+                                                        Settings.contentSource.value = target
+                                                        navigator.navigate(navItemsOf(target)[0].direction)
+                                                        // 给抽屉里的导航项留一点切换时间，再整块收起
+                                                        delay(240)
+                                                        navDrawerState.close()
+                                                    }
                                                 }
+                                            },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 20.dp, vertical = 8.dp),
+                                        )
+                                        // 直接按视觉站点渲染：不做交叉淡化，避免新旧两组列表半透明叠在一起发白
+                                        Column {
+                                            navItemsOf(visualSite).forEach { entry ->
+                                                NavigationDrawerItem(
+                                                    label = {
+                                                        Text(text = stringResource(id = entry.label))
+                                                    },
+                                                    selected = currentDestination == entry.direction,
+                                                    onClick = {
+                                                        navigator.navigate(entry.direction)
+                                                        closeDrawer()
+                                                    },
+                                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                                    icon = {
+                                                        Icon(imageVector = entry.icon, contentDescription = null)
+                                                    },
+                                                )
                                             }
-                                        },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 20.dp, vertical = 8.dp),
-                                    )
-                                    // 直接按视觉站点渲染：不做交叉淡化，避免新旧两组列表半透明叠在一起发白
-                                    Column {
-                                        navItemsOf(visualSite).forEach { entry ->
-                                            NavigationDrawerItem(
-                                                label = {
-                                                    Text(text = stringResource(id = entry.label))
-                                                },
-                                                selected = currentDestination == entry.direction,
-                                                onClick = {
-                                                    navigator.navigate(entry.direction)
-                                                    closeDrawer()
-                                                },
-                                                modifier = Modifier.padding(horizontal = 12.dp),
-                                                icon = {
-                                                    Icon(imageVector = entry.icon, contentDescription = null)
-                                                },
-                                            )
                                         }
                                     }
-                                }
                                 }
                             }
                         },

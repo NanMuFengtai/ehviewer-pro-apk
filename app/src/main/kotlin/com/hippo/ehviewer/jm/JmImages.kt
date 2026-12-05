@@ -39,8 +39,7 @@ object JmImages {
     fun pageFile(albumId: Long, chapterId: Long, index: Int): Path = dir(albumId, chapterId) / "${index + 1}.jpg"
 
     /** 原图（打乱的）先落个临时文件，处理完删掉。**每页一个**，否则并发时会互相覆盖。 */
-    private fun rawFile(albumId: Long, chapterId: Long, index: Int): Path =
-        dir(albumId, chapterId) / "raw_$index.bin"
+    private fun rawFile(albumId: Long, chapterId: Long, index: Int): Path = dir(albumId, chapterId) / "raw_$index.bin"
 
     fun coverFile(albumId: Long): Path = root / "$albumId" / "cover.jpg"
 

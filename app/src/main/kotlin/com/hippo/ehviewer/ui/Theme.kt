@@ -61,25 +61,23 @@ private typealias Ty = AnimatedContentTransitionScope<NavBackStackEntry>
  * 位移只占屏宽的 1/8，够表达层级，又不会让两页同时移动很远——那是掉帧的主要来源。
  */
 @Composable
-fun rememberEhNavAnim(): NavHostAnimatedDestinationStyle {
-    return remember {
-        val enter = tween<IntOffset>(durationMillis = 220, easing = FastOutSlowInEasing)
-        val exit = tween<IntOffset>(durationMillis = 180, easing = FastOutSlowInEasing)
-        val fadeInSpec = tween<Float>(durationMillis = 200, easing = FastOutSlowInEasing)
-        val fadeOutSpec = tween<Float>(durationMillis = 150, easing = FastOutSlowInEasing)
-        object : NavHostAnimatedDestinationStyle() {
-            override val enterTransition: Ty.() -> EnterTransition = {
-                slideInHorizontally(enter) { width -> width / 8 } + fadeIn(fadeInSpec)
-            }
-            override val exitTransition: Ty.() -> ExitTransition = {
-                slideOutHorizontally(exit) { width -> -width / 16 } + fadeOut(fadeOutSpec)
-            }
-            override val popEnterTransition: Ty.() -> EnterTransition = {
-                slideInHorizontally(enter) { width -> -width / 8 } + fadeIn(fadeInSpec)
-            }
-            override val popExitTransition: Ty.() -> ExitTransition = {
-                slideOutHorizontally(exit) { width -> width / 16 } + fadeOut(fadeOutSpec)
-            }
+fun rememberEhNavAnim(): NavHostAnimatedDestinationStyle = remember {
+    val enter = tween<IntOffset>(durationMillis = 220, easing = FastOutSlowInEasing)
+    val exit = tween<IntOffset>(durationMillis = 180, easing = FastOutSlowInEasing)
+    val fadeInSpec = tween<Float>(durationMillis = 200, easing = FastOutSlowInEasing)
+    val fadeOutSpec = tween<Float>(durationMillis = 150, easing = FastOutSlowInEasing)
+    object : NavHostAnimatedDestinationStyle() {
+        override val enterTransition: Ty.() -> EnterTransition = {
+            slideInHorizontally(enter) { width -> width / 8 } + fadeIn(fadeInSpec)
+        }
+        override val exitTransition: Ty.() -> ExitTransition = {
+            slideOutHorizontally(exit) { width -> -width / 16 } + fadeOut(fadeOutSpec)
+        }
+        override val popEnterTransition: Ty.() -> EnterTransition = {
+            slideInHorizontally(enter) { width -> -width / 8 } + fadeIn(fadeInSpec)
+        }
+        override val popExitTransition: Ty.() -> ExitTransition = {
+            slideOutHorizontally(exit) { width -> width / 16 } + fadeOut(fadeOutSpec)
         }
     }
 }

@@ -28,8 +28,7 @@ object JmHttp {
         val setCookies: List<String>,
     )
 
-    fun getText(url: String, headers: Map<String, String>): String =
-        getBytes(url, headers).toString(Charsets.UTF_8)
+    fun getText(url: String, headers: Map<String, String>): String = getBytes(url, headers).toString(Charsets.UTF_8)
 
     fun getBytes(url: String, headers: Map<String, String>): ByteArray {
         val result = request(url, headers)

@@ -38,8 +38,7 @@ suspend inline fun <T> useEhPageLoader(
 
                 override fun onRequest(index: Int, force: Boolean, orgImg: Boolean) = queen.request(index, force, orgImg)
 
-                override suspend fun loadPreview(index: Int): Image? =
-                    if (queen.isPageFinished(index)) null else queen.loadPreviewImage(index)
+                override suspend fun loadPreview(index: Int): Image? = if (queen.isPageFinished(index)) null else queen.loadPreviewImage(index)
             },
         ).apply {
             val listener = object : OnSpiderListener {

@@ -51,7 +51,10 @@ data class NhentaiDownload(
  * 下载一条是一个协程，逐页拉、断点续：已存在的页直接跳过。
  */
 object NhentaiDownloads {
-    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
     private val root: Path = appCtx.filesDir.toOkioPath() / "nhentai" / "downloads"
     private val indexFile = appCtx.filesDir.toOkioPath().resolve("nhentai/downloads.json").toFile()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -68,16 +71,13 @@ object NhentaiDownloads {
         mutex.withLock { loadLocked() }
     }
 
-    fun pageFile(id: Long, index: Int, path: String): Path =
-        root / "$id" / "${index + 1}.${NhentaiImages.extensionOf(path)}"
+    fun pageFile(id: Long, index: Int, path: String): Path = root / "$id" / "${index + 1}.${NhentaiImages.extensionOf(path)}"
 
     /** 已下载到本地的这一页；没有就是 null。 */
-    fun localPage(id: Long, index: Int, path: String): Path? =
-        pageFile(id, index, path).takeIf { it.exists() }
+    fun localPage(id: Long, index: Int, path: String): Path? = pageFile(id, index, path).takeIf { it.exists() }
 
     /** 下载完整的一本（离线阅读时用它，不再请求接口）。 */
-    fun completedDetail(id: Long): NhentaiApi.Detail? =
-        mutableItems.value.firstOrNull { it.id == id && it.completed }?.detail
+    fun completedDetail(id: Long): NhentaiApi.Detail? = mutableItems.value.firstOrNull { it.id == id && it.completed }?.detail
 
     fun isDownloading(id: Long): Boolean = synchronized(jobs) { jobs[id]?.isActive == true }
 

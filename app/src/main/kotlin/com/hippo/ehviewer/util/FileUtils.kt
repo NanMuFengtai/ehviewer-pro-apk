@@ -30,8 +30,8 @@ import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.io.Sink
-import okio.buffer
 import okio.Path
+import okio.buffer
 
 object FileUtils {
     // Workaround for filename length limit on some devices

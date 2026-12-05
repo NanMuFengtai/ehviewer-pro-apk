@@ -63,12 +63,12 @@ import com.hippo.ehviewer.jm.JmDownloader
 import com.hippo.ehviewer.jm.JmFavorites
 import com.hippo.ehviewer.jm.JmHistory
 import com.hippo.ehviewer.jm.JmHistoryEntry
+import com.hippo.ehviewer.ui.DrawerHandle
 import com.hippo.ehviewer.ui.Screen
 import com.hippo.ehviewer.ui.destinations.JmCommentsScreenDestination
 import com.hippo.ehviewer.ui.destinations.JmListScreenDestination
 import com.hippo.ehviewer.ui.destinations.JmLoginScreenDestination
 import com.hippo.ehviewer.ui.destinations.ReaderScreenDestination
-import com.hippo.ehviewer.ui.DrawerHandle
 import com.hippo.ehviewer.ui.main.NavigationIcon
 import com.hippo.ehviewer.ui.reader.ReaderScreenArgs
 import com.ramcosta.composedestinations.annotation.Destination
@@ -225,7 +225,6 @@ fun AnimatedVisibilityScope.JmDetailScreen(
             }
         }
     }
-
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -557,4 +556,3 @@ private fun formatCount(raw: String): String {
         else -> value.toString()
     }
 }
-
