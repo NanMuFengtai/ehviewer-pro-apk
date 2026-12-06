@@ -126,6 +126,7 @@ import com.hippo.ehviewer.ui.Screen
 import com.hippo.ehviewer.ui.confirmRemoveDownloadRange
 import com.hippo.ehviewer.ui.main.DownloadCard
 import com.hippo.ehviewer.ui.main.GalleryInfoGridItem
+import com.hippo.ehviewer.ui.navToDetail
 import com.hippo.ehviewer.ui.navToReader
 import com.hippo.ehviewer.ui.showMoveDownloadLabelList
 import com.hippo.ehviewer.ui.tools.DialogState
@@ -299,6 +300,17 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
 
     LaunchedEffect(filterState) {
         searchBarOffsetY = 0
+    }
+
+    // 选中的标签不存在了（标签被删 / 库被重建）就把过滤回「全部」，
+    // 否则整页会被一个查不到的标签滤成空，看起来像「什么都没下载」
+    LaunchedEffect(DownloadManager.isInitialized, DownloadManager.labelList.size, filterState.label) {
+        if (DownloadManager.isInitialized &&
+            shouldResetLabel(filterState.label, DownloadManager.labelList.map { it.label }.toSet())
+        ) {
+            Settings.recentDownloadLabel.value = ""
+            filterState = filterState.copy(label = "")
+        }
     }
 
     ProvideSideSheetContent { drawerState ->
@@ -689,7 +701,7 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
                     items(list, key = { it.gid }) { info ->
                         GalleryInfoGridItem(
                             onClick = ::onItemClick.partially1(info),
-                            onLongClick = { navigate(info.galleryInfo.asDst()) },
+                            onLongClick = { navToDetail(info.galleryInfo) },
                             info = info,
                             modifier = Modifier.thenIf(animateItems) { animateItem() },
                             showLanguage = false,
@@ -722,7 +734,7 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
                                     }
                                 },
                                 onThumbClick = {
-                                    navigate(info.galleryInfo.asDst())
+                                    navToDetail(info.galleryInfo)
                                 },
                                 onLongClick = {
                                     checkedInfoMap[info.gid] = info

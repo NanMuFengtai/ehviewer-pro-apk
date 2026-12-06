@@ -539,7 +539,7 @@ internal suspend fun EhDatabase.loadDownloadInfo(): List<DownloadInfo> {
     val galleries = rows.groupBy { it.site }
         .flatMap { (site, group) -> galleryDao().listByGids(site, group.map { it.gid }) }
         .associateBy { it.site to it.gid }
-    return rows.mapNotNull { row ->
+    val assembled = rows.mapNotNull { row ->
         val key = row.site to row.gid
         val gallery = galleries[key] ?: return@mapNotNull null
         DownloadInfo(
@@ -549,6 +549,17 @@ internal suspend fun EhDatabase.loadDownloadInfo(): List<DownloadInfo> {
             downloadInfo = row.toEntity(),
         )
     }
+    // 有下载行但配不到 GALLERIES（(site,gid) 对不上）时这里会丢行；不记日志的话
+    // 界面上只是「下载页少了几本」，查起来只能翻库。下载页空列表排查先看这一行。
+    if (assembled.size != rows.size) {
+        logcat("EhDB") {
+            "loadDownloadInfo: dropped ${rows.size - assembled.size}/${rows.size} rows " +
+                "(no GALLERIES match for site+gid: " +
+                rows.filter { (it.site to it.gid) !in galleries }.joinToString { "${it.site}:${it.gid}" } +
+                ")"
+        }
+    }
+    return assembled
 }
 
 private fun DownloadInfo.settleTransientState() {

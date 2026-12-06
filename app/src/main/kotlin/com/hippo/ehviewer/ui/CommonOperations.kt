@@ -63,8 +63,14 @@ import com.hippo.ehviewer.download.DownloadService
 import com.hippo.ehviewer.download.downloadDir
 import com.hippo.ehviewer.download.downloadLocation
 import com.hippo.ehviewer.download.tempDownloadDir
+import com.hippo.ehviewer.ui.destinations.HitomiDetailScreenDestination
+import com.hippo.ehviewer.ui.destinations.HtmangaDetailScreenDestination
+import com.hippo.ehviewer.ui.destinations.PicacgDetailScreenDestination
 import com.hippo.ehviewer.ui.destinations.ReaderScreenDestination
 import com.hippo.ehviewer.ui.reader.ReaderScreenArgs
+import com.hippo.ehviewer.ui.screen.asDst
+import com.hippo.ehviewer.ui.screen.hitomi.HitomiDetailArgs
+import com.hippo.ehviewer.ui.screen.htmanga.HtmangaDetailArgs
 import com.hippo.ehviewer.ui.tools.DialogState
 import com.hippo.ehviewer.ui.tools.awaitConfirmationOrCancel
 import com.hippo.ehviewer.ui.tools.awaitResult
@@ -377,14 +383,12 @@ context(_: DestinationsNavigator)
 fun navToReader(info: BaseGalleryInfo, page: Int = -1) {
     // 下载页/详情页都可能给出非 E 站的条目：按站点挑对应的阅读器参数。
     // 以前一律当 E 站（Gallery），多源下载的书点开就是 E 站阅读器，报 ptoken 错误。
-    // 优先拿 GalleryInfo.gidText：下载页传进来的常常是 DownloadInfo（不是 GalleryEntity），
-    // 强转会失败并退回 15 位前缀，拿那个 id 去请求/读本地都会失配
-    val gidText = info.gidText ?: (info as? com.ehviewer.core.database.model.GalleryEntity)?.gidText
+    val gidText = picacgGalleryId(info)
     val args = when (info.site) {
         SiteKey.HITOMI -> ReaderScreenArgs.Hitomi(info.gid.toString(), page.coerceAtLeast(0))
         SiteKey.HTMANGA -> ReaderScreenArgs.Htmanga(info.gid.toString(), page.coerceAtLeast(0))
         SiteKey.PICACG -> ReaderScreenArgs.Picacg(
-            gidText ?: com.ehviewer.core.source.picacg.PicacgId.prefixOf(info.gid),
+            gidText.orEmpty(),
             chapter = "1",
             page = page.coerceAtLeast(0),
         )
@@ -392,6 +396,35 @@ fun navToReader(info: BaseGalleryInfo, page: Int = -1) {
     }
     navToReader(args)
 }
+
+/**
+ * 按站点打开详情页（下载页缩略图/长按、列表项都用它）。
+ *
+ * 以前这里是 `info.asDst()`，写死 E 站详情页：picacg/hitomi/htmanga 的条目点进去会走
+ * `EhEngine.getGalleryDetail`，拿非 E 的 id 去请求必然 404（质检实测）。E 站保持原样。
+ */
+context(nav: DestinationsNavigator)
+fun navToDetail(info: BaseGalleryInfo) {
+    val gidText = picacgGalleryId(info)
+    when (info.site) {
+        SiteKey.HITOMI -> nav.navigate(HitomiDetailScreenDestination(HitomiDetailArgs(info.gid.toString())))
+        SiteKey.HTMANGA -> nav.navigate(HtmangaDetailScreenDestination(HtmangaDetailArgs(info.gid.toString())))
+        SiteKey.PICACG -> nav.navigate(
+            PicacgDetailScreenDestination(gidText.orEmpty()),
+        )
+        else -> nav.navigate(info.asDst())
+    }
+}
+
+/**
+ * picacg 的真实 id：优先 `gidText`（完整 24 位十六进制），没有才退回 60 bit 前缀。
+ *
+ * `gidText` 在 `GalleryInfo` 接口上（默认 null），所以 DownloadInfo / BaseGalleryInfo 快照都能拿到；
+ * 只取 `GalleryEntity` 会漏掉下载页传进来的 DownloadInfo，退化成前缀就没法请求/匹配本地文件。
+ */
+fun picacgGalleryId(info: BaseGalleryInfo): String? = info.gidText ?: picacgIdPrefix(info.gid)
+
+private fun picacgIdPrefix(gid: Long): String? = if (gid == 0L) null else com.ehviewer.core.source.picacg.PicacgId.prefixOf(gid)
 
 context(_: DestinationsNavigator)
 fun navToReader(path: String) = navToReader(ReaderScreenArgs.Archive(path))
