@@ -1,6 +1,7 @@
 # iOS 多源下载：可行性评估与实施方案
 
-状态：**只评估，不写实现**（2026-12-06，分支 `feat/ios-download-plan`，基于 main `b518a65`）。
+状态：**只评估，不写实现**（2026-12-06，分支 `feat/ios-download-plan`，基于 main `b518a65`；
+判据修复与本文档一起跑的 `run 47643755731` SUCCESS，`ALIVE=23 / GONE=0`）。
 Android 侧 M1 已落地（`SourceDownloader` + `pages.json` + 下载目录），这份文档回答：iOS 要怎么对位。
 
 ---
