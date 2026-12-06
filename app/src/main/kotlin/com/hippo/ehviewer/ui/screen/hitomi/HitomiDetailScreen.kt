@@ -27,7 +27,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,9 +37,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.ehviewer.core.model.SiteKey
 import com.ehviewer.core.source.SourceGallery
 import com.ehviewer.core.source.SourceGalleryDetail
 import com.ehviewer.core.source.SourceTag
+import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.ui.DrawerHandle
 import com.hippo.ehviewer.ui.LocalSnackBarHostState
 import com.hippo.ehviewer.ui.Screen
@@ -48,6 +52,7 @@ import com.hippo.ehviewer.ui.reader.ReaderScreenArgs
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
 @Destination<RootGraph>
@@ -63,6 +68,13 @@ fun AnimatedVisibilityScope.HitomiDetailScreen(
     val snackbar = LocalSnackBarHostState.current
     val detail = vm.detail
     val error = vm.error
+    // 进度走 Room 的 Flow：从阅读器退回来按钮立刻变「續讀 N」，不用重新拉详情
+    val gid = remember(args.id) { args.id.toLongOrNull() }
+    val savedPage by remember(gid) {
+        if (gid == null) flowOf(0) else EhDB.getReadProgressFlow(SiteKey.HITOMI, gid)
+    }.collectAsState(0)
+    val pageCount = detail?.pages?.size ?: 0
+    val startPage = savedPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
 
     when {
         detail == null && vm.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -101,6 +113,7 @@ fun AnimatedVisibilityScope.HitomiDetailScreen(
             onUnsupported = { what ->
                 scope.launch { snackbar.showSnackbar(what) }
             },
+            startPage = startPage,
         )
     }
 }
@@ -125,6 +138,7 @@ private fun HitomiDetailContent(
     onTag: (SourceTag) -> Unit,
     onRead: (Int) -> Unit,
     onUnsupported: (String) -> Unit,
+    startPage: Int,
 ) {
     val gallery = detail.gallery
     LazyColumn(
@@ -221,12 +235,12 @@ private fun HitomiDetailContent(
                     Text(text = "收藏")
                 }
                 Button(
-                    onClick = { onRead(0) },
+                    onClick = { onRead(startPage) },
                     enabled = detail.pages.isNotEmpty(),
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(),
                 ) {
-                    Text(text = "閱讀")
+                    Text(text = if (startPage > 0) "續讀 ${startPage + 1}" else "閱讀")
                 }
             }
         }

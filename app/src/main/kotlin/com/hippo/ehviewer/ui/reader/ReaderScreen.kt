@@ -115,6 +115,7 @@ import com.hippo.ehviewer.ui.theme.EhTheme
 import com.hippo.ehviewer.ui.tools.DialogState
 import com.hippo.ehviewer.ui.tools.awaitInputText
 import com.hippo.ehviewer.ui.tools.dialog
+import com.hippo.ehviewer.util.AppLog
 import com.hippo.ehviewer.util.displayString
 import com.hippo.ehviewer.util.hasAds
 import com.ramcosta.composedestinations.annotation.Destination
@@ -224,7 +225,17 @@ fun AnimatedVisibilityScope.ReaderScreen(args: ReaderScreenArgs, navigator: Dest
                                 cont.resume(loader.right())
                                 awaitCancellation()
                             }
-                        }.let { left -> cont.resume(left) }
+                        }.let { result ->
+                            // 阅读器交出去之后（第一次 resume 之后）再抛异常，不能拿来二次 resume，
+                            // 否则 double-resume 会把整个进程带崩；这种只能记日志。
+                            if (cont.isActive) {
+                                cont.resume(result)
+                            } else {
+                                result.leftOrNull()?.let {
+                                    AppLog.w("ReaderScreen", "loader failed after handoff", it)
+                                }
+                            }
+                        }
                     }
                 }
             }

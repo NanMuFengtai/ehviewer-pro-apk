@@ -1,14 +1,17 @@
 package com.hippo.ehviewer.hitomi
 
+import com.ehviewer.core.database.model.GalleryEntity
 import com.ehviewer.core.files.delete
 import com.ehviewer.core.files.exists
 import com.ehviewer.core.files.sendTo
+import com.ehviewer.core.model.GalleryInfo.Companion.NOT_FAVORITED
 import com.ehviewer.core.model.SiteKey
 import com.ehviewer.core.source.SourceGalleryDetail
 import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.gallery.PageLoader
 import com.hippo.ehviewer.image.ImageSource
 import com.hippo.ehviewer.image.PathSource
+import com.hippo.ehviewer.util.AppLog
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -19,6 +22,8 @@ import okio.Path
 
 /** 在飞 + 排队的请求上限，网络卡死时不能无限堆协程。 */
 private const val MAX_QUEUED_REQUESTS = 12
+
+private const val TAG = "HitomiPageLoader"
 
 /**
  * hitomi 的阅读器页加载器。
@@ -40,7 +45,7 @@ class HitomiPageLoader(
     override val title: String
         get() = detail.gallery.title.ifBlank { "hitomi #${detail.gallery.id}" }
 
-    override val autoSaveProgress: Boolean get() = false
+    override val autoSaveProgress: Boolean get() = true
 
     override val supportsManualRefresh: Boolean get() = true
 
@@ -49,11 +54,44 @@ class HitomiPageLoader(
     /**
      * hitomi 没有账号也没有网络历史接口，进度直接落 Room（site=hitomi）。
      * 基类的 saveProgress 只在 info != null 时写库，这里 info 是 null，所以必须自己落。
+     *
+     * [autoSaveProgress] 打开：翻一屏就写一次，阅读器被系统杀掉也不会丢进度。
+     *
+     * 注意 PROGRESS 的 (SITE, GID) 外键指向 GALLERIES：hitomi 的这本没进元数据表时，
+     * 直接 upsert PROGRESS 会抛 SQLiteConstraintException，所以先补一行最小元数据。
+     * 写库失败只记日志，绝不让它把阅读器（和它的 coroutineScope）带崩。
      */
     override fun saveReadProgress(index: Int) {
         val gid = galleryId.toLongOrNull() ?: return
-        scope.launch { EhDB.putReadProgress(SiteKey.HITOMI, gid, index) }
+        scope.launch {
+            runCatching {
+                if (!EhDB.syncGalleryExists(SiteKey.HITOMI, gid)) {
+                    EhDB.putGalleryInfo(galleryRow(gid))
+                }
+                EhDB.putReadProgress(SiteKey.HITOMI, gid, index)
+            }.onFailure {
+                AppLog.w(TAG, "save progress $gid=$index failed", it)
+            }
+        }
     }
+
+    /** PROGRESS 外键需要的最小 GALLERIES 行；标题/页数在重新读这本时还能用上。 */
+    private fun galleryRow(gid: Long) = GalleryEntity(
+        gid = gid,
+        token = galleryId,
+        title = detail.gallery.title.ifBlank { "hitomi #$gid" },
+        titleJpn = null,
+        thumbKey = null,
+        category = 0,
+        posted = null,
+        uploader = null,
+        rating = 0f,
+        simpleTags = null,
+        pages = detail.pages.size,
+        simpleLanguage = null,
+        favoriteSlot = NOT_FAVORITED,
+        site = SiteKey.HITOMI,
+    )
 
     override fun save(index: Int, file: Path): Boolean = runCatching {
         val source = HitomiImages.pageFile(galleryId, index)
