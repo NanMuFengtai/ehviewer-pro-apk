@@ -516,6 +516,8 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
             galleryId = s.id,
             title = s.title,
             pageRefs = s.pages,
+            // 离线对照组：不许读本地文件，只能走网络（断了就该报错）
+            allowLocalFiles = route != "hitomi-net-offline",
             // 返回详情（进阅读器前记了父页面）；从冒烟直接进阅读器时回主列表
             onBack = {
                 screen = readerParent ?: Screen.Main

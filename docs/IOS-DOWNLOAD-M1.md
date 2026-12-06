@@ -80,7 +80,7 @@ Android 还没挪，所以这批**不复制类型**：直接吃 core 已有的 `
 |---|---|---|
 | `download-hitomi` | 正常 | 下 4383139（6 页）→ 进阅读器；日志有 `[download] resume 0/6`…`[download] done …6/6` |
 | `hitomi-read-local` | `DSH_SMOKE_OFFLINE=1` | 页表来自 `pages.json`、每页带 `localPath` → **图照常出** |
-| `hitomi-net-offline` | `DSH_SMOKE_OFFLINE=1` | 同样断网、同样页表，但**不带** `localPath` → 应该报错（对照组，证明离线开关真在拦） |
+| `hitomi-net-offline` | `DSH_SMOKE_OFFLINE=1` | 同样断网、同样页表，但 `ReaderScreen(allowLocalFiles=false)` → 只能走网络 → 应该报错（对照组） |
 
 workflow 还会把 `<container>/Library/Application Support/downloads` 整份拷进 `artifacts/downloads/`，
 打印文件列表、`pages.json` 内容、`xattr`（看备份排除标记）——这是「文件真的落盘」的硬证据，
