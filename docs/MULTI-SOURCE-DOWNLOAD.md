@@ -276,6 +276,39 @@ fileIndex，改动比收益大，等 M4 真需要再说。
 | 下载页 | 卡片已按 `(site,gid)` 取状态（`ui/main/DownloadCard.kt:90,111`） | 加站点角标；picacg 进度文案「x/y 话」 |
 | 多选/批量/导出 | 现成 | 自动生效 |
 
+### 7.1 下载页「库里有行、页面却是空的」
+
+下载页的列表不是直接读库，而是 `DownloadManager.downloadInfoList`（启动时 `loadDownloadInfo` 查一次，
+之后在内存里增删）再过一层 `DownloadsFilterState`：
+
+```kotlin
+mode.take(info, label) && (state == -1 || info.state == state) && 标题/日文名/标签包含 keyword
+```
+
+所以「空页」只可能是**全被过滤掉**，不是库没读到。两个坑都跟 `Settings.recentDownloadLabel` 有关：
+
+1. **没设置过是 null**。而 `CUSTOM`/`ARTIST` 模式下 null 的语义是「**没有标签** / 没有画师」那个桶
+   （`DownloadsFilterMode.CUSTOM.take = label == "" || info.label == label`），不是「全部」。
+   迁移过来的下载都带默认标签「默认」，于是一条都不匹配 → 首帧就是空页，重启也一样。
+   抽屉里第二行文案写着「默认」，实际筛的是 label 为 NULL 的行，很容易看岔。
+2. **标签被删/换库/清数据**之后，`recent_download_label` 还指着一个库里已经没有的名字，
+   CUSTOM 模式下同样把整页锁死。
+
+修法（`ui/screen/DownloadsScreen.kt` + `download/DownloadFilterLabel.kt`）：
+
+- 首帧 `initialDownloadLabel(saved) = saved ?: ""`——没设置过就落「全部」；
+- 进页后用 `sanitizeDownloadLabel(label, 可选值)` 校正，标签已不存在也回「全部」并写回设置；
+  可选值按当前模式取（CUSTOM 比标签名、ARTIST 比画师名，用错一组会误清用户的过滤条件），
+  标签/画师表还没读到或 label 为 null（用户主动点的未分类桶）时**不动**。
+
+单测 `DownloadFilterLabelTest` 5 条钉住；设备复现方法见下（不带 GID_TEXT 的那台机子）：
+
+```bash
+# 造一个「有下载、页却空」的库：下载行带标签，但 recent_download_label 从没写过（null）
+sqlite3 eh.db "INSERT INTO DOWNLOAD_LABELS VALUES ('默认',0,1); UPDATE DOWNLOADS SET LABEL='默认';"
+# 然后删掉 DataStore 里的 recent_download_label 键（或换一台从没进过下载页的设备）
+```
+
 ---
 
 ## 8. 风险清单

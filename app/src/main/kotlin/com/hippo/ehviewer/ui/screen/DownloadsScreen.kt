@@ -121,6 +121,8 @@ import com.hippo.ehviewer.download.DownloadManager
 import com.hippo.ehviewer.download.DownloadService
 import com.hippo.ehviewer.download.DownloadsFilterMode
 import com.hippo.ehviewer.download.SortMode
+import com.hippo.ehviewer.download.initialDownloadLabel
+import com.hippo.ehviewer.download.sanitizeDownloadLabel
 import com.hippo.ehviewer.ui.DrawerHandle
 import com.hippo.ehviewer.ui.Screen
 import com.hippo.ehviewer.ui.confirmRemoveDownloadRange
@@ -152,7 +154,11 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
     var sortMode by Settings.downloadSortMode.asMutableState()
     val filterMode by Settings.downloadFilterMode.collectAsState { DownloadsFilterMode.from(it) }
     val showProgress by Settings.showReadingProgress.collectAsState()
-    var filterState by rememberSerializable { mutableStateOf(DownloadsFilterState(filterMode, Settings.recentDownloadLabel.value)) }
+    // null 表示「用户没选过」，而冷启动时它是「没有标签/没有画师」那个桶，会一条都不显示；
+    // 首帧按「全部」处理，带标签的下载才看得见（restart 后也不会又空回去）。
+    var filterState by rememberSerializable {
+        mutableStateOf(DownloadsFilterState(filterMode, initialDownloadLabel(Settings.recentDownloadLabel.value)))
+    }
     var invalidateKey by rememberSaveable { mutableStateOf(false) }
     var isLoading by rememberSaveable { mutableStateOf(true) }
     var searchBarExpanded by rememberSaveable { mutableStateOf(false) }
@@ -284,6 +290,21 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
     val labelList by remember {
         derivedStateOf {
             DownloadManager.labelList.map { it.id!! to it.label }
+        }
+    }
+    // DataStore 里的标签名可能已经不在库里（删标签、换库、清了应用数据却留着设置）：
+    // 那个过滤条件会把整页写成空的，这里回落到「全部」并写回去，别让用户重启也看不到卡片。
+    LaunchedEffect(labelList, artistList, filterState.label, filterMode) {
+        // CUSTOM 比标签名，ARTIST 比画师名——用错一组会把用户的过滤条件误清掉
+        val available = when (filterMode) {
+            DownloadsFilterMode.CUSTOM -> labelList.map { it.second }
+            DownloadsFilterMode.ARTIST -> artistList.map { it.second }
+        }
+        val resolved = sanitizeDownloadLabel(filterState.label, available)
+        if (resolved != filterState.label) {
+            com.hippo.ehviewer.util.AppLog.w("DOWNLOADS", "label ${filterState.label} 已不在库里，回「全部」")
+            filterState = filterState.copy(label = resolved)
+            Settings.recentDownloadLabel.value = resolved
         }
     }
     val groupList = when (filterMode) {
