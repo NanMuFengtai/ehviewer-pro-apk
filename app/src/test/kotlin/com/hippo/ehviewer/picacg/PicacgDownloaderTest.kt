@@ -6,6 +6,7 @@ import com.ehviewer.core.source.SourceException
 import com.ehviewer.core.source.SourceHttp
 import com.ehviewer.core.source.SourceResponse
 import com.ehviewer.core.source.SourceSession
+import com.ehviewer.core.source.picacg.PicacgFake
 import com.ehviewer.core.source.picacg.PicacgId
 import com.ehviewer.core.source.picacg.PicacgSource
 import kotlinx.coroutines.runBlocking

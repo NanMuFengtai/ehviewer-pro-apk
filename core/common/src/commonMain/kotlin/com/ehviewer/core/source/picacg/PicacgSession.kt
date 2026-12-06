@@ -1,4 +1,4 @@
-package com.hippo.ehviewer.picacg
+package com.ehviewer.core.source.picacg
 
 import com.ehviewer.core.source.SourceException
 import com.ehviewer.core.source.SourceSession
