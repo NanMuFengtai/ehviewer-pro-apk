@@ -56,8 +56,17 @@ class DownloadFilterLabelTest {
     fun missingLabelFallsBackToAll() {
         assertEquals("", sanitizeDownloadLabel("已经删掉的标签", listOf("默认")))
         assertEquals("", sanitizeDownloadLabel("旧标签", listOf("默认", "收藏")))
-        // 标签表还没读到（空）时先不动，别在冷启动首帧把用户的过滤条件清掉
-        assertEquals("旧标签", sanitizeDownloadLabel("旧标签", emptyList()))
+        // 库里一个标签都没有（不是「还没读到」，调用方保证数据已就绪）：也要回「全部」，
+        // 否则 prefs 里留着一个旧名字就永远空页
+        assertEquals("", sanitizeDownloadLabel("旧标签", emptyList()))
+    }
+
+    /** ARTIST 模式：真实画师不能被清掉（用错一组可选值就会误清）。 */
+    @Test
+    fun realArtistIsKeptInArtistMode() {
+        val artists = setOf("某画师", "another")
+        assertEquals("某画师", sanitizeDownloadLabel("某画师", artists))
+        assertEquals("", sanitizeDownloadLabel("默认", artists))
     }
 
     /** 合法标签、空串、以及用户主动选的未分类桶都不该被改。 */

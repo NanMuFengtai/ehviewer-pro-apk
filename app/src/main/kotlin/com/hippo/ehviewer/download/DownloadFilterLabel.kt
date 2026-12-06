@@ -16,11 +16,17 @@ package com.hippo.ehviewer.download
  */
 internal fun initialDownloadLabel(saved: String?): String = saved ?: ""
 
-/** 打开下载页后校正：标签已被删掉就回「全部」；null / 空串 / 标签还在，都原样保留。 */
+/**
+ * 打开下载页后校正：标签已被删掉就回「全部」；null / 空串 / 标签还在，都原样保留。
+ *
+ * 注意 `availableLabels` 为空时也要回「全部」：那可能是「库里一个标签/画师都没有」，
+ * 也可能只是还没读到。调用方负责只在**数据已就绪**时调用（下载页用内存里的
+ * `DownloadManager.labelList` / `downloadInfoList`，它们在 object 初始化时就同步读好了），
+ * 所以空在这里只有一种含义——真的没有。以前把空当成「没读到」跳过，结果是
+ * 「库里没标签 + pref 指着已删标签 → 整页永远空」。
+ */
 internal fun sanitizeDownloadLabel(label: String?, availableLabels: Collection<String>): String? = when {
     label.isNullOrEmpty() -> label
-    // 标签表还没读到（冷启动首帧）时别急着改用户的过滤条件
-    availableLabels.isEmpty() -> label
     label in availableLabels -> label
     else -> ""
 }
