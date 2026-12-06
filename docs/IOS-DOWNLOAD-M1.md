@@ -79,8 +79,17 @@ Android 还没挪，所以这批**不复制类型**：直接吃 core 已有的 `
 | 路由 | 环境 | 期望 |
 |---|---|---|
 | `download-hitomi` | 正常 | 下 4383139（6 页）→ 进阅读器；日志有 `[download] resume 0/6`…`[download] done …6/6` |
-| `hitomi-read-local` | `DSH_SMOKE_OFFLINE=1` | 页表来自 `pages.json`、每页带 `localPath` → **图照常出** |
-| `hitomi-net-offline` | `DSH_SMOKE_OFFLINE=1` | 同样断网、同样页表，但 `ReaderScreen(allowLocalFiles=false)` → 只能走网络 → 应该报错（对照组） |
+| `hitomi-read-local` | 探针 URL（见下） | 页表来自 `pages.json`、每页带 `localPath`，URL 换成不可解析的 `https://invalid.invalid/probe-N.webp` → **图必须出来** |
+| `hitomi-net-offline` | 探针 URL + `allowLocalFiles=false` | 同样的探针 URL、同样的页表，既不带本地路径也不许读本地 → **必须报错** |
+
+**为什么用探针 URL 而不是断网开关**：第一版用 `DSH_SMOKE_OFFLINE=1` 只拦了 core 的 HTTP，
+图片走的是 Coil 自己的网络栈 + 磁盘缓存，结果对照组也出了图（假绿）。第二版把 Coil 的
+fetcher/缓存也关了，**对照组还是出图**——查 `sim-log` 看到进程里仍有 CFNetwork 请求，
+说明这个 env 开关没能可靠地压住所有取图路径。
+
+最后改成**不依赖任何环境变量**：两条路由都把 URL 换成 `invalid.invalid` 的探针，
+能显示就只可能是读盘，显示不出来就是真的没读盘。`DSH_SMOKE_OFFLINE` 保留作为额外一层，
+但证据不依赖它。
 
 workflow 还会把 `<container>/Library/Application Support/downloads` 整份拷进 `artifacts/downloads/`，
 打印文件列表、`pages.json` 内容、`xattr`（看备份排除标记）——这是「文件真的落盘」的硬证据，

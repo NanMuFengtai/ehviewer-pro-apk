@@ -69,6 +69,7 @@ import com.ehviewer.core.source.search.ResearchSource
 import com.hippo.ehviewer.ios.download.DownloadStore
 import com.hippo.ehviewer.ios.download.IosDownloader
 import com.hippo.ehviewer.ios.download.PagesManifest
+import com.hippo.ehviewer.ios.net.IosLog
 import com.hippo.ehviewer.ios.source.CoreSources
 import com.hippo.ehviewer.ios.source.NhentaiApi
 import com.hippo.ehviewer.ios.source.ReadProgress
@@ -168,6 +169,8 @@ fun App() {
     installPlatformSources()
     // 上次被系统杀掉时状态会停在「下载中」，开 App 先统一改成「已暂停」
     DownloadStore.markInterruptedAsPaused()
+    // 冒烟排查用：把开关状态写进诊断日志（正式包 DSH_DIAG 不开，不留痕迹）
+    IosLog.append("[smoke] offline=${smokeOffline()}")
 
     setSingletonImageLoaderFactory { context ->
         // 冒烟断网模式：不发网络请求、也不许用 Coil 自己的磁盘/内存缓存。
@@ -372,19 +375,21 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
         }
     }
 
-    // DSH_SMOKE_ROUTE=hitomi-read-local：不联网，页表从下载目录的 pages.json 还原，
-    // 每页带 localPath。配合 DSH_SMOKE_OFFLINE=1 跑 —— 图还能出来就证明读的是本地文件。
+    // DSH_SMOKE_ROUTE=hitomi-read-local：页表从下载目录的 pages.json 还原，每页带 localPath，
+    // 并且**把 URL 换成不可解析的探针地址** —— 图还能出来就只能是本地文件的功劳。
     LaunchedEffect(route) {
         if (route != "hitomi-read-local") return@LaunchedEffect
-        val refs = localReaderPages(Site.HITOMI, "4383139", withLocalPath = true) ?: return@LaunchedEffect
+        val refs = localReaderPages(Site.HITOMI, "4383139", withLocalPath = true, probeUrls = true)
+            ?: return@LaunchedEffect
         screen = Screen.Reader(Site.HITOMI, 4383139L, DownloadStore.titleOf(Site.HITOMI, "4383139"), refs)
     }
 
-    // DSH_SMOKE_ROUTE=hitomi-net-offline：对照组。同样断网、同样页表，
-    // 但故意不带 localPath，阅读器只能走网络 —— 应该报错，证明「离线开关真的在拦」。
+    // DSH_SMOKE_ROUTE=hitomi-net-offline：对照组。同样的探针 URL、同样的页表，
+    // 但既不带 localPath 也不许读本地（allowLocalFiles=false）→ 必须报错。
     LaunchedEffect(route) {
         if (route != "hitomi-net-offline") return@LaunchedEffect
-        val refs = localReaderPages(Site.HITOMI, "4383139", withLocalPath = false) ?: return@LaunchedEffect
+        val refs = localReaderPages(Site.HITOMI, "4383139", withLocalPath = false, probeUrls = true)
+            ?: return@LaunchedEffect
         screen = Screen.Reader(Site.HITOMI, 4383139L, DownloadStore.titleOf(Site.HITOMI, "4383139"), refs)
     }
 
@@ -763,23 +768,25 @@ private var searchRequest by mutableStateOf("")
 /**
  * 冒烟用：不联网，从下载目录里的 `pages.json` 还原阅读器页表。
  *
- * [withLocalPath] = true 时每页带本地路径（阅读器读盘）；false 时只给页地址，
- * 用来当「离线开关对照组」——同样的断网条件，只有不带本地路径的那条才会报错。
+ * [withLocalPath] = true 时每页带本地路径（阅读器读盘）。
+ * [probeUrls] = true 时把每页的 URL 换成**不可解析的探针地址**（`invalid.invalid`）：
+ * 这样「页面能显示」就只可能是读了本地文件，不依赖任何网络开关或 Coil 缓存状态。
  */
 private fun localReaderPages(
     site: Site,
     galleryId: String,
     withLocalPath: Boolean = true,
+    probeUrls: Boolean = false,
 ): List<PageRef>? {
     val dir = DownloadStore.dirPathOf(site, galleryId) ?: return null
     val manifest = PagesManifest.read(dir) ?: return null
     val paths = if (withLocalPath) DownloadStore.localPages(site, galleryId) else null
     return manifest.pages.mapIndexed { index, page ->
         PageRef(
-            url = page.url,
+            url = if (probeUrls) "https://invalid.invalid/probe-$index.webp" else page.url,
             width = 0,
             height = 0,
-            headers = page.headers,
+            headers = if (probeUrls) emptyMap() else page.headers,
             localPath = paths?.getOrNull(index),
         )
     }
