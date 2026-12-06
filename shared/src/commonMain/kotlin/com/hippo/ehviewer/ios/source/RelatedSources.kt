@@ -155,7 +155,8 @@ object IosRelated {
                 return emptyList()
             }
             NhentaiCdn.refresh()
-            val page = NhentaiApi.tagged(tagId = tag.id, page = 0)
+            // nhentai v2 的分页是 1-based（列表页那边也是传 target + 1），传 0 会拿到空结果
+            val page = NhentaiApi.tagged(tagId = tag.id, page = 1)
             val items = page.result.map { g ->
                 ListEntry(
                     id = g.id,
