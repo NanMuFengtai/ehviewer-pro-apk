@@ -285,6 +285,7 @@ wnacg 没有「列表项」接口，每张卡要两次请求（详情页 + 图�
 | pager 首帧页号 | 退出重进进度退回第 1 页 | 首帧 `currentPage` 还没按 `initialPage` 落位，等 400ms 再写进度 |
 | 双页反向被反转两次 | LTR/RTL 截图逐像素相同 | `TwoPagePager.pagesAt(reversed)` 已经是阅读顺序，别再视觉反转一次 |
 | 冒烟看不到页面底部 | 相关推荐/底部内容截不到 | 用 `DSH_SMOKE_ROUTE` + `autoScrollToRelated` 自动滚到底（只在冒烟生效） |
+| **冒烟进程判据假阳性** | 截图明明渲染出来了，日志却报 `PROCESS_GONE`，每轮要人工排除 | `simctl spawn launchctl list \| grep <bundle>` 在模拟器里不可靠（App 不一定挂在那个域下）。改用 `simctl launch` 返回的 PID + `kill -0` 探活，并输出 `ALIVE/GONE/UNKNOWN` 小结与截图字节数（`ios-hitomi-smoke.yml`） |
 
 ---
 
