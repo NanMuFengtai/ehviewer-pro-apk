@@ -10,3 +10,18 @@ import com.ehviewer.core.reader.TwoPagePager
  * `currentPage` 最大是 1，而 `pageLoader.size - 1` 是 2，于是「下一話」浮层永远不出现。
  */
 internal fun lastPagerIndex(twoPage: TwoPagePager?, pageCount: Int): Int = (twoPage?.screenCount ?: pageCount) - 1
+
+/**
+ * 是否该自动进下一话。
+ *
+ * 判据只有「pager 停在最后一格」一条，双页仍是屏（[lastPagerIndex]）。
+ * 关着、条漫、没有下一话、或者还没到末格都不跳——最后一话停在末屏，等用户自己退。
+ */
+internal fun shouldAutoAdvanceChapter(
+    enabled: Boolean,
+    webtoon: Boolean,
+    hasNextChapter: Boolean,
+    currentPage: Int,
+    pageCount: Int,
+    twoPage: TwoPagePager?,
+): Boolean = enabled && !webtoon && hasNextChapter && currentPage == lastPagerIndex(twoPage, pageCount)

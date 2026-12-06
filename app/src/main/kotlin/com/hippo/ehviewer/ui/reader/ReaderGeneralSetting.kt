@@ -92,6 +92,11 @@ fun ReaderGeneralSetting() = Column(modifier = Modifier.verticalScroll(rememberS
             )
         }
     }
+    SwitchChoice(
+        title = stringResource(id = R.string.pref_reader_auto_next_chapter),
+        description = stringResource(id = R.string.pref_reader_auto_next_chapter_summary),
+        field = Settings.autoNextChapter.asMutableState(),
+    )
     val autoPage = Settings.autoPage.asMutableState()
     SwitchChoice(
         title = stringResource(id = R.string.pref_auto_page),

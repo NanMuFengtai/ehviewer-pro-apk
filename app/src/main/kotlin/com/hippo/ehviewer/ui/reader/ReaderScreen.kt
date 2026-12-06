@@ -194,6 +194,20 @@ fun resolveReadingMode(preference: Int, webtoon: Boolean): ReadingModeType {
     }
 }
 
+/** 跨话自动衔接的一档倒计时（3 档 ≈ 2.1 秒）。 */
+private const val AUTO_NEXT_CHAPTER_STEP_MS = 700L
+
+/**
+ * 切话后要显示的那句话名。
+ *
+ * 切话会重建整个 ReaderScreen（外层 `key(loader)`），本实例里的 `autoPageHint` 会随之销毁，
+ * 所以先把提示存这里，新实例第一次组合时取走。
+ */
+internal object ReaderChapterHint {
+    @Volatile
+    var pending: String? = null
+}
+
 @Composable
 private fun Background(
     color: Color,
@@ -372,6 +386,14 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
     // 这里镜像一份 Compose state 供 UI 重组
     var autoPagePlaying by remember { mutableStateOf(autoPageController.playing) }
     var autoPageHint by remember { mutableStateOf<String?>(null) }
+    // 跨话自动衔接：末屏倒计时（null = 没在倒计时）；切换后新阅读器用这个提示话名
+    var autoNextCountdown by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(Unit) {
+        ReaderChapterHint.pending?.let {
+            ReaderChapterHint.pending = null
+            autoPageHint = it
+        }
+    }
     fun startAutoPage() {
         autoPageController.start()
         autoPagePlaying = true
@@ -578,6 +600,8 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
                             showNavigationOverlay = false
                             // 用户一碰屏幕就暂停自动翻页，别和手动翻页打架
                             if (isAutoPagePlaying) stopAutoPage("自动翻页已暂停")
+                            // 也取消「读完自动进下一话」的倒计时
+                            autoNextCountdown = null
                         }
                     }.fillMaxSize().windowInsetsPadding(insets),
                 )
@@ -608,6 +632,21 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
                     .padding(horizontal = 16.dp, vertical = 8.dp),
             ) {
                 Text(text = hint, color = Color.White, style = MaterialTheme.typography.labelLarge)
+            }
+        }
+        // 末屏自动进下一话的倒计时；碰一下屏幕就取消（见上面的 pointerInput）
+        autoNextCountdown?.let { second ->
+            Box(
+                Modifier.align(Alignment.TopCenter)
+                    .padding(top = 24.dp)
+                    .background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(20.dp))
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    text = "下一話 · $second",
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelLarge,
+                )
             }
         }
         // 竖滑调亮度时中间浮一个百分比，松手就消失
@@ -667,6 +706,35 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
                     pagerState.currentPage == lastPagerIndex(twoPage, pageLoader.size)
                 }
             }
+        }
+        // 读完自动进下一话（默认关）：停在末屏两秒就切，期间碰屏幕取消。
+        // 边界仍走 lastPagerIndex —— 双页的单位是屏，不是逻辑页。
+        val autoNextChapter by Settings.autoNextChapter.collectAsState()
+        LaunchedEffect(autoNextChapter, pageLoader, twoPage, pagerState.currentPage, appbarVisible, isWebtoon) {
+            val shouldAdvance = !appbarVisible && shouldAutoAdvanceChapter(
+                enabled = autoNextChapter,
+                webtoon = isWebtoon,
+                hasNextChapter = pageLoader.hasNextChapter,
+                currentPage = pagerState.currentPage,
+                pageCount = pageLoader.size,
+                twoPage = twoPage,
+            )
+            if (!shouldAdvance) {
+                autoNextCountdown = null
+                return@LaunchedEffect
+            }
+            for (second in 3 downTo 1) {
+                autoNextCountdown = second
+                delay(AUTO_NEXT_CHAPTER_STEP_MS)
+                if (autoNextCountdown == null) return@LaunchedEffect // 用户碰了屏幕
+            }
+            autoNextCountdown = null
+            val nextIndex = pageLoader.currentChapterIndex + 1
+            val nextTitle = pageLoader.chapters.getOrNull(nextIndex)?.title?.takeIf { it.isNotBlank() }
+            // 切话会重建整个阅读器（外层 key(loader)），提示先寄存，新实例来取
+            ReaderChapterHint.pending = nextTitle ?: "第 ${nextIndex + 1} 話"
+            pageLoader.saveProgress()
+            pageLoader.nextChapterId()?.let(pageLoader::switchChapter)
         }
         if (!appbarVisible) {
             if (pageLoader.hasPreviousChapter && atStart) {
