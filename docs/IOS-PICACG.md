@@ -2,8 +2,8 @@
 
 > 2026-12-07。分支 `feat/ios-picacg`（基于渔夫的 `4436aa2`）。Android 侧对应实现：`app/.../picacg/` + `core/common/.../source/picacg/`。
 >
-> 状态：**已接入，假数据下六条路由全部跑通**（`run 47696187139`，`ALIVE=40 / GONE=0 / UNKNOWN=0`）。
-> 真接口等账号。
+> 状态：**已接入，假数据下八条路由全部跑通**（`run 47709012588`，`ALIVE=42 / GONE=0 / UNKNOWN=0`）。
+> 凭据走 Keychain、401 自动重登、iPad 分享锚点都已补。真接口等账号。
 
 ## 1. 范围与对齐点
 
@@ -155,6 +155,24 @@ picacg 的 comic id 是 24 位十六进制，装不进 `Long`。所以：
 | `picacg-download` | 下载后直接读本地：章节行「共 2 話」、1/12、页面出图；落盘 `downloads/picacg/000000640000000000000000-测试本·図書館の静寂/{01,02}/` 各 12 张 jpg + `pages.json` |
 
 `picacg-gate` 之外的五条都走 core 的 `PicacgFake`（登录态也是假的），没有用任何账号。
+
+### 8.3.3 第三轮（run 47703832768 与 47709012588）：凭据 / 401 / iPad 锚点
+
+`ALIVE=41`（401 轮）与 `ALIVE=42 / GONE=0 / UNKNOWN=0`（Keychain 轮，多一条路由）。
+
+**401 重放（`picacg-401`，假传输 + 假会话，日志在 `ios-diag.log`）：**
+
+```
+[smoke] 401-A status=200 calls=2 refresh=1   # 首次 401 → 重登 → 重放成功
+[smoke] 401-B status=401 calls=2             # 一直 401 → 只重放一次，不死循环
+[smoke] 401-C status=401 calls=1             # 重登失败 → 不重放
+```
+
+**分享面板**：`downloads-cbz.png` 仍是 iPhone 的 `4383139 / 344 KB / Save to Files`，
+加了 popover 锚点代码后行为没变（iPhone 上 getter 返回 nil，直接跳过）。
+
+**Keychain**：`picacg-keychain` 路由把「写 → 读回 → 清空 → 再读」跑一遍，日志
+`[smoke] keychain write=true read=true cleared=true`（run 47709012588）。
 
 ### 8.4 core 侧的一处修补
 
