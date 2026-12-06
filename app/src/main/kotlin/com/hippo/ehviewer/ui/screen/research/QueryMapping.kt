@@ -16,6 +16,9 @@ enum class ResearchSource(
     EH(SiteKey.EH, "E", "E-Hentai"),
     NHENTAI(SiteKey.NHENTAI, "N", "nhentai"),
     HITOMI(SiteKey.HITOMI, "H", "hitomi"),
+
+    /** 绅士漫画（wnacg）：HTML 源，只有关键词搜索，没有命名空间语法。 */
+    HTMANGA(SiteKey.HTMANGA, "漫", "绅士漫画"),
     ;
 
     companion object {
@@ -103,6 +106,7 @@ object QueryMapping {
             ResearchSource.EH -> mapToEh(terms)
             ResearchSource.HITOMI -> MappedQuery(source = target, text = trimmed)
             ResearchSource.NHENTAI -> mapToNhentai(terms, trimmed)
+            ResearchSource.HTMANGA -> mapToHtmanga(terms, trimmed)
         }
     }
 
@@ -129,6 +133,65 @@ object QueryMapping {
         return if (value.contains(' ') && !value.startsWith("\"")) "$namespace:\"$value\"" else term
     }
 
+    /**
+     * 绅士漫画（wnacg）只有关键词搜索：它的「标签」就是作品信息里那几行文字，
+     * 搜索框按标题/作者/标签一起匹配，没有 `female:` 这种语法，也没有语言过滤。
+     */
+    private fun mapToHtmanga(terms: SearchTerms, raw: String): MappedQuery {
+        terms.language?.let {
+            return MappedQuery(
+                source = ResearchSource.HTMANGA,
+                unsupported = UnsupportedQuery(
+                    UnsupportedCode.LANGUAGE_FILTER,
+                    it,
+                    "绅士漫画没有 language: 过滤（语言只在分类里），换 E 或 H 试试",
+                ),
+            )
+        }
+        if (terms.negative.isNotEmpty()) {
+            return MappedQuery(
+                source = ResearchSource.HTMANGA,
+                unsupported = UnsupportedQuery(
+                    UnsupportedCode.NEGATIVE_TERM,
+                    terms.negative.joinToString(" ") { "-$it" },
+                    "绅士漫画不支持 -排除，换 E 或 H 试试",
+                ),
+            )
+        }
+        val degraded = mutableListOf<String>()
+        val words = degradeNamespaces(terms, degraded)
+        if (words.isEmpty()) {
+            return MappedQuery(
+                source = ResearchSource.HTMANGA,
+                unsupported = UnsupportedQuery(UnsupportedCode.EMPTY_QUERY, raw, "降级后没有可搜的关键词"),
+            )
+        }
+        val text = words.joinToString(" ")
+        val notices = degraded.distinct().map { namespace ->
+            "绅士漫画不支持 $namespace: 语法，已按关键词「$text」搜索"
+        }
+        return MappedQuery(source = ResearchSource.HTMANGA, text = text, notices = notices)
+    }
+
+    /** 把 `ns:value` 拆成 `value`，拆掉的命名空间记录进 [degraded]。 */
+    private fun degradeNamespaces(
+        terms: SearchTerms,
+        degraded: MutableList<String>,
+    ): List<String> = terms.positive.mapNotNull { term ->
+        val colon = term.indexOf(':')
+        val namespace = if (colon > 0) term.substring(0, colon) else null
+        val value = if (namespace != null) term.substring(colon + 1) else term
+        when {
+            // 只拆真命名空间且值非空；`female:` 这种残缺写法按普通词原文搜
+            namespace != null && namespace in SearchTermParser.NAMESPACES && value.isNotBlank() -> {
+                degraded += namespace
+                value
+            }
+            term.isNotBlank() -> term
+            else -> null
+        }
+    }
+
     private fun mapToNhentai(terms: SearchTerms, raw: String): MappedQuery {
         terms.language?.let {
             return MappedQuery(
@@ -152,20 +215,7 @@ object QueryMapping {
         }
 
         val degraded = mutableListOf<String>()
-        val words = terms.positive.mapNotNull { term ->
-            val colon = term.indexOf(':')
-            val namespace = if (colon > 0) term.substring(0, colon) else null
-            val value = if (namespace != null) term.substring(colon + 1) else term
-            when {
-                // 只拆真命名空间且值非空；`female:` 这种残缺写法按普通词原文搜
-                namespace != null && namespace in SearchTermParser.NAMESPACES && value.isNotBlank() -> {
-                    degraded += namespace
-                    value
-                }
-                term.isNotBlank() -> term
-                else -> null
-            }
-        }
+        val words = degradeNamespaces(terms, degraded)
 
         if (words.isEmpty()) {
             return MappedQuery(

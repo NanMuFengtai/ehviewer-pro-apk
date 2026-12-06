@@ -18,6 +18,9 @@ interface PicacgCredentialStore {
     suspend fun save(email: String, password: String)
 
     suspend fun clear()
+
+    /** 存过完整的邮箱 + 密码（用来决定冷启动要不要自动恢复会话）。 */
+    suspend fun hasCredentials(): Boolean = !email().isNullOrBlank() && !password().isNullOrBlank()
 }
 
 /**

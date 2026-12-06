@@ -78,10 +78,14 @@ class PicacgListViewModel(private val args: PicacgListArgs) : ViewModel() {
     fun ensureLoaded() {
         if (started) return
         started = true
-        syncLogin()
-        if (!signedIn) return
-        loadCategoriesIfNeeded()
-        reload()
+        viewModelScope.launch {
+            // 冷启动直接进源：token 只在内存里，先尝试用存的账号恢复，再判断登录态
+            PicacgRepository.restoreIfNeeded()
+            syncLogin()
+            if (!signedIn) return@launch
+            loadCategoriesIfNeeded()
+            reload()
+        }
     }
 
     /** 从账号页回来时刷新：刚登录的话直接把列表拉起来。 */

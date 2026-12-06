@@ -78,12 +78,13 @@ object PicacgFake {
             "\"total\":$count,\"limit\":20,\"page\":$page,\"pages\":$pages}}}"
     }
 
-    /** `fake-2-1` → 用第二页第二本来生成详情，标题和列表对得上。 */
+    /**
+     * `fake-2-1` → 第二页第二本；`fake-recommend-3` → 相关推荐第 4 条。
+     * 用 id 里最后一段数字当种子，标题才能和列表/推荐里看到的一致。
+     */
     private fun comicById(id: String): String {
-        val parts = id.split("-")
-        val page = parts.getOrNull(1)?.toIntOrNull() ?: 1
-        val index = parts.getOrNull(2)?.toIntOrNull() ?: 0
-        return comicJson(id, page * 100 + index)
+        val seed = id.split("-").lastOrNull()?.toIntOrNull() ?: 0
+        return comicJson(id, seed)
     }
 
     private fun epsBody(): String = "{\"code\":200,\"message\":\"success\",\"data\":{\"eps\":{\"docs\":[" +
@@ -123,7 +124,7 @@ object PicacgFake {
                 pagesBody(order)
             }
             path.contains("/recommendation") -> listBody(4)
-            Regex("comics/fake-[\\d-]+$").matches(path) ->
+            Regex("comics/fake-[a-z0-9-]+$").matches(path) ->
                 "{\"code\":200,\"message\":\"success\",\"data\":{\"comic\":${comicById(path.substringAfter("comics/"))}}}"
             Regex("comics\\?page=\\d+").containsMatchIn(path) -> {
                 val page = Regex("page=(\\d+)").find(path)?.groupValues?.get(1)?.toIntOrNull() ?: 1

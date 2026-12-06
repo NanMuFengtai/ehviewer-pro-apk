@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -33,6 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ehviewer.core.source.SourceChapter
+import com.ehviewer.core.source.SourceGallery
 import com.ehviewer.core.source.SourceGalleryDetail
 import com.hippo.ehviewer.picacg.PicacgHistory
 import com.hippo.ehviewer.ui.DrawerHandle
@@ -103,6 +106,7 @@ fun AnimatedVisibilityScope.PicacgDetailScreen(
                 }
                 detail != null -> PicacgDetailContent(
                     detail = detail,
+                    related = vm.related,
                     progressOf = { chapter -> PicacgHistory.progressOf(detail.gallery.id, chapter) },
                     onRead = { chapter, page ->
                         navigator.navigate(
@@ -121,6 +125,7 @@ fun AnimatedVisibilityScope.PicacgDetailScreen(
 @Composable
 private fun PicacgDetailContent(
     detail: SourceGalleryDetail,
+    related: List<SourceGallery>,
     progressOf: (String) -> Int,
     onRead: (chapter: String, page: Int) -> Unit,
     onOpenRelated: (String) -> Unit,
@@ -212,30 +217,53 @@ private fun PicacgDetailContent(
             )
         }
 
-        if (detail.relatedIds.isEmpty()) {
-            item {
+        item {
+            if (related.isEmpty()) {
                 Text(
                     text = "暂无相关推荐",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 )
-            }
-        } else {
-            items(detail.relatedIds, key = { "related-$it" }) { relatedId ->
-                Text(
-                    text = relatedId,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onOpenRelated(relatedId) }
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                )
+            } else {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    items(related, key = { it.id }) { gallery ->
+                        RelatedCard(gallery) { onOpenRelated(gallery.id) }
+                    }
+                }
             }
         }
 
         item { Spacer(Modifier.height(24.dp)) }
+    }
+}
+
+/** 相关推荐卡片：和 E 站/nhentai 详情页底部那一行长得一样（封面 + 两行标题）。 */
+@Composable
+private fun RelatedCard(gallery: SourceGallery, onClick: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .width(108.dp)
+            .clip(MaterialTheme.shapes.medium)
+            .clickable(onClick = onClick),
+    ) {
+        PicacgImage(
+            image = gallery.cover,
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(0.72f)
+                .clip(MaterialTheme.shapes.medium),
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = gallery.title,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

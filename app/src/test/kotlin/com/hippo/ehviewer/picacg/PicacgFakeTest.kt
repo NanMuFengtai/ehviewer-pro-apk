@@ -77,6 +77,15 @@ class PicacgFakeTest {
         assertTrue(comics[0].jsonObject["_id"]!!.jsonPrimitive.content.startsWith("fake-"))
     }
 
+    // 相关推荐点进去也要能打开：id 是 fake-recommend-N，不能只认纯数字
+    @Test
+    fun relatedIdsLeadToARealDetail() {
+        val root = json.parseToJsonElement(body("comics/fake-recommend-2")).jsonObject
+        val comic = root["data"]!!.jsonObject["comic"]!!.jsonObject
+        assertEquals("fake-recommend-2", comic["_id"]!!.jsonPrimitive.content)
+        assertTrue(comic["pagesCount"]!!.jsonPrimitive.content.toInt() > 0)
+    }
+
     @Test
     fun unknownPathStillGivesEnvelope() {
         val root = json.parseToJsonElement(body("whatever")).jsonObject

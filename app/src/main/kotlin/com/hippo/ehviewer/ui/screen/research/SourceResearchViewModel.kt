@@ -15,6 +15,8 @@ import com.hippo.ehviewer.client.data.ListUrlBuilder
 import com.hippo.ehviewer.client.data.ListUrlBuilder.Companion.MODE_NORMAL
 import com.hippo.ehviewer.hitomi.HitomiRepository
 import com.hippo.ehviewer.hitomi.hitomiErrorText
+import com.hippo.ehviewer.htmanga.HtmangaRepository
+import com.hippo.ehviewer.htmanga.htmangaErrorText
 import com.hippo.ehviewer.nhentai.NhentaiApi
 import com.hippo.ehviewer.util.AppLog
 import kotlinx.coroutines.CancellationException
@@ -174,6 +176,7 @@ class SourceResearchViewModel(
             ResearchSource.EH -> fetchEh(state, mapping, reset)
             ResearchSource.NHENTAI -> fetchNhentai(state, mapping, reset)
             ResearchSource.HITOMI -> fetchHitomi(state, mapping, reset)
+            ResearchSource.HTMANGA -> fetchHtmanga(state, mapping, reset)
         }
     }
 
@@ -236,9 +239,33 @@ class SourceResearchViewModel(
         AppLog.i(TAG, "hitomi page $next loaded ${items.size} more=${page.hasMore}")
     }
 
+    /**
+     * 绅士漫画（HTML 源）：关键词搜索 + 分页，没有章节。
+     * 它的封面不需要 Referer，卡片直接走 URL。
+     */
+    private suspend fun fetchHtmanga(state: SourceListState, mapping: MappedQuery, reset: Boolean) {
+        val next = if (reset) 0 else state.page + 1
+        val page = HtmangaRepository.list(
+            SourceQuery(mode = QueryMode.SEARCH, text = mapping.text, page = next, pageSize = PAGE_SIZE),
+        )
+        val items = page.galleries.map { gallery ->
+            ResearchItem(
+                source = ResearchSource.HTMANGA,
+                id = gallery.id,
+                title = gallery.title,
+                pages = gallery.pageCount,
+                language = gallery.language,
+                payload = gallery,
+            )
+        }
+        state.apply(reset = reset, next = items, more = page.hasMore)
+        AppLog.i(TAG, "htmanga page $next loaded ${items.size} more=${page.hasMore}")
+    }
+
     private fun errorText(source: ResearchSource, error: Throwable): String = when (source) {
         ResearchSource.EH -> error.message?.takeIf { it.isNotBlank() } ?: "E-Hentai 搜索失败"
         ResearchSource.NHENTAI -> error.message?.takeIf { it.isNotBlank() } ?: "nhentai 搜索失败"
         ResearchSource.HITOMI -> hitomiErrorText(error)
+        ResearchSource.HTMANGA -> htmangaErrorText(error)
     }
 }

@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.ehviewer.core.source.SourceGallery
 import com.ehviewer.core.source.SourceGalleryDetail
 import com.hippo.ehviewer.picacg.PicacgRepository
 import com.hippo.ehviewer.picacg.picacgErrorText
@@ -14,10 +15,14 @@ import kotlinx.coroutines.launch
 
 private const val TAG = "PicacgDetail"
 
-/** 详情页状态：一本书 + 它的章节列表（`detail.chapters`）。 */
+/** 详情页状态：一本书 + 它的章节列表（`detail.chapters`）+ 相关推荐的卡片。 */
 class PicacgDetailViewModel(private val id: String) : ViewModel() {
 
     var detail by mutableStateOf<SourceGalleryDetail?>(null)
+        private set
+
+    /** 相关推荐：契约里只有 id，卡片要封面/标题，所以单独拉一次。 */
+    var related by mutableStateOf<List<SourceGallery>>(emptyList())
         private set
 
     var loading by mutableStateOf(false)
@@ -41,6 +46,10 @@ class PicacgDetailViewModel(private val id: String) : ViewModel() {
             try {
                 detail = PicacgRepository.source().detail(id, chapter)
                 error = null
+                // 推荐是锦上添花：失败就留空，不覆盖主内容
+                related = runCatching { PicacgRepository.source().related(id) }
+                    .onFailure { AppLog.w(TAG, "related $id failed", it) }
+                    .getOrDefault(emptyList())
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Throwable) {
