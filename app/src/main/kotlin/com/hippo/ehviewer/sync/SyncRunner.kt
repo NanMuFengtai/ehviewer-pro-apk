@@ -66,6 +66,15 @@ object SyncRunner {
         }
         // 用户处理过的冲突不再提示；赢家 seq 变了算新分歧，会重新出现
         val pending = SyncConflictFilter.pending(report.conflicts, resolved)
+        // 诊断：冲突收口对不上的时候，只有把「这次算出来的槽位+赢家 seq」和「记录里的」并排打出来，
+        // 才看得出是哪个槽位拼法/seq 漂了（2026-12-07 质检那台就是这个情形）。
+        for (conflict in report.conflicts) {
+            val slot = SyncConflictFilter.slotOf(conflict)
+            com.hippo.ehviewer.util.AppLog.i(
+                "SYNC",
+                "conflict slot=$slot winner=${conflict.winner.dev}@${conflict.winner.seq} resolved=${resolved[slot]} pending=${pending.any { SyncConflictFilter.slotOf(it) == slot }}",
+            )
+        }
         val keptResolved = SyncConflictFilter.prune(resolved, report.conflicts)
         Settings.withMutableSnapshot {
             it[Settings.webDavMaxSeq] = report.maxSeq
