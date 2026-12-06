@@ -23,6 +23,9 @@ class SyncWorker(
     override suspend fun doWork(): Result = runCatching { SyncRunner.run() }.fold(
         onSuccess = { Result.success() },
         onFailure = { error ->
+            // 同步失败时把原因写进 App 日志：WorkManager 的日志默认是关的，
+            // 用户报「同步失败」时只有这一行能定位问题。
+            com.hippo.ehviewer.util.AppLog.e("SYNC", "同步失败：${error.javaClass.simpleName}: ${error.message}", error)
             // 网络/服务端问题可以重试；配置不全（没填地址之类）重试也没用
             if (error is IllegalArgumentException || error is IllegalStateException) Result.failure() else Result.retry()
         },

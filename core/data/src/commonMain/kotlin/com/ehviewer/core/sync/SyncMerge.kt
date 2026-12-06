@@ -1,6 +1,14 @@
 package com.ehviewer.core.sync
 
-/** 某条记录被别的设备覆盖时的留档，给 UI 提示「另一台设备也改过这本」。 */
+import kotlinx.serialization.Serializable
+
+/**
+ * 某条记录被别的设备覆盖时的留档，给 UI 提示「另一台设备也改过这本」。
+ *
+ * 要 `@Serializable`：设置页要把它写进 DataStore 给用户看，序列化不了的话
+ * 同步会在最后一步抛异常，整次同步报失败（数据其实已经合并好了）。
+ */
+@Serializable
 data class SyncConflict(
     val entity: String,
     val key: String,
