@@ -3,7 +3,9 @@ package com.hippo.ehviewer.hitomi
 import com.ehviewer.core.files.delete
 import com.ehviewer.core.files.exists
 import com.ehviewer.core.files.sendTo
+import com.ehviewer.core.model.SiteKey
 import com.ehviewer.core.source.SourceGalleryDetail
+import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.gallery.PageLoader
 import com.hippo.ehviewer.image.ImageSource
 import com.hippo.ehviewer.image.PathSource
@@ -43,6 +45,15 @@ class HitomiPageLoader(
     override val supportsManualRefresh: Boolean get() = true
 
     override fun getImageExtension(index: Int): String? = "webp"
+
+    /**
+     * hitomi 没有账号也没有网络历史接口，进度直接落 Room（site=hitomi）。
+     * 基类的 saveProgress 只在 info != null 时写库，这里 info 是 null，所以必须自己落。
+     */
+    override fun saveReadProgress(index: Int) {
+        val gid = galleryId.toLongOrNull() ?: return
+        scope.launch { EhDB.putReadProgress(SiteKey.HITOMI, gid, index) }
+    }
 
     override fun save(index: Int, file: Path): Boolean = runCatching {
         val source = HitomiImages.pageFile(galleryId, index)
