@@ -739,4 +739,13 @@
     <string name="logs_clear_confirm">删除应用内所有日志文件？已经同步到你文件夹里的那份不会被删。</string>
     <string name="logs_cleared">日志已清空</string>
     <string name="logs_hint">闪退时日志会自动写进你选的文件夹。应用自己退出后，去那个文件夹把最新的 很太之家-*.log 或 crash-*.log 发过来就行。</string>
+
+    <string name="export_conflict_title">同名文件处理</string>
+    <string name="export_conflict_skip">跳过</string>
+    <string name="export_conflict_overwrite">覆盖</string>
+    <string name="export_conflict_rename">自动改名（2）（3）…</string>
+    <string name="export_pick_dir_hint">请新建或选择子目录：Android 11 起不能直接选存储根目录和 Download 根目录</string>
+    <string name="export_cancel">取消导出</string>
+    <string name="export_retry">重试未完成的</string>
+
 </resources>
