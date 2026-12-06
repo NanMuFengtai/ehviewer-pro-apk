@@ -122,9 +122,9 @@ fun ReaderSettingsDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                SwitchRow("横向翻页", horizontal, onHorizontal)
+                SwitchRow("横向翻页", horizontal, onToggle = onHorizontal)
                 SwitchRow("双页（仅横向）", twoPage && horizontal, enabled = horizontal, onToggle = onTwoPage)
-                SwitchRow("自动翻页", autoPage, onAutoPage)
+                SwitchRow("自动翻页", autoPage, onToggle = onAutoPage)
                 if (autoPage) {
                     Text(
                         "间隔：$autoInterval 秒",
@@ -138,9 +138,9 @@ fun ReaderSettingsDialog(
                             AutoPageController.MAX_INTERVAL_SECONDS.toFloat(),
                         steps = 0,
                     )
-                    SwitchRow("到末尾后循环", autoLoop, onAutoLoop)
+                    SwitchRow("到末尾后循环", autoLoop, onToggle = onAutoLoop)
                 }
-                SwitchRow("自定义亮度", brightness, onBrightness)
+                SwitchRow("自定义亮度", brightness, onToggle = onBrightness)
                 if (brightness) {
                     Slider(
                         value = brightnessValue,
