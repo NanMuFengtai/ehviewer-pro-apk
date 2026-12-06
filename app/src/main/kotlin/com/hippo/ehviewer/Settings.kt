@@ -139,6 +139,9 @@ object Settings : DataStorePreferences(null) {
      */
     val webDavOwnLogDirty = boolPref("webdav_own_log_dirty", false)
 
+    /** 上一次压实本机日志的时间；压实有 7 天冷却，别每轮同步都折腾一遍 */
+    val webDavLastCompactAt = longPref("webdav_last_compact_at", 0L)
+
     /** 绅士漫画（wnacg）的站点域名；空串用默认 www.wnacg.com，可填备用镜像。 */
     val htmangaBaseUrl = stringPref("htmanga_base_url", "")
 

@@ -296,7 +296,7 @@ XML 解析：项目没有 XML 库。两个选择——加 `nl.adaptivity:xmlutil
 - UI 只显示「已保存 / 未保存」，密码框永不回填明文；保存后只提供「更换 / 清除」。
 - URL 里如果带 `user:pass@host`，保存时**拆分**并清掉 userinfo，避免明文进 pref 和日志。
 
-### 2.9 日志压缩与清理（设计，M4 实施）
+### 2.9 日志压缩与清理（已实现，2026-12-07）
 
 **现状**：每台设备一个 `devices/<deviceId>/ops.jsonl`，只追加不删。设备上实测已经 2.4 MB / 860 条 op，而且每多一本收藏、每翻一次进度都会再长。整份文件每次同步都要 GET 一遍（`forcePushOwnLog` 时还要 PUT + 校验 GET），体积直接决定同步耗时。
 
@@ -355,6 +355,28 @@ fun compact(ops: List<SyncOp>, now: Long, limits: CompactLimits): List<SyncOp>
 - 回滚路径：模拟校验失败，文件恢复到 `.bak` 内容。
 
 **不做的事**：不删别人的远端文件；不做服务端快照文件（Nextcloud/群晖没事务，多写一份就多一个不同步点）；不引入压缩/编码（JSONL 可读性对排查故障更重要，体积靠条数控制）。
+
+**落地位置**
+
+| 层 | 文件 | 职责 |
+|---|---|---|
+| core | `com/ehviewer/core/sync/SyncLogCompactor.kt` | `CompactLimits` / `shouldCompact` / `compact` / `winnersPreserved`，全是纯函数 |
+| app | `com/hippo/ehviewer/sync/LogCompactor.kt` | 读文件、备份 `.bak`、临时文件 + 原子 rename、读回校验、回滚、PUT 远端、记时间戳 |
+| app | `SyncRunner` | 同步收尾时调用；外面包 `runCatching`，压实失败绝不让已成功的同步变成失败 |
+| app | `Settings.webDavLastCompactAt` | 冷却时间戳 |
+
+**设备实测（5558，18096 服务端，2026-12-07）**
+
+| 阶段 | 条数 | 字节 |
+|---|---|---|
+| 起手 | 860 | 2 445 294 |
+| 脚本注入 3000 条（30 slot × 100 条重写） | 3 860 | 2 914 154 |
+| 压实后 | **294** | **1 159 469** |
+| 远端文件（同轮 PUT） | — | 2 445 294 → **1 159 469** |
+
+`I SYNC: compact: 3860 -> 294 ops, 2914154 -> 1159469 bytes`，`ops.jsonl.bak` = 2 914 154 字节原样保留。
+再同步一次是「推 0、拉 294、应用 95」，没有重复压实（7 天冷却生效）。
+压实后造一条 `devB@30000` 的冲突 → `pending=true` → 处理 → 再同步 `resolved=30000 pending=false`，收口没被压实带坏。
 
 ---
 
