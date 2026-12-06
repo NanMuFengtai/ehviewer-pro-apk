@@ -41,6 +41,8 @@ import com.ehviewer.core.source.SourceGalleryDetail
 import com.ehviewer.core.source.SourceId
 import com.ehviewer.core.source.SourceTag
 import com.hippo.ehviewer.ios.source.CoreSources
+import com.hippo.ehviewer.ios.source.IosRelated
+import com.hippo.ehviewer.ios.source.ListEntry
 import com.hippo.ehviewer.ios.source.Site
 import com.hippo.ehviewer.ios.source.groupByNamespace
 import com.hippo.ehviewer.ios.source.userMessage
@@ -61,11 +63,15 @@ fun SourceDetailScreen(
     onBack: () -> Unit,
     onRead: (Site, Long, String, List<PageRef>) -> Unit,
     onTagClick: (String) -> Unit = {},
+    onOpenRelated: (Site, Long, String, String) -> Unit = { _, _, _, _ -> },
+    autoScrollToRelated: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     var detail by remember { mutableStateOf<SourceGalleryDetail?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
+    // hitomi 的相关推荐：core 详情里带 relatedIds，逐个取详情补封面
+    var related by remember { mutableStateOf<List<ListEntry>>(emptyList()) }
 
     LaunchedEffect(sourceId, galleryIdText) {
         loading = true
@@ -76,6 +82,12 @@ fun SourceDetailScreen(
                 error = (e as? SourceException)?.userMessage() ?: (e.message ?: e.toString())
             }
         loading = false
+    }
+
+    // hitomi 相关推荐：等详情就绪再拉（relatedIds → 逐个 galleries/{id}.js），失败静默隐藏
+    LaunchedEffect(detail) {
+        val d = detail ?: return@LaunchedEffect
+        related = IosRelated.loadHitomi(d)
     }
 
     val gallery = detail?.gallery
@@ -113,10 +125,17 @@ fun SourceDetailScreen(
                         )
                     }
 
+                    val scrollState = rememberScrollState()
+                    // 冒烟用：相关推荐在页面最底部，截图拿不到，加载完自动滚到底
+                    LaunchedEffect(related, autoScrollToRelated) {
+                        if (autoScrollToRelated && related.isNotEmpty()) {
+                            scrollState.animateScrollTo(scrollState.maxValue)
+                        }
+                    }
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
+                            .verticalScroll(scrollState)
                             .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
@@ -177,6 +196,13 @@ fun SourceDetailScreen(
                                 },
                             ) { Text("开始阅读（$pageCount 页）") }
                         }
+
+                        RelatedRow(
+                            items = related,
+                            onClick = { item ->
+                                onOpenRelated(site, item.id, item.token, item.title)
+                            },
+                        )
                     }
                 }
             }

@@ -163,7 +163,7 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
     val route = remember { smokeRoute() }
     var screen by remember {
         mutableStateOf<Screen>(
-            if (route == "hitomi-detail") {
+            if (route == "hitomi-detail" || route == "hitomi-related") {
                 Screen.Detail(Site.HITOMI, 4380650L, "4380650", "")
             } else {
                 Screen.Main
@@ -266,6 +266,10 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                     searchRequest = tag
                     searchSeq += 1
                 },
+                onOpenRelated = { si, id, token, title ->
+                    screen = Screen.Detail(si, id, token, title)
+                },
+                autoScrollToRelated = route == "hitomi-related",
                 modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
             )
         } else {
