@@ -118,6 +118,9 @@ jobs:
           # 本地收藏：详情按钮「已收藏」+ 本地收藏页（按站点隔离）
           shoot hitomi-fav hitomi-fav 50
           shoot local-favs local-favs 45
+          # 删除后：详情按钮回「收藏」+ 收藏页空态
+          shoot hitomi-unfav hitomi-unfav 50
+          shoot local-favs-empty local-favs-empty 45
           # nhentai 详情 + 相关推荐（E 站在 runner 上不一定通，先只验 nhentai）
           shoot nh-related nh-related 45
           # hitomi 详情的相关推荐（core 的 relatedIds → 逐个取详情）
