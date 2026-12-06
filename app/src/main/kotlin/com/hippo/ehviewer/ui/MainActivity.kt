@@ -153,6 +153,7 @@ import com.hippo.ehviewer.ui.destinations.FavouritesScreenDestination
 import com.hippo.ehviewer.ui.destinations.HistoryScreenDestination
 import com.hippo.ehviewer.ui.destinations.HitomiListScreenDestination
 import com.hippo.ehviewer.ui.destinations.HomePageScreenDestination
+import com.hippo.ehviewer.ui.destinations.HtmangaListScreenDestination
 import com.hippo.ehviewer.ui.destinations.JmFavoriteScreenDestination
 import com.hippo.ehviewer.ui.destinations.JmHistoryScreenDestination
 import com.hippo.ehviewer.ui.destinations.JmListScreenDestination
@@ -174,6 +175,7 @@ import com.hippo.ehviewer.ui.screen.asDstWith
 import com.hippo.ehviewer.ui.screen.hitomi.HITOMI_MODE_LATEST
 import com.hippo.ehviewer.ui.screen.hitomi.HITOMI_MODE_POPULAR
 import com.hippo.ehviewer.ui.screen.hitomi.HitomiListArgs
+import com.hippo.ehviewer.ui.screen.htmanga.HtmangaListArgs
 import com.hippo.ehviewer.ui.screen.navWithUrl
 import com.hippo.ehviewer.ui.screen.nhentai.NhentaiListArgs
 import com.hippo.ehviewer.ui.settings.showNewVersion
@@ -265,10 +267,16 @@ private val hitomiNavItems = arrayOf(
     DrawerEntry(SettingsScreenDestination, R.string.settings, Icons.Default.Settings),
 )
 
+private val htmangaNavItems = arrayOf(
+    DrawerEntry(HtmangaListScreenDestination(HtmangaListArgs()), R.string.htmanga_site, Icons.Default.Home),
+    DrawerEntry(SettingsScreenDestination, R.string.settings, Icons.Default.Settings),
+)
+
 private fun navItemsOf(site: Int) = when {
     Sites.isNhentai(site) -> nhentaiNavItems
     Sites.isJm(site) -> jmNavItems
     Sites.isHitomi(site) -> hitomiNavItems
+    Sites.isHtmanga(site) -> htmangaNavItems
     else -> ehNavItems
 }
 
@@ -276,6 +284,7 @@ private fun defaultDirectionOf(site: Int, launchPage: Int): Direction = when {
     Sites.isNhentai(site) -> nhentaiNavItems[0].direction
     Sites.isJm(site) -> jmNavItems[0].direction
     Sites.isHitomi(site) -> hitomiNavItems[0].direction
+    Sites.isHtmanga(site) -> htmangaNavItems[0].direction
     else -> ehNavItems[launchPage.coerceIn(0, ehNavItems.size - 1)].direction
 }
 

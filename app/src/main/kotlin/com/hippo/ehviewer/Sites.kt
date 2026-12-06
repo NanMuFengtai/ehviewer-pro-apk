@@ -13,14 +13,17 @@ object Sites {
     const val NHENTAI = 1
     const val JM = 2
     const val HITOMI = 3
+    const val HTMANGA = 4
 
-    val all = intArrayOf(EH, NHENTAI, JM, HITOMI)
+    val all = intArrayOf(EH, NHENTAI, JM, HITOMI, HTMANGA)
 
     fun isNhentai(value: Int) = value == NHENTAI
 
     fun isJm(value: Int) = value == JM
 
     fun isHitomi(value: Int) = value == HITOMI
+
+    fun isHtmanga(value: Int) = value == HTMANGA
 
     /**
      * 内容源 Int → 数据库里的站点标识（[com.ehviewer.core.model.SiteKey]）。
@@ -31,6 +34,7 @@ object Sites {
         NHENTAI -> SiteKey.NHENTAI
         JM -> SiteKey.JM
         HITOMI -> SiteKey.HITOMI
+        HTMANGA -> SiteKey.HTMANGA
         else -> SiteKey.EH
     }
 }
