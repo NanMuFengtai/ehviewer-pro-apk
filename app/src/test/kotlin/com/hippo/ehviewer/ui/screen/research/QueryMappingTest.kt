@@ -11,8 +11,7 @@ import org.junit.Test
  */
 class QueryMappingTest {
 
-    private fun map(raw: String, target: ResearchSource, origin: ResearchSource = ResearchSource.HITOMI) =
-        QueryMapping.map(raw, target, origin)
+    private fun map(raw: String, target: ResearchSource, origin: ResearchSource = ResearchSource.HITOMI) = QueryMapping.map(raw, target, origin)
 
     // 1. E 站的命名空间 + 多词值必须带引号，否则被当成「female 只能搜标题」
     @Test
