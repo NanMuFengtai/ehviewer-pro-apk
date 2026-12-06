@@ -657,9 +657,15 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
                 if (isWebtoon) !lazyListState.canScrollBackward else pagerState.currentPage == 0
             }
         }
-        val atEnd by remember(isWebtoon, pageLoader) {
+        val atEnd by remember(isWebtoon, pageLoader, twoPage) {
             derivedStateOf {
-                if (isWebtoon) !lazyListState.canScrollForward else pagerState.currentPage == pageLoader.size - 1
+                if (isWebtoon) {
+                    !lazyListState.canScrollForward
+                } else {
+                    // 双页模式下 pager 的单位是「屏」，不是逻辑页：拿 pageLoader.size 比永远到不了
+                    // （3 页开 coverAlone 只有 2 屏），浮层就出不来。单页路径仍然是 size - 1。
+                    pagerState.currentPage == lastPagerIndex(twoPage, pageLoader.size)
+                }
             }
         }
         if (!appbarVisible) {
