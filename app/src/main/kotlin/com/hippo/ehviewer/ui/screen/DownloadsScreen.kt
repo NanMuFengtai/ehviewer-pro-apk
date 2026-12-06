@@ -584,6 +584,23 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
         trailingIcon = {
             var expanded by remember { mutableStateOf(false) }
             val sideSheetState = LocalSideSheetState.current
+            if (selectMode) {
+                // 多选态固定入口：不依赖 FAB 展开列，点一下就能导出
+                IconButton(
+                    onClick = {
+                        val infoList = checkedInfoMap.takeAndClear()
+                        if (infoList.isNotEmpty()) {
+                            launch { runCatching { exportSelected(infoList.toList()) } }
+                        }
+                    },
+                    shapes = IconButtonDefaults.shapes(),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Save,
+                        contentDescription = stringResource(com.ehviewer.core.i18n.R.string.export_as_archive),
+                    )
+                }
+            }
             IconButton(onClick = { gridView = !gridView }, shapes = IconButtonDefaults.shapes()) {
                 val icon = if (gridView) Icons.AutoMirrored.Default.ViewList else Icons.Default.GridView
                 Icon(imageVector = icon, contentDescription = null)

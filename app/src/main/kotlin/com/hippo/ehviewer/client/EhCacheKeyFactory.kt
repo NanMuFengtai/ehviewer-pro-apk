@@ -38,8 +38,9 @@ fun getV2PreviewKey(url: String) = "$".plus(
     } ?: url,
 )
 
+// THUMB 在 schema 里可空（旧数据/手工种子），缺缩略图时返回空串，由 UI 的占位/错误态兜住
 val GalleryInfo.thumbUrl
-    get() = keyToUrl(thumbKey!!)
+    get() = thumbKey?.let(::keyToUrl).orEmpty()
 
 fun keyToUrl(key: String) = if (key.startsWith("https:")) {
     key

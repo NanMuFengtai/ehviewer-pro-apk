@@ -51,8 +51,7 @@ object SyncRetry {
     }
 
     /** 这个 HTTP 状态码值不值得重试。 */
-    fun isRetriableStatus(status: Int): Boolean =
-        status == 408 || status == 429 || status in 500..599
+    fun isRetriableStatus(status: Int): Boolean = status == 408 || status == 429 || status in 500..599
 
     /**
      * 解析 `Retry-After`。只认秒数形式（HTTP 日期形式各家服务端几乎不用），

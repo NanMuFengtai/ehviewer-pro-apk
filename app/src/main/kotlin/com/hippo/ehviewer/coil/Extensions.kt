@@ -19,17 +19,18 @@ import com.hippo.ehviewer.ktbuilder.execute
 
 // Load in original size so the memory cache can be reused for preload requests
 fun ImageRequest.Builder.ehUrl(info: GalleryInfo) = apply {
-    // THUMB 在 schema 里可空（旧数据/手工种子可能没有），别用 !! 崩掉整张卡
+    // THUMB 在 schema 里可空（旧数据/手工种子可能没有）：没有缩略图就不要发请求，
+    // 直接交给 AsyncImage 的占位/错误态，别用 !! 崩掉整张卡。
     val key = info.thumbKey
-    data(info.thumbUrl)
+    if (key != null) {
+        data(info.thumbUrl)
+        memoryCacheKey(key)
+        diskCacheKey(key)
+    }
     size(SizeResolver.ORIGINAL)
     val downloadInfo = (info as? DownloadInfo) ?: DownloadManager.getDownloadInfo(info.gid)
     if (downloadInfo != null) {
         downloadInfo(downloadInfo)
-    }
-    if (key != null) {
-        memoryCacheKey(key)
-        diskCacheKey(key)
     }
 }
 
