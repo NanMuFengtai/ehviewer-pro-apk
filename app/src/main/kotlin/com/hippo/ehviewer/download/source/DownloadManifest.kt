@@ -1,5 +1,8 @@
 package com.hippo.ehviewer.download.source
 
+import com.ehviewer.core.download.DEFAULT_DOWNLOAD_EXT
+import com.ehviewer.core.download.extensionFromUrl
+import com.ehviewer.core.download.normalizeExtension
 import com.ehviewer.core.files.delete
 import com.ehviewer.core.files.exists
 import com.ehviewer.core.files.list

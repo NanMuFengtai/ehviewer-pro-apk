@@ -1,15 +1,15 @@
 package com.hippo.ehviewer.picacg
 
+import com.ehviewer.core.download.ChapterPlan
+import com.ehviewer.core.download.DownloadPage
+import com.ehviewer.core.download.DownloadPlan
+import com.ehviewer.core.download.SourceDownloader
+import com.ehviewer.core.download.extensionFromUrl
 import com.ehviewer.core.model.SiteKey
 import com.ehviewer.core.source.SourceException
 import com.ehviewer.core.source.SourceImage
 import com.ehviewer.core.source.picacg.PicacgSource
-import com.hippo.ehviewer.download.source.ChapterPlan
-import com.hippo.ehviewer.download.source.DownloadPage
-import com.hippo.ehviewer.download.source.DownloadPlan
-import com.hippo.ehviewer.download.source.SourceDownloader
 import com.hippo.ehviewer.download.source.SourceDownloaders
-import com.hippo.ehviewer.download.source.extensionFromUrl
 
 /**
  * 一章要下的页 + 落盘用目录名。

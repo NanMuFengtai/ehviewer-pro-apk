@@ -1,6 +1,13 @@
 package com.hippo.ehviewer.download.source
 
 import com.ehviewer.core.database.model.DownloadInfo
+import com.ehviewer.core.download.ChapterLayout
+import com.ehviewer.core.download.DownloadPage
+import com.ehviewer.core.download.DownloadPlan
+import com.ehviewer.core.download.SourceDownloader
+import com.ehviewer.core.download.existingPages
+import com.ehviewer.core.download.extension
+import com.ehviewer.core.download.pendingPages
 import com.ehviewer.core.files.delete
 import com.ehviewer.core.files.exists
 import com.ehviewer.core.files.list

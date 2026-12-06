@@ -1,5 +1,6 @@
 package com.hippo.ehviewer.picacg
 
+import com.ehviewer.core.download.extension
 import com.ehviewer.core.model.SiteKey
 import com.ehviewer.core.source.SourceException
 import com.ehviewer.core.source.SourceHttp
@@ -7,7 +8,6 @@ import com.ehviewer.core.source.SourceResponse
 import com.ehviewer.core.source.SourceSession
 import com.ehviewer.core.source.picacg.PicacgId
 import com.ehviewer.core.source.picacg.PicacgSource
-import com.hippo.ehviewer.download.source.extension
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
