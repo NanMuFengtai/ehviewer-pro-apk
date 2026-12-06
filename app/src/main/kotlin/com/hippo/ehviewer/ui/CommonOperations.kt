@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.HeartBroken
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
@@ -36,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.ehviewer.core.database.model.DownloadInfo
+import com.ehviewer.core.favorite.FavoriteTransfer
 import com.ehviewer.core.files.delete
 import com.ehviewer.core.files.exists
 import com.ehviewer.core.files.isDirectory
@@ -205,18 +207,33 @@ suspend fun modifyFavorites(galleryInfo: GalleryInfo): Boolean {
         )
     }
 
-    // 菜单：取消收藏 / 本地收藏 / 10 个网络夹（本地与网络是两条独立状态，可以同时存在）
-    val localFav = getFavoriteIcon(localFavorited) to appCtx.getString(R.string.local_favorites)
-    val cloudFav = Settings.favCat.mapIndexed { index, name ->
-        getFavoriteIcon(networkSlot == index) to name
+    // 菜单：取消收藏 / 本地收藏 / 10 个网络夹 / 两条互转动作。
+    // 本地与网络是两条独立状态，可以同时存在；互转只是把一边复制到另一边。
+    val actions = mutableListOf<FavMenuAction>()
+    val items = mutableListOf<Pair<androidx.compose.ui.graphics.vector.ImageVector, String>>()
+    if (networkSlot != null || localFavorited) {
+        items += Icons.Default.HeartBroken to appCtx.getString(R.string.remove_from_favourites)
+        actions += FavMenuAction.Clear
     }
-    val items = buildList {
-        if (networkSlot != null || localFavorited) {
-            add(Icons.Default.HeartBroken to appCtx.getString(R.string.remove_from_favourites))
+    items += getFavoriteIcon(localFavorited) to appCtx.getString(R.string.local_favorites)
+    actions += FavMenuAction.ToggleLocal
+    Settings.favCat.forEachIndexed { index, name ->
+        items += getFavoriteIcon(networkSlot == index) to name
+        actions += FavMenuAction.Network(index)
+    }
+    // 互转只给 E 站（nhentai 的收藏接口还没接，hitomi/htmanga 没有网络收藏）
+    val transferState = FavoriteTransfer.State(localFavorited, networkSlot)
+    if (galleryInfo.site == SiteKey.EH && FavoriteTransfer.canOfferTransfer(transferState, signedIn = true)) {
+        if (localFavorited) {
+            items += Icons.Default.SwapHoriz to "转到网络收藏夹…"
+            actions += FavMenuAction.TransferToNetwork
         }
-        add(localFav)
-        addAll(cloudFav)
+        if (networkSlot != null) {
+            items += Icons.Default.SwapHoriz to "网络收藏夹 → 本地"
+            actions += FavMenuAction.TransferToLocal
+        }
     }
+
     if (networkSlot != null && galleryInfo.favoriteNote == null) {
         galleryInfo.favoriteNote = bgWork { EhEngine.getFavoriteNote(galleryInfo.gid, galleryInfo.token) }
     }
@@ -227,14 +244,55 @@ suspend fun modifyFavorites(galleryInfo: GalleryInfo): Boolean {
         initialNote = galleryInfo.favoriteNote.orEmpty(),
         maxChar = MAX_FAVNOTE_CHAR,
     )
-    // 索引是菜单位置，不能靠 -1/-2 硬算：菜单首项是不是「取消收藏」会随状态变
-    val clearOffset = if (networkSlot != null || localFavorited) 1 else 0
-    val choice = when {
-        index < clearOffset -> FavChoice.ClearNetworkOnly.takeIf { networkSlot != null } ?: FavChoice.ClearBoth
-        index == clearOffset -> FavChoice.ToggleLocal
-        else -> FavChoice.Network(index - clearOffset - 1)
+    return when (val action = actions.getOrNull(index) ?: FavMenuAction.ToggleLocal) {
+        FavMenuAction.Clear -> doModifyFavorites(
+            galleryInfo,
+            FavChoice.ClearNetworkOnly.takeIf { networkSlot != null } ?: FavChoice.ClearBoth,
+            note,
+        )
+        FavMenuAction.ToggleLocal -> doModifyFavorites(galleryInfo, FavChoice.ToggleLocal, note)
+        is FavMenuAction.Network -> doModifyFavorites(galleryInfo, FavChoice.Network(action.slot), note)
+        FavMenuAction.TransferToNetwork -> {
+            // 二级菜单选目标夹
+            val target = awaitSelectItem(
+                Settings.favCat.toList(),
+                title = R.string.add_favorites_dialog_title,
+                selected = networkSlot ?: -1,
+            )
+            val plan = FavoriteTransfer.toNetwork(transferState, target, signedIn = true)
+            if (!plan.allowed) {
+                android.widget.Toast.makeText(appCtx, transferFailureText(plan.failure), android.widget.Toast.LENGTH_SHORT).show()
+                false
+            } else {
+                doModifyFavorites(galleryInfo, FavChoice.Network(target), note)
+            }
+        }
+        FavMenuAction.TransferToLocal -> {
+            val plan = FavoriteTransfer.toLocal(transferState, signedIn = true)
+            if (!plan.allowed) {
+                android.widget.Toast.makeText(appCtx, transferFailureText(plan.failure), android.widget.Toast.LENGTH_SHORT).show()
+                false
+            } else {
+                doModifyFavorites(galleryInfo, FavChoice.ToggleLocal, note)
+            }
+        }
     }
-    return doModifyFavorites(galleryInfo, choice, note)
+}
+
+/** 收藏菜单里的一项，和 [items] 一一对应；用显式动作替代索引算术。 */
+private sealed interface FavMenuAction {
+    data object Clear : FavMenuAction
+    data object ToggleLocal : FavMenuAction
+    data class Network(val slot: Int) : FavMenuAction
+    data object TransferToNetwork : FavMenuAction
+    data object TransferToLocal : FavMenuAction
+}
+
+private fun transferFailureText(failure: FavoriteTransfer.Failure?): String = when (failure) {
+    FavoriteTransfer.Failure.NOT_SIGNED_IN -> "网络收藏夹需要登录"
+    FavoriteTransfer.Failure.NOTHING_TO_TRANSFER -> "这一边没有可转的收藏"
+    FavoriteTransfer.Failure.ALREADY_IN_TARGET -> "已经在目标收藏夹里了"
+    null -> "转不了"
 }
 
 /**
