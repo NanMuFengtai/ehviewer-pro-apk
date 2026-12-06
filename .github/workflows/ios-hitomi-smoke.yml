@@ -182,6 +182,10 @@ jobs:
           shoot picacg-401 picacg-401 45
           # Keychain 读写自检（写入/读回/清空）
           shoot picacg-keychain picacg-keychain 45
+          # E 站收藏夹：10 夹 / 当前夹 ✓ / 移出（假传输，不联网）
+          shoot eh-fav eh-fav 50
+          shoot eh-fav-guest eh-fav-guest 45
+          shoot eh-fav-nh eh-fav-nh 45
           # nhentai 详情 + 相关推荐（E 站在 runner 上不一定通，先只验 nhentai）
           shoot nh-related nh-related 45
           # hitomi 详情的相关推荐（core 的 relatedIds → 逐个取详情）
