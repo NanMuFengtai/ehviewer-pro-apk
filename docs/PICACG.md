@@ -274,9 +274,26 @@ PicaComic 里是两个独立的源，别混：
 | 401 重放 | app `picacg/PicacgAuthedHttp.kt` | **已完成**，6 条单测 |
 | 传输层（GET/POST） | app `picacg/PicacgHttp.kt`（OkHttp，不记日志） | **已完成** |
 | Android POST 传输 | 同上 | **已完成** |
-| 账号页骨架 | `ui/screen/picacg/PicacgAccountScreen.kt` + 设置入口 `settings_picacg_account` | **已完成**（未在设备上点过） |
-| 列表/详情/章节/设置/阅读器 UI | `ui/screen/picacg/` | 待账号 |
-| 设备实测 | 登录、列表、详情、阅读 | 待账号 |
+| 账号页骨架 | `ui/screen/picacg/PicacgAccountScreen.kt` + 设置入口 `settings_picacg_account` | **已完成** |
+| 列表页 | `ui/screen/picacg/PicacgListScreen/ViewModel`（最新/热门/分类/搜索，登录闸门） | **已完成**（假数据走通） |
+| 详情页 + 章节列表 | `PicacgDetailScreen/ViewModel` | **已完成**（假数据走通） |
+| 阅读器 | `PicacgPageLoader` + `ReaderScreenArgs.Picacg` + 进度按 (gid, chapter) | **已完成**（假数据走通） |
+| 站点入口 | 抽屉胶囊加「哔」，导航标「内测」 | **已完成** |
+| 内测假数据 | `PicacgFake` / `PicacgFakeHttp`，debug 包 + 设置开关 | **已完成** |
+| 列表/详情/章节/设置/阅读器 UI | `ui/screen/picacg/` | 见上，结构已通 |
+| 设备实测（真实接口） | 登录、列表、详情、阅读 | 待账号 |
+
+### 10.1 假数据模式（账号到位前验 UI）
+
+`Settings.picacgFake`（**只在 debug 包生效**，账号页底部开关）打开后：
+
+- 源换成 `PicacgFakeHttp`，按真实响应形状返回列表/详情/章节/页表/分类/相关推荐；
+- 图片是本地生成的位图（封面 `fake-image:` + 本地画，正文页本地生成 PNG），**完全不联网**；
+- 列表翻页 id 带页码（`fake-2-1`），避免重复 key 崩 Compose；
+- 真机走通：登录闸门 → 假数据列表 → 详情（章节 2 话）→ 阅读器（p1-\*/p2-\* 分话图）→ 退出后章节行显示各自进度。
+- 证据：`D:\dev\EhViewerPro-qa\qa-evidence\picacg-ui\`。
+
+**一个设备观察**：这台模拟器留着双页阅读模式（书虫之前测的），在双页下从详情带历史进度打开，阅读器落在的页码和「读到 N 页」对不上（2/12 vs 读到 8 页），单击左缘一次跳了 2→10 页。**单页模式没验**。分话图片（p1-*/p2-*）和章节进度行都是对的，所以问题更像双页 pager 的 `pageToScreen(startPage)` 换算，不是取页/进度存储——需要书虫看一下。
 
 **还没接的一处**：`PicacgRepository.ensureRestored()` 目前只有账号页调用；等 picacg 列表页落地时要在 App 启动/进入源时也调一次，否则冷启动进列表会显示未登录。
 

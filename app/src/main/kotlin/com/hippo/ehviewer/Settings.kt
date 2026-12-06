@@ -157,6 +157,12 @@ object Settings : DataStorePreferences(null) {
     /** 图片质量：low / middle / high / original */
     val picacgImageQuality = stringPref("picacg_image_quality", "original")
 
+    /**
+     * 内测假数据：只有 debug 包生效，用本地生成的 JSON/图片走通 UI，
+     * 账号到位前验证列表→详情→章节→阅读器的结构。release 包里永远不生效。
+     */
+    val picacgFake = boolPref("picacg_fake", false)
+
     // Download
     val mediaScan = boolPref("media_scan", false).observed(::updateWhenKeepMediaStatusChanges)
     val multiThreadDownload = intPref("download_thread_2", 3)

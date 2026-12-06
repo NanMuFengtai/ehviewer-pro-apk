@@ -15,7 +15,10 @@ object Sites {
     const val HITOMI = 3
     const val HTMANGA = 4
 
-    val all = intArrayOf(EH, NHENTAI, JM, HITOMI, HTMANGA)
+    /** 哔咔（picacg），内测中：没有账号时列表页只会显示「去登录」。 */
+    const val PICACG = 5
+
+    val all = intArrayOf(EH, NHENTAI, JM, HITOMI, HTMANGA, PICACG)
 
     fun isNhentai(value: Int) = value == NHENTAI
 
@@ -24,6 +27,8 @@ object Sites {
     fun isHitomi(value: Int) = value == HITOMI
 
     fun isHtmanga(value: Int) = value == HTMANGA
+
+    fun isPicacg(value: Int) = value == PICACG
 
     /**
      * 内容源 Int → 数据库里的站点标识（[com.ehviewer.core.model.SiteKey]）。
@@ -35,6 +40,7 @@ object Sites {
         JM -> SiteKey.JM
         HITOMI -> SiteKey.HITOMI
         HTMANGA -> SiteKey.HTMANGA
+        PICACG -> SiteKey.PICACG
         else -> SiteKey.EH
     }
 }

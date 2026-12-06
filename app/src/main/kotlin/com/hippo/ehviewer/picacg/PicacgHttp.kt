@@ -76,4 +76,11 @@ object PicacgHttp : SourceHttp {
             throw e
         }
     }
+
+    /** 图片字节（正文页/封面用；picacg 的图不需要 Referer/token）。 */
+    suspend fun bytes(url: String, headers: Map<String, String> = emptyMap()): ByteArray {
+        val response = get(url, headers, null)
+        if (!response.isSuccess) throw IOException("HTTP ${response.status}: $url")
+        return response.body
+    }
 }

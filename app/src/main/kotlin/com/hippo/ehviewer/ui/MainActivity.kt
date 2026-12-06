@@ -161,6 +161,7 @@ import com.hippo.ehviewer.ui.destinations.NhentaiDownloadsScreenDestination
 import com.hippo.ehviewer.ui.destinations.NhentaiHistoryScreenDestination
 import com.hippo.ehviewer.ui.destinations.NhentaiListScreenDestination
 import com.hippo.ehviewer.ui.destinations.NhentaiTagsScreenDestination
+import com.hippo.ehviewer.ui.destinations.PicacgListScreenDestination
 import com.hippo.ehviewer.ui.destinations.ProgressScreenDestination
 import com.hippo.ehviewer.ui.destinations.SettingsScreenDestination
 import com.hippo.ehviewer.ui.destinations.SignInScreenDestination
@@ -178,6 +179,10 @@ import com.hippo.ehviewer.ui.screen.hitomi.HitomiListArgs
 import com.hippo.ehviewer.ui.screen.htmanga.HtmangaListArgs
 import com.hippo.ehviewer.ui.screen.navWithUrl
 import com.hippo.ehviewer.ui.screen.nhentai.NhentaiListArgs
+import com.hippo.ehviewer.ui.screen.picacg.PICACG_MODE_CATEGORY
+import com.hippo.ehviewer.ui.screen.picacg.PICACG_MODE_LATEST
+import com.hippo.ehviewer.ui.screen.picacg.PICACG_MODE_POPULAR
+import com.hippo.ehviewer.ui.screen.picacg.PicacgListArgs
 import com.hippo.ehviewer.ui.settings.showNewVersion
 import com.hippo.ehviewer.ui.tools.DialogState
 import com.hippo.ehviewer.ui.tools.awaitConfirmationOrCancel
@@ -272,11 +277,31 @@ private val htmangaNavItems = arrayOf(
     DrawerEntry(SettingsScreenDestination, R.string.settings, Icons.Default.Settings),
 )
 
+private val picacgNavItems = arrayOf(
+    DrawerEntry(
+        PicacgListScreenDestination(PicacgListArgs(PICACG_MODE_LATEST)),
+        R.string.picacg_site,
+        Icons.Default.Home,
+    ),
+    DrawerEntry(
+        PicacgListScreenDestination(PicacgListArgs(PICACG_MODE_POPULAR)),
+        R.string.picacg_popular,
+        Icons.Default.Whatshot,
+    ),
+    DrawerEntry(
+        PicacgListScreenDestination(PicacgListArgs(PICACG_MODE_CATEGORY)),
+        R.string.picacg_category,
+        Icons.AutoMirrored.Default.Label,
+    ),
+    DrawerEntry(SettingsScreenDestination, R.string.settings, Icons.Default.Settings),
+)
+
 private fun navItemsOf(site: Int) = when {
     Sites.isNhentai(site) -> nhentaiNavItems
     Sites.isJm(site) -> jmNavItems
     Sites.isHitomi(site) -> hitomiNavItems
     Sites.isHtmanga(site) -> htmangaNavItems
+    Sites.isPicacg(site) -> picacgNavItems
     else -> ehNavItems
 }
 
@@ -285,6 +310,7 @@ private fun defaultDirectionOf(site: Int, launchPage: Int): Direction = when {
     Sites.isJm(site) -> jmNavItems[0].direction
     Sites.isHitomi(site) -> hitomiNavItems[0].direction
     Sites.isHtmanga(site) -> htmangaNavItems[0].direction
+    Sites.isPicacg(site) -> picacgNavItems[0].direction
     else -> ehNavItems[launchPage.coerceIn(0, ehNavItems.size - 1)].direction
 }
 

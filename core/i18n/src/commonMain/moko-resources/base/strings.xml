@@ -718,6 +718,9 @@
     <string name="nhentai_info_tags">Tags</string>
     <string name="settings_nhentai_account">nhentai account</string>
     <string name="settings_picacg_account">picacg account</string>
+    <string name="picacg_site">Latest (beta)</string>
+    <string name="picacg_popular">Popular (beta)</string>
+    <string name="picacg_category">Categories (beta)</string>
     <string name="nhentai_login">Sign in</string>
     <string name="nhentai_logout">Sign out</string>
     <string name="nhentai_favorites">Favorites</string>

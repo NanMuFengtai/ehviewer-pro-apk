@@ -1,0 +1,270 @@
+package com.hippo.ehviewer.ui.screen.picacg
+
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.ehviewer.core.source.SourceChapter
+import com.ehviewer.core.source.SourceGalleryDetail
+import com.hippo.ehviewer.picacg.PicacgHistory
+import com.hippo.ehviewer.ui.DrawerHandle
+import com.hippo.ehviewer.ui.Screen
+import com.hippo.ehviewer.ui.destinations.PicacgDetailScreenDestination
+import com.hippo.ehviewer.ui.destinations.ReaderScreenDestination
+import com.hippo.ehviewer.ui.main.NavigationIcon
+import com.hippo.ehviewer.ui.reader.ReaderScreenArgs
+import com.ramcosta.composedestinations.annotation.Destination
+import com.ramcosta.composedestinations.annotation.RootGraph
+import com.ramcosta.composedestinations.navigation.DestinationsNavigator
+
+/**
+ * 哔咔详情页（内测）：封面 / 标题 / 作者 / 页数 / 标签 / 简介 + **章节列表**。
+ *
+ * 哔咔是一本书多话，所以「阅读」不是一步直达：先选话，或者点「开始阅读」从第一话继续。
+ * 进度按 (本子 id, 话) 存在 [PicacgHistory] 里，每一话各自记得自己读到哪。
+ */
+@Destination<RootGraph>
+@Composable
+fun AnimatedVisibilityScope.PicacgDetailScreen(
+    navigator: DestinationsNavigator,
+    id: String,
+    vm: PicacgDetailViewModel = viewModel { PicacgDetailViewModel(id) },
+) = Screen(navigator) {
+    DrawerHandle(true)
+
+    LaunchedEffect(Unit) {
+        PicacgHistory.load()
+        vm.ensureLoaded()
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(text = "哔咔 · 内测", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                navigationIcon = { NavigationIcon() },
+            )
+        },
+    ) { paddingValues ->
+        val detail = vm.detail
+        Box(modifier = Modifier.padding(paddingValues).fillMaxSize()) {
+            when {
+                detail == null && vm.loading -> Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center,
+                ) { CircularProgressIndicator() }
+                detail == null && vm.error != null -> Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = vm.error.orEmpty(),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            text = "重试",
+                            modifier = Modifier
+                                .clip(MaterialTheme.shapes.small)
+                                .clickable { vm.load() }
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+                detail != null -> PicacgDetailContent(
+                    detail = detail,
+                    progressOf = { chapter -> PicacgHistory.progressOf(detail.gallery.id, chapter) },
+                    onRead = { chapter, page ->
+                        navigator.navigate(
+                            ReaderScreenDestination(ReaderScreenArgs.Picacg(detail.gallery.id, chapter, page)),
+                        )
+                    },
+                    onOpenRelated = { relatedId ->
+                        navigator.navigate(PicacgDetailScreenDestination(relatedId))
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PicacgDetailContent(
+    detail: SourceGalleryDetail,
+    progressOf: (String) -> Int,
+    onRead: (chapter: String, page: Int) -> Unit,
+    onOpenRelated: (String) -> Unit,
+) {
+    val gallery = detail.gallery
+    val chapters = detail.chapters
+    val firstChapter = chapters.firstOrNull()
+
+    LazyColumn(modifier = Modifier.fillMaxSize()) {
+        item {
+            Row(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                PicacgImage(
+                    image = gallery.cover,
+                    modifier = Modifier
+                        .width(140.dp)
+                        .aspectRatio(0.72f)
+                        .clip(MaterialTheme.shapes.medium),
+                )
+                Spacer(Modifier.width(14.dp))
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(text = gallery.title, style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = gallery.subtitle.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = buildString {
+                            append(gallery.pageCount)
+                            append(" 页")
+                            if (chapters.isNotEmpty()) {
+                                append(" · ")
+                                append(chapters.size)
+                                append(" 话")
+                            }
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = gallery.tags.joinToString("  ") { it.name },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
+        item {
+            Button(
+                onClick = {
+                    val chapter = firstChapter?.id ?: "1"
+                    onRead(chapter, progressOf(chapter))
+                },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            ) {
+                Text(text = "开始阅读")
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+
+        if (chapters.isNotEmpty()) {
+            item {
+                Text(
+                    text = "章節",
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                )
+            }
+            items(chapters, key = { it.id }) { chapter ->
+                ChapterRow(chapter = chapter, progress = progressOf(chapter.id)) {
+                    onRead(chapter.id, progressOf(chapter.id))
+                }
+            }
+        }
+
+        item {
+            Spacer(Modifier.height(16.dp))
+            HorizontalDivider()
+            Text(
+                text = "相关推荐",
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            )
+        }
+
+        if (detail.relatedIds.isEmpty()) {
+            item {
+                Text(
+                    text = "暂无相关推荐",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
+        } else {
+            items(detail.relatedIds, key = { "related-$it" }) { relatedId ->
+                Text(
+                    text = relatedId,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenRelated(relatedId) }
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                )
+            }
+        }
+
+        item { Spacer(Modifier.height(24.dp)) }
+    }
+}
+
+@Composable
+private fun ChapterRow(chapter: SourceChapter, progress: Int, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.fillMaxWidth(0.7f)) {
+            Text(text = chapter.title.ifBlank { "第 ${chapter.index + 1} 話" }, style = MaterialTheme.typography.bodyMedium)
+            chapter.pageCount?.let {
+                Text(
+                    text = "$it 页",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (progress > 0) {
+            Text(
+                text = "读到 ${progress + 1} 页",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+    }
+}
