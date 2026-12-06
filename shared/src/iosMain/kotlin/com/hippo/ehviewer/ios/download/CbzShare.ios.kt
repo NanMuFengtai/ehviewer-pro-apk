@@ -5,10 +5,12 @@ package com.hippo.ehviewer.ios.download
 import com.hippo.ehviewer.ios.net.IosLog
 import kotlinx.cinterop.useContents
 import platform.CoreGraphics.CGRectMake
+import platform.Foundation.NSObject
 import platform.Foundation.NSURL
+import platform.Foundation.NSValue
 import platform.UIKit.UIActivityViewController
 import platform.UIKit.UIApplication
-import platform.UIKit.UIPopoverArrowDirectionUnknown
+import platform.UIKit.UIView
 import platform.UIKit.UIViewController
 import platform.UIKit.UIWindow
 
@@ -18,9 +20,10 @@ import platform.UIKit.UIWindow
  * 文件路径就是下载目录里的 CBZ，分享面板负责「存储到文件」或发给别的 App。
  *
  * **iPad**：`UIActivityViewController` 在 iPad 上是 popover，present 前必须给
- * `sourceView` + `sourceRect`，否则直接崩（`UIPopoverPresentationController` 要求锚点）。
- * 这里把锚点定在宿主 view 的下缘中间，箭头方向不限。iPhone 上
- * `popoverPresentationController` 为 null，这段不生效，行为不变。
+ * `sourceView` + `sourceRect`，否则直接崩。K/N 的 UIKit 绑定里**没有**
+ * `popoverPresentationController` 这个属性（写了编不过），所以这里用 Objective-C 的
+ * KVC（`valueForKey:` / `setValue:forKey:`）绕过去——运行时行为和原生写法一致。
+ * iPhone 上该属性为 nil，`as? NSObject` 直接返回，行为不变。
  */
 actual object CbzShare {
 
@@ -35,23 +38,30 @@ actual object CbzShare {
         }
         val url = NSURL.fileURLWithPath(path)
         val sheet = UIActivityViewController(activityItems = listOf(url), applicationActivities = null)
-        val hostView = controller.view
-        if (hostView != null) {
-            (sheet as UIViewController).popoverPresentationController?.let { popover ->
-                val bounds = hostView.bounds
-                popover.sourceView = hostView
-                popover.sourceRect = CGRectMake(
+        controller.view?.let { hostView -> anchorPopover(sheet, hostView) }
+        IosLog.append("[cbz] share $path")
+        controller.presentViewController(sheet, animated = true, completion = null)
+        return true
+    }
+
+    private fun anchorPopover(sheet: UIActivityViewController, hostView: UIView) {
+        val popover = (sheet as NSObject).valueForKey("popoverPresentationController") as? NSObject
+            ?: return
+        val bounds = hostView.bounds
+        popover.setValue(hostView, forKey = "sourceView")
+        popover.setValue(
+            NSValue.valueWithCGRect(
+                CGRectMake(
                     bounds.useContents { size.width } / 2.0,
                     bounds.useContents { size.height } - 1.0,
                     0.0,
                     0.0,
-                )
-                // 不限方向：iPad 上分屏/横竖屏都能落在屏幕内
-                popover.permittedArrowDirections = UIPopoverArrowDirectionUnknown
-            }
-        }
-        IosLog.append("[cbz] share $path ipadAnchor=${(sheet as UIViewController).popoverPresentationController != null}")
-        controller.presentViewController(sheet, animated = true, completion = null)
-        return true
+                ),
+            ),
+            forKey = "sourceRect",
+        )
+        // 不限方向：分屏/横竖屏都能落在屏幕内
+        popover.setValue(0, forKey = "permittedArrowDirections")
+        IosLog.append("[cbz] ipad anchor set")
     }
 }
