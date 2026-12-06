@@ -26,6 +26,20 @@
 - `hitomi-read-2page`：预置进度到第 3 页 → 落在第 2 屏 → 一屏两页；再跑一次验进度恢复
 - `hitomi-autoplay`：间隔 3 秒，8s / 18s 各截一张，页码递增即通过
 
+**冒烟实拍（run 47596594018，SUCCESS，`BUILD SUCCESSFUL`）**
+
+| 路由 | 结果 |
+|---|---|
+| `hitomi-read` | 单页 + 底栏（页码 1/18、滑块、自动翻页键、设置键），全 `PROCESS_ALIVE` |
+| `hitomi-read-2page` | 一屏两页并排、页码 2/18（第 0 屏是封面单独一屏，预置进度落在第 2 屏） |
+| `hitomi-read-2page`（再跑一次，新进程） | 仍停在同一屏 2/18 → **进度恢复成立** |
+| `hitomi-autoplay`（3 秒间隔） | 8s 截图 → 18s 截图到 **9/18**，暂停图标亮起 → 自动推进成立 |
+| 整轮 | 无崩溃记录（`crash.log` 只有正常启动标记） |
+
+**冒烟过程中修掉的一个真 bug**：首帧 `pagerState.currentPage` 还没按 `initialPage` 落位，
+`LaunchedEffect(shownPage)` 会先把 0 写进进度，导致下次打开退回第 1 页
+（第一次跑双页冒烟时第二次启动就退回 1/18）。修法是等 400ms 再开始记进度。
+
 **待办**
 1. 双页预取下一屏 2 页（约 +1 人日，只对直链源生效）——码匠决定等功能稳定再补。
 2. 双页反向（RTL，Android 的 `TWO_PAGE_REVERSED`）：iOS 这批只有从左到右，设置里不出现。
@@ -33,6 +47,8 @@
 4. 双击缩放：两端都没有，不在这批。
 5. 点按区域、亮度、手势冲突只能手测（runner 无点击注入、截图不含屏幕背光），手测清单见 §5。
 6. 音量键：iOS 明确不做（§2.3）。
+7. `TwoPagePagerTest` / `AutoPageControllerTest` 仍留在 app 模块：挪 core/commonTest 需要给
+   core 加 `kotlinx-coroutines-test` 并处理 commonTest 的文件/时钟注入，成本不算低，先记着。
 
 ---
 
