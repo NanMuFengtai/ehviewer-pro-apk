@@ -343,6 +343,16 @@ abstract class PageLoader(val scope: CoroutineScope, val info: GalleryInfo?, sta
     protected open fun saveReadProgress(index: Int) = Unit
 
     /**
+     * 用不随阅读器取消的 IO scope 写进度。
+     *
+     * 阅读器关闭时 `coroutineScope` 会结束，子类若用 `scope.launch` 写库，退出那一次会被取消；
+     * 这个 scope 是进程级的，专门给「落盘」用。
+     */
+    protected fun launchProgressWrite(block: suspend () -> Unit) {
+        progressScope.launch { block() }
+    }
+
+    /**
      * 是否每翻一页就落一次进度。
      *
      * E 站写 Room，退出时存一次就够；nhentai 用 JSON，翻页即存，

@@ -63,7 +63,7 @@ class HitomiPageLoader(
      */
     override fun saveReadProgress(index: Int) {
         val gid = galleryId.toLongOrNull() ?: return
-        scope.launch {
+        launchProgressWrite {
             runCatching {
                 if (!EhDB.syncGalleryExists(SiteKey.HITOMI, gid)) {
                     EhDB.putGalleryInfo(galleryRow(gid))
