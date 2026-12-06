@@ -73,6 +73,7 @@ import com.hippo.ehviewer.ios.ui.HistoryScreen
 import com.hippo.ehviewer.ios.ui.ListMode
 import com.hippo.ehviewer.ios.ui.LoginScreen
 import com.hippo.ehviewer.ios.ui.PageRef
+import com.hippo.ehviewer.ios.ui.ReaderPrefs
 import com.hippo.ehviewer.ios.ui.ReaderScreen
 import com.hippo.ehviewer.ios.ui.SettingsScreen
 import com.hippo.ehviewer.ios.ui.SourceDetailScreen
@@ -185,9 +186,32 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
         searchSeq += 1
     }
 
-    // DSH_SMOKE_ROUTE=hitomi-read：直接拉详情再进阅读器，验第 1 页能不能出图
+    // DSH_SMOKE_ROUTE=hitomi-read / -2page / -autoplay：直接拉详情再进阅读器
     LaunchedEffect(route) {
-        if (route != "hitomi-read") return@LaunchedEffect
+        if (route != "hitomi-read" && route != "hitomi-read-2page" && route != "hitomi-autoplay") {
+            return@LaunchedEffect
+        }
+        when (route) {
+            // 双页：横向 + 双页，用来截图一屏两页和进度对齐
+            "hitomi-read-2page" -> {
+                ReaderPrefs.horizontal = true
+                ReaderPrefs.twoPage = true
+                ReaderPrefs.autoPage = false
+                // 把进度预置到第 3 页（逻辑页 2）：双页模式下第 0 屏是封面单独一屏，
+                // 开局落在第 2 屏才能截到「一屏两页」。
+                // 只在没存过时预置 —— 第二次启动读的是阅读器写回的进度，这才算验到恢复
+                val key = "progress.${Site.HITOMI.name}.4380650"
+                if (Prefs.getString(key).isNullOrBlank()) Prefs.putString(key, "2")
+            }
+            // 自动翻页：间隔压到 3 秒，冒烟里隔几秒截两张看页码有没有往前走
+            "hitomi-autoplay" -> {
+                ReaderPrefs.horizontal = true
+                ReaderPrefs.twoPage = false
+                ReaderPrefs.autoPage = true
+                ReaderPrefs.autoPageInterval = 3
+            }
+            else -> Unit
+        }
         runCatching { CoreSources.detail(SourceId.HITOMI, "4380650") }
             .onSuccess { detail ->
                 val pages = detail.pages.map { img ->

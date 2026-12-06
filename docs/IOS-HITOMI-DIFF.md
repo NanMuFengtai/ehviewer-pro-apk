@@ -63,7 +63,7 @@ shared/src  com.hippo.ehviewer.ios.ui          ← iOS 自己的 Compose UI
 | 分页 | nozomi Range 读 + 25/页 | 同 core | **实测踩坑，已修**：Darwin 对带 `Range` 的请求仍协商 gzip，服务端按压缩流切片，客户端拿回半截 gzip 流 —— 表现为 `206` 只有 5 字节（25 个 id 变 1 个，列表只出 1 本）或 `NSURLError -1015 无法解码原始数据`。OkHttp 会自动在 Range 请求上删掉 `Accept-Encoding`，所以 Android 没这问题。iOS 在 `DarwinSourceHttp` 里带 Range 时固定 `Accept-Encoding: identity`，修完 `206 100B`、25 本全出 |
 | 搜索 | b-tree 索引 | 同 core | iOS 没有额外的本地索引 |
 | 错误文案 | `SourceException` → Android string 资源 | `SourceException` → `userMessage()`（本轮新增，写在 `CoreSources.kt`） | 文案口径按 docs/HITOMI.md §4 对齐：403/503 提示线路被拦、429 提示等待 |
-| 阅读器手势 | 点按区域 / 音量键 / 双击 / 缩放 | 只有横向翻页和纵向滚动（`reader.horizontal`），**无点按区域、无音量键、无捏合缩放** | 属于第二批「阅读器增强」，本轮不做；差异留在这里 |
+| 阅读器手势 | 点按区域 / 音量键 / 双击 / 缩放 | **点按区域已对齐**（5 个预设：自动/L 形/Kindlish/边缘/左右/关闭）；**音量键不做**（iOS 拦硬件音量键会被 App Store 拒、还会和系统音量 HUD 打架）；RTL 双页与反向模式暂缺；双击缩放两端都没有 | 详见 `docs/IOS-READER-PLAN.md` |
 | 收藏 / 下载 | 有（第二批做 hitomi） | 都没有；hitomi 也没有账号体系 | 详情页只保留「开始阅读」，没有下载/收藏按钮 |
 | 视频画廊 | 标 `hasVideo`，本批不读 | 同 | 详情页显示「暂不支持播放」 |
 | 列表卡片 | Compose 网格 + 分类色角标 | 同款网格，「H站」蓝 | 分类色沿用 E 站那套整数分类；hitomi 不返回分类，角标只显示页数 |

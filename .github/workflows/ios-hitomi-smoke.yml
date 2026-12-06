@@ -99,6 +99,12 @@ jobs:
               echo "PROCESS_GONE($route)"
             fi
             xcrun simctl io "$UDID" screenshot "artifacts/$name.png" || true
+            # 截图后再确认一次：渲染出来但随后崩溃的情况要能看出来
+            if xcrun simctl spawn "$UDID" launchctl list 2>/dev/null | grep -q moe.tarsin.ehviewer; then
+              echo "PROCESS_ALIVE_AFTER($route)"
+            else
+              echo "PROCESS_GONE_AFTER($route)"
+            fi
           }
 
           shoot hitomi hitomi-list 40
@@ -107,11 +113,33 @@ jobs:
           shoot hitomi-read hitomi-reader 45
           shoot hitomi-search hitomi-search 45
 
+          # 双页：同一路由跑两次，第二次应停在同一屏（进度对齐）
+          shoot hitomi-read-2page hitomi-2page 45
+          shoot hitomi-read-2page hitomi-2page-again 45
+
+          # 自动翻页：间隔 3 秒，隔 8s / 18s 各截一张，页码应该往前走
+          echo "--- launch route=hitomi-autoplay ---"
+          xcrun simctl terminate "$UDID" moe.tarsin.ehviewer 2>/dev/null || true
+          sleep 1
+          SIMCTL_CHILD_DSH_SMOKE_ROUTE=hitomi-autoplay SIMCTL_CHILD_DSH_DIAG=1 \
+            xcrun simctl launch "$UDID" moe.tarsin.ehviewer || echo "launch returned non-zero"
+          sleep 8
+          xcrun simctl io "$UDID" screenshot "artifacts/hitomi-autoplay-1.png" || true
+          sleep 10
+          xcrun simctl io "$UDID" screenshot "artifacts/hitomi-autoplay-2.png" || true
+          if xcrun simctl spawn "$UDID" launchctl list 2>/dev/null | grep -q moe.tarsin.ehviewer; then
+            echo "PROCESS_ALIVE(hitomi-autoplay)"
+          else
+            echo "PROCESS_GONE(hitomi-autoplay)"
+          fi
+
           # App 自己写到 Documents 里的诊断日志（有 Kotlin 未捕获异常时会在这里）
           CONTAINER=$(xcrun simctl get_app_container "$UDID" moe.tarsin.ehviewer data 2>/dev/null || true)
           echo "container=$CONTAINER"
           if [ -n "$CONTAINER" ]; then
             cp "$CONTAINER/Documents/ios-diag.log" artifacts/ 2>/dev/null || true
+            # App 自己的崩溃记录（iOSApp.swift 的异常处理器写的信号号）
+            cp "$CONTAINER/Documents/crash.log" artifacts/ 2>/dev/null || true
           fi
 
           kill "$LOGPID" 2>/dev/null || true
@@ -125,6 +153,9 @@ jobs:
 
           echo "--- ios-diag.log ---"
           tail -60 artifacts/ios-diag.log 2>/dev/null || true
+
+          echo "--- crash.log ---"
+          cat artifacts/crash.log 2>/dev/null || echo "(没有 crash.log)"
 
           echo "--- hitomi 相关日志 ---"
           grep -iE "hitomi|ltn\.|galleryinfo|nozomi|gg\.js|SourceException" artifacts/sim-log.txt | tail -80 || true
