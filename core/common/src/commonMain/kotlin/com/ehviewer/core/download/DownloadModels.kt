@@ -145,8 +145,7 @@ object ChapterLayout {
      * 判据不是 `size > 1`：只有一个章节但带了 id/dirName 的（比如 picacg 只有一话的本）
      * 也要按多话处理，否则它的目录会和别的本的章节布局不一致。
      */
-    fun isMulti(plan: DownloadPlan): Boolean =
-        plan.chapters.size > 1 || plan.chapters.any { it.id != null || it.dirName != null }
+    fun isMulti(plan: DownloadPlan): Boolean = plan.chapters.size > 1 || plan.chapters.any { it.id != null || it.dirName != null }
 
     /**
      * 这一话相对下载目录的子目录名；null 表示直接用书名目录（单话源）。
