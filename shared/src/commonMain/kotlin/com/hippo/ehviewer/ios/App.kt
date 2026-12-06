@@ -100,6 +100,7 @@ import com.hippo.ehviewer.ios.ui.ReaderPrefs
 import com.hippo.ehviewer.ios.ui.ReaderScreen
 import com.hippo.ehviewer.ios.ui.ResearchNoticeBar
 import com.hippo.ehviewer.ios.ui.FakeImageFetcher
+import com.hippo.ehviewer.ios.ui.FakeImageMapper
 import com.hippo.ehviewer.ios.ui.ResearchSheet
 import com.hippo.ehviewer.ios.ui.SettingsScreen
 import com.hippo.ehviewer.ios.ui.SourceDetailScreen
@@ -218,7 +219,9 @@ fun App() {
         val offline = smokeOffline()
         val builder = ImageLoader.Builder(context)
             .components {
-                // picacg 假数据的 fake-image: 地址（不是 http，Ktor 取不到）
+                // picacg 假数据的 fake-image: 地址：Mapper 先把它换成 FakeImageData，
+                // 否则 Ktor 的 String→Url Mapper 会把它当成 URL 交给 NSURLSession（-1002）
+                add(FakeImageMapper())
                 add(FakeImageFetcher.Factory())
                 if (!offline) add(KtorNetworkFetcherFactory())
             }
