@@ -1,0 +1,92 @@
+package com.hippo.ehviewer.download.source
+
+import com.ehviewer.core.files.delete
+import com.ehviewer.core.files.exists
+import com.ehviewer.core.files.list
+import com.ehviewer.core.files.openInputStream
+import com.ehviewer.core.files.openOutputStream
+import com.ehviewer.core.source.SourceGallery
+import com.ehviewer.core.source.SourceGalleryDetail
+import com.ehviewer.core.source.SourceId
+import com.ehviewer.core.source.SourceImage
+import com.hippo.ehviewer.spider.perFilename
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import okio.Path
+
+/** 下载目录里记一份页表，离线打开阅读器时不用联网。 */
+@Serializable
+data class DownloadManifest(
+    val site: String,
+    val gid: Long,
+    val title: String,
+    val pages: List<ManifestPage>,
+    /** 写这份清单的时间；htmanga 的 URL 按天有效，超过一天就别当网络地址用了。 */
+    val savedAt: Long = 0,
+)
+
+@Serializable
+data class ManifestPage(
+    val url: String,
+    val headers: Map<String, String> = emptyMap(),
+    val ext: String? = null,
+)
+
+/**
+ * 页表清单的读写。
+ *
+ * 为什么要有它：阅读器进一本要先拿到「第 1..N 页分别是什么」，这一步原来是联网的，
+ * 结果下载完一到离线就打开失败。清单放在下载目录里（`pages.json`），阅读器优先读它；
+ * 里面的 URL 可能过期，但**本地文件都在**，只有缺页时才回网络。
+ */
+object DownloadManifests {
+    const val FILE_NAME = "pages.json"
+
+    private val json = Json { ignoreUnknownKeys = true }
+
+    fun write(dir: Path, manifest: DownloadManifest) {
+        runCatching {
+            val bytes = json.encodeToString(DownloadManifest.serializer(), manifest).encodeToByteArray()
+            (dir / FILE_NAME).openOutputStream().use { it.write(bytes) }
+        }
+    }
+
+    fun read(dir: Path): DownloadManifest? = runCatching {
+        val file = dir / FILE_NAME
+        if (!file.exists()) return null
+        val text = file.openInputStream().use { it.readBytes().decodeToString() }
+        json.decodeFromString(DownloadManifest.serializer(), text)
+    }.getOrNull()
+
+    fun delete(dir: Path) {
+        (dir / FILE_NAME).takeIf { it.exists() }?.delete()
+    }
+
+    /** 目录里是不是已经有这套页的完整文件（清单页数对得上且文件都在）。 */
+    fun isComplete(dir: Path, manifest: DownloadManifest): Boolean {
+        if (manifest.pages.isEmpty()) return false
+        val names = dir.list().map { it.name }.toSet()
+        return manifest.pages.indices.all { index ->
+            val page = manifest.pages[index]
+            val ext = normalizeExtension(page.ext) ?: extensionFromUrl(page.url) ?: DEFAULT_DOWNLOAD_EXT
+            perFilename(index, ext) in names
+        }
+    }
+}
+
+/** 把清单还原成「详情」，离线时阅读器就用它（页地址可能过期，但本地文件都在）。 */
+fun DownloadManifest.toDetail(source: SourceId): SourceGalleryDetail = SourceGalleryDetail(
+    gallery = SourceGallery(
+        source = source,
+        id = gid.toString(),
+        title = title,
+        pageCount = pages.size,
+    ),
+    pages = pages.map { page ->
+        SourceImage(
+            urls = listOf(page.url),
+            headers = page.headers,
+            mimeType = page.ext?.let { "image/$it" },
+        )
+    },
+)
