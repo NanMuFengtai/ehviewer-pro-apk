@@ -116,6 +116,18 @@ object SyncRunner {
             // 本机日志已经带上去了，脏标记收掉
             it[Settings.webDavOwnLogDirty] = false
         }
+
+        // 同步结束后看一眼要不要压实本机日志（阈值 + 7 天冷却都在 compactIfNeeded 里判）。
+        // 独立 try：压实失败绝不能让一次已经成功的同步变成失败。
+        val root = snapshot[Settings.webDavRoot].trim('/').ifEmpty { "ehviewer-pro" }
+        runCatching {
+            LogCompactor.compactIfNeeded(
+                deviceId = deviceId,
+                client = client,
+                remotePath = "$root/devices/$deviceId/ops.jsonl",
+            )
+        }.onFailure { com.hippo.ehviewer.util.AppLog.e("SYNC", "compact failed: ${it.message}") }
+
         report
     }
 }
