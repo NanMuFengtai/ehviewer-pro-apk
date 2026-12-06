@@ -63,12 +63,14 @@ fun ReaderScreen(
     // ---------- 设置（改了立刻写回 Prefs） ----------
     var horizontal by remember { mutableStateOf(ReaderPrefs.horizontal) }
     var twoPage by remember { mutableStateOf(ReaderPrefs.twoPage) }
+    var twoPageReversed by remember { mutableStateOf(ReaderPrefs.twoPageReversed) }
     var autoEnabled by remember { mutableStateOf(ReaderPrefs.autoPage) }
     var autoInterval by remember { mutableIntStateOf(ReaderPrefs.autoPageInterval) }
     var autoLoop by remember { mutableStateOf(ReaderPrefs.autoPageLoop) }
     var brightnessOn by remember { mutableStateOf(ReaderPrefs.brightness) }
     var brightnessValue by remember { mutableStateOf(ReaderPrefs.brightnessValue) }
     var tapPreset by remember { mutableStateOf(TapPreset.fromValue(ReaderPrefs.tapPreset)) }
+    var tapInvert by remember { mutableStateOf(TapInvert.fromValue(ReaderPrefs.tapInvert)) }
     var barsVisible by remember { mutableStateOf(true) }
     var settingsOpen by remember { mutableStateOf(false) }
     var hint by remember { mutableStateOf<String?>(null) }
@@ -76,8 +78,12 @@ fun ReaderScreen(
     val vertical = !horizontal
     // 纵向连续滚动不支持双页（和 Android 一致：退回单页）
     val twoPageActive = twoPage && !vertical
-    val pager = remember(pages.size, twoPageActive) {
-        if (twoPageActive) TwoPagePager(pageCount = pages.size, coverAlone = true) else null
+    val pager = remember(pages.size, twoPageActive, twoPageReversed) {
+        if (twoPageActive) {
+            TwoPagePager(pageCount = pages.size, coverAlone = true, reversed = twoPageReversed)
+        } else {
+            null
+        }
     }
     val screenCount = pager?.screenCount ?: pages.size
 
@@ -185,11 +191,18 @@ fun ReaderScreen(
         }
     }
 
-    val gestureModifier = Modifier.pointerInput(tapPreset, vertical, twoPageActive) {
+    val gestureModifier = Modifier.pointerInput(tapPreset, tapInvert, vertical, twoPageActive) {
         detectTapGestures { offset ->
             val width = size.width.toFloat().takeIf { it > 0f } ?: return@detectTapGestures
             val height = size.height.toFloat().takeIf { it > 0f } ?: return@detectTapGestures
-            when (resolveTapAction(tapPreset, vertical, offset.x / width, offset.y / height)) {
+            val action = resolveTapAction(
+                preset = tapPreset,
+                vertical = vertical,
+                x = offset.x / width,
+                y = offset.y / height,
+                invert = tapInvert,
+            )
+            when (action) {
                 TapAction.PREV -> turn(-1)
                 TapAction.NEXT -> turn(1)
                 TapAction.MENU -> barsVisible = !barsVisible
@@ -264,6 +277,7 @@ fun ReaderScreen(
                 pager != null -> TwoPagePagerView(
                     pagerState = pagerState,
                     pages = pages,
+                    reversed = twoPageReversed,
                     pager = pager,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -342,10 +356,20 @@ fun ReaderScreen(
                 brightnessValue = it
                 ReaderPrefs.brightnessValue = it
             },
+            twoPageReversed = twoPageReversed,
+            onTwoPageReversed = {
+                twoPageReversed = it
+                ReaderPrefs.twoPageReversed = it
+            },
             tapPreset = tapPreset,
             onTapPreset = {
                 tapPreset = it
                 ReaderPrefs.tapPreset = it.value
+            },
+            tapInvert = tapInvert,
+            onTapInvert = {
+                tapInvert = it
+                ReaderPrefs.tapInvert = it.value
             },
             onDismiss = { settingsOpen = false },
         )

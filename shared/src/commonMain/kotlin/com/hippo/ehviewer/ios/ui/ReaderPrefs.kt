@@ -11,12 +11,14 @@ import com.hippo.ehviewer.ios.store.Prefs
 object ReaderPrefs {
     private const val KEY_HORIZONTAL = "reader.horizontal"
     private const val KEY_TWO_PAGE = "reader.twoPage"
+    private const val KEY_TWO_PAGE_REVERSED = "reader.twoPageReversed"
     private const val KEY_AUTO_PAGE = "reader.autoPage"
     private const val KEY_AUTO_INTERVAL = "reader.autoPageInterval"
     private const val KEY_AUTO_LOOP = "reader.autoPageLoop"
     private const val KEY_BRIGHTNESS = "reader.brightness"
     private const val KEY_BRIGHTNESS_VALUE = "reader.brightnessValue"
     private const val KEY_TAP_PRESET = "reader.tapPreset"
+    private const val KEY_TAP_INVERT = "reader.tapInvert"
 
     private fun bool(key: String) = Prefs.getString(key) == "1"
 
@@ -29,6 +31,11 @@ object ReaderPrefs {
     var twoPage: Boolean
         get() = bool(KEY_TWO_PAGE)
         set(value) = Prefs.putString(KEY_TWO_PAGE, if (value) "1" else "0")
+
+    /** 双页反向（从右往左读）：翻页方向反、一屏内先读的页在右。 */
+    var twoPageReversed: Boolean
+        get() = bool(KEY_TWO_PAGE_REVERSED)
+        set(value) = Prefs.putString(KEY_TWO_PAGE_REVERSED, if (value) "1" else "0")
 
     var autoPage: Boolean
         get() = bool(KEY_AUTO_PAGE)
@@ -57,4 +64,9 @@ object ReaderPrefs {
     var tapPreset: Int
         get() = (Prefs.getString(KEY_TAP_PRESET)?.toIntOrNull() ?: 0).coerceIn(0, 5)
         set(value) = Prefs.putString(KEY_TAP_PRESET, value.coerceIn(0, 5).toString())
+
+    /** 点按区域反向：0 不反转、1 水平、2 垂直、3 双向（和 Android 的 TappingInvertMode 对齐）。 */
+    var tapInvert: Int
+        get() = (Prefs.getString(KEY_TAP_INVERT)?.toIntOrNull() ?: 0).coerceIn(0, 3)
+        set(value) = Prefs.putString(KEY_TAP_INVERT, value.coerceIn(0, 3).toString())
 }

@@ -19,11 +19,32 @@
 **决策 A/B 的答案**（码匠 2026-12-06 拍板）：两个类都挪到 `core/common` 的 `com.ehviewer.core.reader`，
 `AutoPageController.playing` 改成普通 `var`，Android/iOS 各自持 Compose state。已合入 main 的 `cd55664`。
 
-**决策 C（预取下一屏）**：暂不做，记入下面的待办。
+**决策 C（预取下一屏）的评估结论：不做**
 
-**冒烟可验的部分**（`ios-hitomi-smoke.yml` 的路由）：
+码匠让先评估再决定，结论是**这批不做**，理由三条：
+
+1. **没有承接层**。iOS 没有 Android 的 `PageLoader`：正文页是每页一次 Coil 请求（带 headers），
+   没有「页 → 本地文件」的抽象。要做到「下一屏提前就绪」，要么自己提前下载字节并持有（等于补一个
+   iOS PageLoader，那是数据层/下载批次该干的事），要么用 Coil 的 `ImageLoader.enqueue` 预热 —— 
+   但预热能生效的前提是内存缓存的 key 与后续 `AsyncImage` 完全一致，正文页现在是按 `ByteArray`/URL 
+   两种模型走的，key 一致性得先验证，属于「为了预取先改渲染管线」，不划算。
+2. **收益不抵风险**。省下的是一屏 RTT（WiFi 下 200–500ms）；而 hitomi 全局令牌桶 8 req/s、
+   阅读器本来就抢不到充足配额，提前发请求可能把当前页挤慢，弱网下更明显。
+3. **覆盖面也小**。E 站的页要先解析阅读页才能拿原图（`isPageUrl`），预取复杂度翻倍；
+   直链源（hitomi/nhentai）才有直接收益，等于为两个源写一套特例。
+
+建议：等数据层批次有了「正文页落盘 + 缓存管理」之后再一起做，那时预取只是缓存层的一个调用。
+已记入下方待办，不排进本批。
+
+**顺带确认的两件事**（码匠问的）：
+- iOS 阅读器设置里**没有**「音量键翻页」这项，也没有反向音量键；
+- iOS 阅读器设置里**没有** Android 那套负值亮度遗留项：自定义亮度只有开关 + 0.1–1.0 的滑块，
+  没有 -75..-1 的历史语义，所以不需要做迁移或清理。
+
+**冒烟路由（`ios-hitomi-smoke.yml`）**
 - `hitomi-read`：单页 + 底栏
 - `hitomi-read-2page`：预置进度到第 3 页 → 落在第 2 屏 → 一屏两页；再跑一次验进度恢复
+- `hitomi-read-2page-rtl`：同上但开「双页反向」，和 LTR 那张对比屏内左右顺序
 - `hitomi-autoplay`：间隔 3 秒，8s / 18s 各截一张，页码递增即通过
 
 **冒烟实拍（run 47596594018，SUCCESS，`BUILD SUCCESSFUL`）**
@@ -41,14 +62,19 @@
 （第一次跑双页冒烟时第二次启动就退回 1/18）。修法是等 400ms 再开始记进度。
 
 **待办**
-1. 双页预取下一屏 2 页（约 +1 人日，只对直链源生效）——码匠决定等功能稳定再补。
-2. 双页反向（RTL，Android 的 `TWO_PAGE_REVERSED`）：iOS 这批只有从左到右，设置里不出现。
-3. 点按区域的反向模式（Android 的 4 种 `TappingInvertMode`）：iOS 这批只做预设，不做反转。
-4. 双击缩放：两端都没有，不在这批。
-5. 点按区域、亮度、手势冲突只能手测（runner 无点击注入、截图不含屏幕背光），手测清单见 §5。
-6. 音量键：iOS 明确不做（§2.3）。
-7. `TwoPagePagerTest` / `AutoPageControllerTest` 仍留在 app 模块：挪 core/commonTest 需要给
-   core 加 `kotlinx-coroutines-test` 并处理 commonTest 的文件/时钟注入，成本不算低，先记着。
+1. 双页预取下一屏：**评估结论是不做**（理由见上），等数据层有正文页落盘/缓存管理再一起做。
+2. 双击缩放：两端都没有，不在这批。
+3. 点按区域、亮度、滑动与点按的手势冲突只能手测（runner 无点击注入、截图不含屏幕背光），
+   手测清单见 §5。
+4. 音量键：iOS 明确不做（§2.3）。
+5. 双页反向与点按反向已在本轮补上（`feat/ios-reader-polish`）；反向模式的手感仍需真机手测。
+
+**本轮已清掉的三条旧待办**
+- ~~双页反向（RTL）~~ → 已做：pager `reverseLayout` + 屏内视觉顺序反转，设置里出现「双页反向」。
+- ~~点按反向（4 种）~~ → 已做：镜像坐标再解析（和 Android 的 `TappingInvertMode` 同语义）。
+- ~~测试还留在 app 模块~~ → 已挪：`TwoPagePagerTest`/`AutoPageControllerTest` 进
+  `core/common/src/commonTest/kotlin/com/ehviewer/core/reader/`，用 `kotlin.test` + `runBlocking`，
+  **core 不需要加 `kotlinx-coroutines-test`**；core 测试从 30 条变 51 条，app 从 132 条降到 111 条。
 
 ---
 
