@@ -335,8 +335,10 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
         // 双页的 pager 单位是「屏」，单页/条漫还是逻辑页
         twoPage?.screenCount ?: pageLoader.size
     }
-    // 切换阅读模式后 pager 的单位会变（页 ↔ 屏），按当前逻辑页重新对齐一次
-    LaunchedEffect(twoPage) {
+    // 切换阅读模式后 pager 的单位会变（页 ↔ 屏），按当前逻辑页重新对齐一次。
+    // 页数也作为 key：换章节后 pageLoader 是新的（外层 key(loader) 会重建整个 ReaderScreen），
+    // 但同一 loader 的 size 变化（源分页补全）时也要重新对齐。
+    LaunchedEffect(twoPage, pageLoader.size) {
         val target = twoPage?.pageToScreen(pageLoader.startPage) ?: pageLoader.startPage
         if (pagerState.currentPage != target) pagerState.scrollToPage(target)
     }

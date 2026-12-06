@@ -167,3 +167,62 @@ class TwoPagePagerTest {
         assertEquals(1, rtl.pageToScreen(2))
     }
 }
+
+/**
+ * 起始页落在哪一屏：阅读进度恢复（E 站 Room、picacg 分话历史）就靠这条。
+ *
+ * 起始页 1 / 2 / 7 / 8 / 末页，coverAlone 开/关、双页反向都要能落回「包含这一页的那一屏」，
+ * 而且 screenToFirstPage 要等于这一屏里最小的页号，页码才不会跳。
+ */
+class TwoPagePagerStartPageTest {
+    private val startPages = listOf(0, 1, 2, 6, 7, 8, 11)
+
+    @Test
+    fun everyStartPageLandsOnItsScreen() {
+        for (coverAlone in listOf(true, false)) {
+            val pager = TwoPagePager(pageCount = 12, coverAlone = coverAlone)
+            for (start in startPages) {
+                val screen = pager.pageToScreen(start)
+                assertTrue(screen in 0 until pager.screenCount, "screen $screen out of range")
+                assertTrue(
+                    start in pager.pagesAt(screen),
+                    "page $start not on screen $screen (coverAlone=$coverAlone)",
+                )
+                assertEquals(
+                    pager.pagesAt(screen).min(),
+                    pager.screenToFirstPage(screen),
+                    "first page of screen $screen (coverAlone=$coverAlone)",
+                )
+            }
+        }
+    }
+
+    @Test
+    fun lastPageOfThirteenLandsOnLastScreen() {
+        val pager = TwoPagePager(pageCount = 13, coverAlone = true)
+        assertEquals(6, pager.pageToScreen(12))
+        assertEquals(listOf(11, 12), pager.pagesAt(6))
+        assertEquals(11, pager.screenToFirstPage(6))
+    }
+
+    @Test
+    fun reversedDoesNotChangeWhichScreenAPageIsOn() {
+        val ltr = TwoPagePager(pageCount = 12, coverAlone = true, reversed = false)
+        val rtl = TwoPagePager(pageCount = 12, coverAlone = true, reversed = true)
+        for (page in 0 until 12) {
+            assertEquals(ltr.pageToScreen(page), rtl.pageToScreen(page), "page $page")
+        }
+        // 屏内顺序反了，但「这一屏的第一页」还是靠前的那页，进度不能跟着反
+        assertEquals(7, ltr.screenToFirstPage(4))
+        assertEquals(7, rtl.screenToFirstPage(4))
+    }
+
+    @Test
+    fun outOfRangeScreenClampsInsteadOfJumpingToFirstPage() {
+        val pager = TwoPagePager(pageCount = 12, coverAlone = true)
+        // 7 屏：超出范围的索引收敛到最近一屏，而不是「回第 1 页」
+        assertEquals(11, pager.screenToFirstPage(99))
+        assertEquals(0, pager.screenToFirstPage(-5))
+        assertEquals(7, pager.screenToFirstPage(4))
+    }
+}
