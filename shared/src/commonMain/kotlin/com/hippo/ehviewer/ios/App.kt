@@ -67,6 +67,8 @@ import com.ehviewer.core.source.SourceId
 import com.ehviewer.core.source.SourceQuery
 import com.ehviewer.core.source.search.QueryMapping
 import com.ehviewer.core.source.search.ResearchSource
+import com.hippo.ehviewer.ios.download.CbzExporter
+import com.hippo.ehviewer.ios.download.CbzShare
 import com.hippo.ehviewer.ios.download.DownloadState
 import com.hippo.ehviewer.ios.download.DownloadStore
 import com.hippo.ehviewer.ios.download.IosDownloader
@@ -180,6 +182,8 @@ fun App() {
     installPlatformSources()
     // 上次被系统杀掉时状态会停在「下载中」，开 App 先统一改成「已暂停」
     DownloadStore.markInterruptedAsPaused()
+    // 文件其实完整、状态却停在暂停/失败的（续传时被系统杀过），校正成「已完成」
+    DownloadStore.repairCompleted()
     // 冒烟排查用：把开关状态写进诊断日志（正式包 DSH_DIAG 不开，不留痕迹）
     IosLog.append("[smoke] offline=${smokeOffline()}")
 
@@ -425,6 +429,24 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
         } else {
             Screen.Downloads(Site.HITOMI)
         }
+    }
+
+    // DSH_SMOKE_ROUTE=downloads-cbz：下载 → 导出 CBZ → 弹系统分享面板（M4）
+    LaunchedEffect(route) {
+        if (route != "downloads-cbz") return@LaunchedEffect
+        ensureSmokeDownload()
+        runCatching { CbzExporter.export(Site.HITOMI, SMOKE_DOWNLOAD_ID, SourceId.HITOMI) }
+            .onSuccess { result ->
+                IosLog.append(
+                    "[cbz] smoke export files=${result.files.size} pages=${result.totalPages} bytes=${result.totalBytes}",
+                )
+                result.files.forEach { file ->
+                    IosLog.append("[cbz] file ${file.path.substringAfterLast('/')} ${file.bytes}B entries=${file.entries.size}")
+                }
+                result.files.firstOrNull()?.path?.let { CbzShare.present(it) }
+            }
+            .onFailure { IosLog.append("[cbz] smoke export failed: ${it.message}") }
+        screen = Screen.Downloads(Site.HITOMI)
     }
 
     // DSH_SMOKE_ROUTE=nh-related：取 nhentai 热门第一本进详情，验「相关推荐」那一行

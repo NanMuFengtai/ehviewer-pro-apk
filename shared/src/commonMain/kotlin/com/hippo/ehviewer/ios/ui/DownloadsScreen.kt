@@ -24,17 +24,22 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.ehviewer.core.source.SourceId
+import com.hippo.ehviewer.ios.download.CbzExporter
+import com.hippo.ehviewer.ios.download.CbzShare
 import com.hippo.ehviewer.ios.download.DownloadState
 import com.hippo.ehviewer.ios.download.DownloadStore
 import com.hippo.ehviewer.ios.download.IosDownloader
 import com.hippo.ehviewer.ios.source.Site
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * 下载页（iOS 版）。
@@ -63,9 +68,14 @@ fun DownloadsScreen(
     }
     // 打开页面先校正一次：显示「下载中」但引擎没在跑（被系统挂起/杀过）→ 改「已暂停」
     LaunchedEffect(Unit) {
+        DownloadStore.repairCompleted()
         DownloadStore.reconcileRunning(IosDownloader.isRunning())
     }
     val entries = remember(tick, site) { DownloadStore.all(site) }
+    val scope = rememberCoroutineScope()
+    // 每本的导出结果文案（key = site:gid）：成功了显示「已导出 N 页 / X MB」
+    var exportNotes by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var exporting by remember { mutableStateOf<String?>(null) }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -158,6 +168,37 @@ fun DownloadsScreen(
 
                                     DownloadState.FINISHED -> Unit
                                 }
+                                if (ui.state == DownloadState.FINISHED) {
+                                    val key = "${entry.site.name}:${entry.galleryId}"
+                                    val busy = exporting == key
+                                    TextButton(
+                                        enabled = !busy,
+                                        onClick = {
+                                            exporting = key
+                                            scope.launch {
+                                                runCatching {
+                                                    CbzExporter.export(
+                                                        site = entry.site,
+                                                        galleryId = entry.galleryId,
+                                                        sourceId = entry.site.toSourceIdOrNull(),
+                                                    )
+                                                }.onSuccess { result ->
+                                                    val note = "已导出 ${result.totalPages} 页 / " +
+                                                        formatBytes(result.totalBytes)
+                                                    exportNotes = exportNotes + (key to note)
+                                                    // 导出完直接弹系统分享，省一步（文件在下载目录里，不挪去 Caches）
+                                                    result.files.firstOrNull()?.path?.let { CbzShare.present(it) }
+                                                }.onFailure { error ->
+                                                    exportNotes = exportNotes + (
+                                                        key to "导出失败：${error.message ?: error::class.simpleName}"
+                                                        )
+                                                }
+                                                exporting = null
+                                                tick++
+                                            }
+                                        },
+                                    ) { Text(if (busy) "导出中…" else "导出 CBZ") }
+                                }
                                 TextButton(
                                     onClick = {
                                         IosDownloader.pause()
@@ -165,6 +206,13 @@ fun DownloadsScreen(
                                         tick++
                                     },
                                 ) { Text("删除") }
+                            }
+                            exportNotes["${entry.site.name}:${entry.galleryId}"]?.let { note ->
+                                Text(
+                                    note,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
                         }
                     }
@@ -190,3 +238,10 @@ private fun Site.toSourceIdOrNull(): SourceId? = when (this) {
 }
 
 private fun Float.asPercent(): String = "${(this * 100).toInt()}%"
+
+/** 人类可读的文件大小。 */
+private fun formatBytes(bytes: Long): String = when {
+    bytes >= 1_048_576L -> "${bytes / 1_048_576L} MB"
+    bytes >= 1024L -> "${bytes / 1024L} KB"
+    else -> "$bytes B"
+}

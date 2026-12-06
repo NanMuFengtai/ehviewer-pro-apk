@@ -1,6 +1,7 @@
 package com.hippo.ehviewer.ios.download
 
 import com.hippo.ehviewer.ios.net.AppJson
+import com.hippo.ehviewer.ios.net.IosLog
 import com.hippo.ehviewer.ios.source.Site
 import com.hippo.ehviewer.ios.store.Prefs
 import kotlinx.serialization.decodeFromString
@@ -166,6 +167,20 @@ object DownloadStore {
     }
 
     /**
+     * 状态自愈：文件其实都在、状态却停在「已暂停/失败」的（比如续传时被系统杀过），
+     * 校正成「已完成」。不然下载页会显示「继续」、导出按钮也不出现，用户以为没下完。
+     */
+    fun repairCompleted() {
+        for (entry in all()) {
+            if (entry.state == DownloadState.FINISHED) continue
+            val pages = localPages(entry.site, entry.galleryId) ?: continue
+            setProgress(entry.site, entry.galleryId, pages.size, pages.size)
+            setState(entry.site, entry.galleryId, DownloadState.FINISHED)
+            IosLog.append("[download] repaired ${entry.site.name}:${entry.galleryId} -> FINISHED (${pages.size})")
+        }
+    }
+
+    /**
      * 打开下载页时调用：状态写着「下载中」但引擎没有在跑（比如退后台被挂起后再回来），
      * 就改成「已暂停」，让用户看到「继续」而不是一个永远不动的进度条。
      */
@@ -177,38 +192,43 @@ object DownloadStore {
         }
     }
 
+    /** 一话的落盘目录 + 它的清单（CBZ 导出与阅读器共用）。 */
+    data class ChapterFiles(val dir: Path, val manifest: PagesManifest.Manifest)
+
     /**
-     * 阅读器用：这本下完了吗？下完了返回每页的本地绝对路径（阅读顺序），否则 null。
+     * 这本的章节（按阅读顺序）。
      *
-     * 目录布局照 core 的 [com.ehviewer.core.download.ChapterLayout]：
-     * - 单话源：书名目录里一份 `pages.json`；
-     * - 多话源：每话一个子目录（`01-…`/`02-…`），每话一份 `pages.json`。
+     * 单话源就是书名目录里那份清单；多话源是各子目录（`01-…`/`02-…`）。
      * 章节顺序优先看清单里的 `chapterId`（数字小的在前），没有就按子目录名排序（补零保证字典序）。
-     * 任一话缺清单或缺页都返回 null —— 宁可整本回网络，也不要半本本地半本远程。
+     * 目录缺失或清单读不出来就返回空列表。
      */
-    fun localPages(site: Site, galleryId: String): List<String>? {
-        val base = dirPathOf(site, galleryId) ?: return null
+    fun chapters(site: Site, galleryId: String): List<ChapterFiles> {
+        val base = dirPathOf(site, galleryId) ?: return emptyList()
         val fs = FileSystem.SYSTEM
-        PagesManifest.read(base)?.let { return pathsOf(base, it) }
+        PagesManifest.read(base)?.let { return listOf(ChapterFiles(base, it)) }
 
         val dirs = runCatching { fs.listOrNull(base) }.getOrNull().orEmpty()
             .filter { dir -> runCatching { fs.metadata(dir).isDirectory }.getOrDefault(false) }
-        if (dirs.isEmpty()) return null
-
-        val manifests = dirs.mapNotNull { dir ->
-            PagesManifest.read(dir)?.let { dir to it }
-        }
-        if (manifests.isEmpty()) return null
-        val ordered = manifests.sortedWith(
+        val manifests = dirs.mapNotNull { dir -> PagesManifest.read(dir)?.let { ChapterFiles(dir, it) } }
+        return manifests.sortedWith(
             compareBy(
-                { (_, m) -> m.chapterId?.toIntOrNull() ?: Int.MAX_VALUE },
-                { (dir, _) -> dir.name },
+                { it.manifest.chapterId?.toIntOrNull() ?: Int.MAX_VALUE },
+                { it.dir.name },
             ),
         )
+    }
 
+    /**
+     * 阅读器用：这本下完了吗？下完了返回每页的本地绝对路径（阅读顺序），否则 null。
+     *
+     * 任一话缺清单或缺页都返回 null —— 宁可整本回网络，也不要半本本地半本远程。
+     */
+    fun localPages(site: Site, galleryId: String): List<String>? {
+        val chapters = chapters(site, galleryId)
+        if (chapters.isEmpty()) return null
         val all = ArrayList<String>()
-        for ((dir, manifest) in ordered) {
-            all += pathsOf(dir, manifest) ?: return null
+        for (chapter in chapters) {
+            all += pathsOf(chapter.dir, chapter.manifest) ?: return null
         }
         return all.takeIf { it.isNotEmpty() }
     }
