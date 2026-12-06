@@ -73,6 +73,14 @@ class TwoPagePager(
      * 这一屏里逻辑顺序最靠前的一页，用来落阅读进度。
      *
      * 不能直接用 [pagesAt] 的第一个：反向阅读时它返回的是较后的页。
+     *
+     * 越界的屏幕**收敛到最近的一屏**，不要返回 0：阅读器里 pager 的索引如果因为
+     * 切换阅读模式/章节而暂时超出屏数，返回 0 会让页码瞬间跳回第 1 页，
+     * 用户看到的就是「本来在第 8 页，翻开变成第 1/2 页」。
      */
-    fun screenToFirstPage(screen: Int): Int = pagesAt(screen).minOrNull() ?: 0
+    fun screenToFirstPage(screen: Int): Int {
+        if (screenCount == 0) return 0
+        val clamped = screen.coerceIn(0, screenCount - 1)
+        return pagesAt(clamped).minOrNull() ?: 0
+    }
 }
