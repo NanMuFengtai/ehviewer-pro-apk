@@ -12,9 +12,10 @@ object SiteKey {
     const val NHENTAI = "nhentai"
     const val JM = "jm"
     const val HITOMI = "hitomi"
+    const val PICACG = "picacg"
 
     /** 已知站点，用于校验和迁移时的断言。 */
-    val all = arrayOf(EH, NHENTAI, JM, HITOMI)
+    val all = arrayOf(EH, NHENTAI, JM, HITOMI, PICACG)
 
     fun isValid(key: String) = key in all
 }

@@ -137,6 +137,11 @@ class PicacgSource(
      */
     suspend fun signIn(email: String, password: String): String = guard { api.signIn(email, password) }
 
+    /** 分类名列表（服务端 `/categories`），分类浏览页的 chip 用。 */
+    suspend fun categories(): List<String> = guard {
+        api.categories().map { it.title }.filter { it.isNotBlank() }
+    }
+
     private fun requireSignedIn() {
         if (!session.signedIn) {
             throw SourceException.Unauthorized("哔咔需要登录后才能浏览，先去设置里登录账号")

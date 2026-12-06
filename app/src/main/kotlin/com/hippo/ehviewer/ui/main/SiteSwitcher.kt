@@ -53,6 +53,8 @@ fun SiteSwitcher(
         Sites.NHENTAI to "N",
         Sites.HITOMI to "H",
         Sites.JM to "禁",
+        // 哔咔（内测）：账号到位前进去只会看到「去登录」，但结构是通的
+        Sites.PICACG to "哔",
     )
     val selected = options.indexOfFirst { it.first == site }.coerceAtLeast(0)
 

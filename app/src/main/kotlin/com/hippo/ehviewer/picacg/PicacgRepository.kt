@@ -5,7 +5,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.ehviewer.core.source.SourceException
 import com.ehviewer.core.source.SourceHttp
+import com.ehviewer.core.source.SourceSession
 import com.ehviewer.core.source.picacg.PicacgSource
+import com.hippo.ehviewer.BuildConfig
 import com.hippo.ehviewer.Settings
 
 /** 账号页要显示的状态。 */
@@ -14,38 +16,67 @@ data class PicacgAccountState(
     val email: String? = null,
     val error: String? = null,
     val checking: Boolean = false,
+    val fake: Boolean = false,
 )
 
 /**
  * picacg 的装配点：传输层 + 会话 + 源。
  *
- * 为什么有两个源实例：登录本身没有 token，走不带 401 重试的裸传输层；
- * 业务请求走 [PicacgAuthedHttp]（401 会重登一次）。两者的签名、错误映射是同一套。
+ * 两个源实例：登录本身没有 token，走不带 401 重试的裸传输层；
+ * 业务请求走 [PicacgAuthedHttp]（401 会重登一次）。签名、错误映射是同一套。
+ *
+ * **内测假数据**：debug 包打开 `Settings.picacgFake` 后，源换成 [PicacgFakeHttp] +
+ * 一个「已登录」的假会话，图片也在本地生成，不联网就能把 UI 走通。
  */
 object PicacgRepository {
 
-    private val rawHttp: SourceHttp = PicacgHttp
+    private val realHttp: SourceHttp = PicacgHttp
 
-    val session: PicacgSession = PicacgSession(AndroidPicacgCredentialStore) { email, password ->
-        // 登录请求 sendAuth=false，走裸传输层就够
-        rawSource.signIn(email, password)
+    /** 假会话：只给内测用，永远「已登录」。 */
+    private val fakeSession = object : SourceSession {
+        override val signedIn: Boolean = true
+        override suspend fun authHeaders(): Map<String, String> = mapOf("authorization" to PicacgFake.TOKEN)
     }
 
-    private val rawSource by lazy { PicacgSource(http = rawHttp, session = session) }
+    val session: PicacgSession = PicacgSession(AndroidPicacgCredentialStore) { email, password ->
+        realRawSource.signIn(email, password)
+    }
 
-    private val authedHttp by lazy { PicacgAuthedHttp(rawHttp, session) }
+    private val realRawSource by lazy { PicacgSource(http = realHttp, session = session) }
 
-    /** 浏览用的源：401 会自动重登一次。 */
-    val source: PicacgSource by lazy {
-        PicacgSource(
+    private val authedHttp by lazy { PicacgAuthedHttp(realHttp, session) }
+
+    @Volatile
+    private var cachedFake: PicacgSource? = null
+
+    @Volatile
+    private var cachedReal: PicacgSource? = null
+
+    /** 内测假数据只在 debug 包生效。 */
+    fun fakeMode(): Boolean = BuildConfig.DEBUG && Settings.picacgFake.value
+
+    /** 浏览用的源；开关/设置变了要 [resetSource] 重建。 */
+    fun source(): PicacgSource = if (fakeMode()) {
+        cachedFake ?: PicacgSource(http = PicacgFakeHttp, session = fakeSession).also { cachedFake = it }
+    } else {
+        cachedReal ?: PicacgSource(
             http = authedHttp,
             session = session,
-            // 排序/分流/画质先用默认值；等契约加 sort 字段再让 UI 改
             sort = Settings.picacgSort.value,
             channel = Settings.picacgChannel.value,
             imageQuality = Settings.picacgImageQuality.value,
-        )
+        ).also { cachedReal = it }
     }
+
+    /** 分流/画质/排序改了以后调用，下一次请求用新参数。 */
+    fun resetSource() {
+        cachedReal = null
+        cachedFake = null
+    }
+
+    fun signedIn(): Boolean = fakeMode() || session.signedIn
+
+    fun accountEmail(): String? = if (fakeMode()) "内测假数据" else session.email
 
     var state by mutableStateOf(PicacgAccountState())
         private set
@@ -56,6 +87,10 @@ object PicacgRepository {
     suspend fun ensureRestored() {
         if (restored) return
         restored = true
+        if (fakeMode()) {
+            state = PicacgAccountState(signedIn = true, email = "内测假数据", fake = true)
+            return
+        }
         state = state.copy(checking = true)
         session.restore()
         syncState()
@@ -65,6 +100,7 @@ object PicacgRepository {
         state = state.copy(checking = true, error = null)
         try {
             session.login(email, password)
+            resetSource()
             syncState()
         } catch (e: Throwable) {
             state = state.copy(checking = false, error = picacgErrorText(e))
@@ -73,14 +109,16 @@ object PicacgRepository {
 
     suspend fun logout() {
         session.logout()
+        resetSource()
         syncState()
     }
 
     fun syncState() {
         state = PicacgAccountState(
-            signedIn = session.signedIn,
-            email = session.email ?: Settings.picacgEmail.value.takeIf { it.isNotBlank() },
+            signedIn = signedIn(),
+            email = accountEmail() ?: Settings.picacgEmail.value.takeIf { it.isNotBlank() },
             error = session.lastError?.let { picacgErrorText(IllegalStateException(it)) },
+            fake = fakeMode(),
         )
     }
 }

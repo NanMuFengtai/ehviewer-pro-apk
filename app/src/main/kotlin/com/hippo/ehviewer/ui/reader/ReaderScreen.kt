@@ -106,6 +106,7 @@ import com.hippo.ehviewer.gallery.useEhPageLoader
 import com.hippo.ehviewer.hitomi.useHitomiPageLoader
 import com.hippo.ehviewer.jm.useJmPageLoader
 import com.hippo.ehviewer.nhentai.useNhentaiPageLoader
+import com.hippo.ehviewer.picacg.usePicacgPageLoader
 import com.hippo.ehviewer.ui.MainActivity
 import com.hippo.ehviewer.ui.Screen
 import com.hippo.ehviewer.ui.destinations.ReaderScreenDestination
@@ -161,6 +162,13 @@ sealed interface ReaderScreenArgs {
      */
     @Serializable
     data class Hitomi(val id: String, val page: Int = 0) : ReaderScreenArgs
+
+    /**
+     * 哔咔的一本：本子 id + 话（[SourceChapter.id]，从 "1" 开始）；页表由
+     * [com.hippo.ehviewer.picacg.PicacgPageLoader] 按话自己拉，进度按 (id, chapter) 记。
+     */
+    @Serializable
+    data class Picacg(val id: String, val chapter: String = "1", val page: Int = 0) : ReaderScreenArgs
 }
 
 /**
@@ -759,6 +767,20 @@ suspend inline fun <T> usePageLoader(args: ReaderScreenArgs, crossinline block: 
     )
     is ReaderScreenArgs.Nhentai -> useNhentaiPageLoader(args.id, args.page, block)
     is ReaderScreenArgs.Hitomi -> useHitomiPageLoader(args.id, args.page, block)
+    is ReaderScreenArgs.Picacg -> usePicacgPageLoader(
+        id = args.id,
+        chapter = args.chapter,
+        startPage = args.page,
+        onSwitchChapter = { nextChapter ->
+            nav.popBackStack()
+            nav.navigate(
+                ReaderScreenDestination(ReaderScreenArgs.Picacg(args.id, nextChapter, 0)),
+            ) {
+                launchSingleTop = true
+            }
+        },
+        block = block,
+    )
     is ReaderScreenArgs.Jm -> useJmPageLoader(
         albumId = args.albumId,
         chapterId = args.chapterId,
