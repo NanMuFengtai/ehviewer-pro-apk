@@ -38,6 +38,19 @@ iOS 没有 picacg 源，所以和 Android 一样**用构造目录验**：`downlo
 | `multi-chapter-2page` | 双页 + 首页单独一屏，预设第 2 页 | 落在末屏（`[2,3]`）时就有「下一話」→ 证明按屏判边界 |
 | `hitomi-read`（回归） | 单话本 | **没有**章节行 |
 
+## 3.1 实跑结果（`run 47679902676` SUCCESS，`ALIVE=34 / GONE=0`）
+
+构造目录落盘确认：`downloads/hitomi/999001-测试多话本/01-第1話 前編`、`02-第2話 後編`，
+日志 `[fixture] two chapters -> hitomi/999001-测试多话本 pages=6`。
+
+| 截图 | 结果 |
+|---|---|
+| `multi-chapter.png` | 顶栏 `测试多话本 · 第1話 前編 (3)`；底栏「共 2 話」+ 第一话 chip 高亮 + `1/3` |
+| `multi-chapter-end.png` | 单页 `3/3` 末页 → 章节行右侧出现「下一話」 |
+| `multi-chapter-2.png` | `1/3`、第二话 chip 高亮、顶栏 `· 第2話 後編` → 切话不串页 |
+| `multi-chapter-2page.png` | 双页模式停在 `2/3`（末屏 `[2,3]`）**也**出现「下一話」→ 按屏判边界成立 |
+| `hitomi-reader.png`（回归） | 单话本 1/18，**没有**章节行 |
+
 ## 4. 已知限制
 
 1. **章节列表来自下载目录**：没下载的多话本（在线看）暂时没有章节跳转，要等 iOS 接 resort（picacg）后在阅读器里拉章节。
