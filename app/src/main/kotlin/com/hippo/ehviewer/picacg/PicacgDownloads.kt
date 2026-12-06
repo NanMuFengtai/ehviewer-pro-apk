@@ -1,5 +1,6 @@
 package com.hippo.ehviewer.picacg
 
+import com.ehviewer.core.files.delete
 import com.ehviewer.core.model.SiteKey
 import com.ehviewer.core.source.SourceChapter
 import com.ehviewer.core.source.SourceGallery
@@ -7,9 +8,13 @@ import com.ehviewer.core.source.SourceGalleryDetail
 import com.ehviewer.core.source.SourceId
 import com.ehviewer.core.source.SourceImage
 import com.ehviewer.core.source.picacg.PicacgId
+import com.hippo.ehviewer.EhDB
+import com.hippo.ehviewer.download.DownloadManager
 import com.hippo.ehviewer.download.source.ChapterStore
 import com.hippo.ehviewer.download.source.DownloadDirs
 import com.hippo.ehviewer.util.AppLog
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import okio.Path
 
 private const val TAG = "PicacgDownloads"
@@ -82,6 +87,79 @@ object PicacgDownloads {
 
     /** 这一话本地有几页（用于界面提示「已下载 x/y 页」）。 */
     suspend fun localPageCount(galleryId: String, chapter: String): Int = store(galleryId)?.completePages(chapter) ?: 0
+
+    /** 这一话的清单里记了几页（本地清单口径，和站点当前页数可能不同）。 */
+    suspend fun chapterTotalPages(galleryId: String, chapter: String): Int {
+        val store = store(galleryId) ?: return 0
+        // 读清单要扫目录，不能在主线程做（详情页每话都会查一次，StrictMode 会报）
+        return withContext(Dispatchers.IO) {
+            runCatching { store.find(chapter)?.manifest?.pages?.size ?: 0 }.getOrDefault(0)
+        }
+    }
+
+    /** 这一话是不是**整话下完**（每一页的文件都在）。半截的不算，免得续传被跳过。 */
+    suspend fun isChapterComplete(galleryId: String, chapter: String): Boolean {
+        val expected = chapterTotalPages(galleryId, chapter)
+        if (expected <= 0) return false
+        return localPageCount(galleryId, chapter) >= expected
+    }
+
+    /**
+     * 整本**已下到本地**的总页数（各话清单里记的页数之和）。
+     *
+     * 下载页卡片的「xP」用它：分话下载时单次的 `total` 只是那一话，
+     * 直接写回 `info.pages` 就会显示成「2 話 · 12P」——库里明明有 24 页。
+     */
+    suspend fun bookPageTotal(galleryId: String): Int = withContext(Dispatchers.IO) {
+        val store = store(galleryId) ?: return@withContext 0
+        runCatching { store.chapters().sumOf { it.manifest.pages.size } }.getOrDefault(0)
+    }
+
+    /** 已经整话下完的章节 id 集合（计划层据此跳过，不重复下）。 */
+    suspend fun completedChapters(galleryId: String): Set<String> = withContext(Dispatchers.IO) {
+        val store = store(galleryId) ?: return@withContext emptySet()
+        val chapters = runCatching { store.chapters() }.onFailure {
+            AppLog.w(TAG, "completedChapters $galleryId: scan failed", it)
+        }.getOrDefault(emptyList())
+        chapters.mapNotNull { local ->
+            val id = local.id ?: return@mapNotNull null
+            val expected = local.manifest.pages.size
+            if (expected > 0 && store.completePages(id) >= expected) id else null
+        }.toSet()
+    }
+
+    /**
+     * 删掉某一话的本地文件，返回还剩几话。
+     *
+     * 一话都不剩时把下载页那条记录也撤掉——留着一条指向空目录的下载，点进去就是空白，
+     * 比「没下载过」更让人困惑。删子集的情况退出码是剩下的话数，调用方据此刷新界面。
+     */
+    suspend fun deleteChapter(galleryId: String, chapter: String): Int {
+        val store = store(galleryId) ?: return 0
+        val target = runCatching { store.find(chapter) }.getOrNull() ?: return runCatching { store.chapters().size }.getOrDefault(0)
+        runCatching { target.dir.delete() }.onFailure {
+            AppLog.w(TAG, "deleteChapter $galleryId/$chapter: delete failed", it)
+        }
+        val left = runCatching { store.chapters().size }.getOrDefault(0)
+        // 剩下的页数写回库里：下载页卡片的「xP」读 GALLERIES.PAGES，不跟新就会显示删掉之前的数
+        if (left > 0) {
+            val gid = gidOf(galleryId)
+            val remaining = bookPageTotal(galleryId)
+            if (gid != null && remaining > 0) {
+                runCatching { EhDB.updateGalleryPageCount(SITE, gid, remaining) }
+                    .onFailure { AppLog.w(TAG, "deleteChapter $galleryId: update page count failed", it) }
+            }
+        }
+        if (left == 0) {
+            val gid = gidOf(galleryId)
+            if (gid != null) {
+                runCatching { DownloadManager.deleteDownload(SITE, gid, deleteFiles = true) }
+                    .onFailure { AppLog.w(TAG, "deleteChapter $galleryId: drop download row failed", it) }
+            }
+        }
+        AppLog.i(TAG, "deleteChapter $galleryId/$chapter: left=$left")
+        return left
+    }
 
     private suspend fun dirOf(galleryId: String): Path? {
         val gid = gidOf(galleryId) ?: return null

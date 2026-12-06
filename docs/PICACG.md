@@ -415,3 +415,45 @@ DTO 形状对不上，那才是账号到位后最该先看的东西。
   （`GalleryInfo` 接口不认识这一列，单独暴露一个属性）；
 - 测试：`PicacgIdTest` 7 条（大小写、只取前 15 位、非法串、全 0、前缀补零、碰撞面）、
   `Migration26to27Test` 5 条（空库列定义、E 站旧行为 NULL、picacg 行写入读回、FTS 仍可检索、外键仍生效）。
+
+---
+
+## 分话下载（2026-12-07，`feat/picacg-download`）
+
+详情页章节行现在是三态：**下载** / **已下载 x/y 页**（下了一半，点了继续）/ **已下载 N 页**（整话下完，点了弹删除确认）。
+
+### 为什么要有「一次性选择」这个中间层
+
+跑任务的是 `SourceDownloadRunner`，它只认 `(SITE, GID)` 那条下载记录，调取页器时固定传 `chapter = null`；
+`DOWNLOADS` 表也没有章节列（加列是数据层的事，不该为一个按钮动 schema）。
+
+所以单话选择放在进程内的 `PicacgChapterRequest`（`ConcurrentHashMap`，键是完整 id 小写），
+`PicacgDownloader.plan()` 在 `chapter == null` 时去读它。`DownloadService` 没有独立 process，服务里读到的是同一个对象。
+
+两条约定：**整本下载前必须 clear**（否则会接着上一话）；**任务结束不自动清**——
+runner 整本失败后会重新 `plan()` 一次（PLAN_REFRESH），清早了那次刷新就退回整本。
+
+### 计划层跳过已下完的话
+
+`PicacgDownloader` 多了一个可注入的 `completedChapters: suspend (String) -> Set<String>`
+（默认查本地目录，单测注入假实现）。判据是**整话每一页的文件都在**：
+
+- 整本点第二次 → 已下完的话不在计划里，不重下；
+- 单话点第二次 → 空计划，runner 直接结算完成，不报错；
+- 下了一半 → 不在集合里，照常下发页表续传。
+
+### 下载页的「P」按整本口径
+
+分话下载时单次任务的 `total` 只是那一话，`DownloadManager.finishCurrent` 直接写回
+`info.pages` 会变成「2 話 · 12P」——库里明明 24 页。所以结算时对 picacg 再取一次
+`PicacgDownloads.bookPageTotal()`（各话清单页数之和），取 `max(本次 total, 整本)`。
+这段只在 `DownloadManager` 里、并且用 `site == PICACG` 圈住：其它源一次任务就是整本，不需要。
+
+删除某一话时也把剩余页数写回 `GALLERIES.PAGES`，否则卡片还显示删之前的数。
+
+### 已知限制
+
+- **删某话后下载页卡片的内存值不会立刻变**（DB 已更新，重启或下次任务后一致）；
+  详情页那一行是即时刷新的（读的是磁盘清单）。
+- 同一本同时点两个不同的话：只有最后一个选择生效（一本一任务）。
+- 单话本没有设备验证：假数据固定两话，造不出单话本，只有单测覆盖（`singleChapterBookIsUnaffected`）。

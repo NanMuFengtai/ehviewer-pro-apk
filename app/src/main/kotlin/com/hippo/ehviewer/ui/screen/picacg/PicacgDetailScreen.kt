@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -27,6 +28,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -45,6 +47,7 @@ import com.ehviewer.core.source.SourceChapter
 import com.ehviewer.core.source.SourceGallery
 import com.ehviewer.core.source.SourceGalleryDetail
 import com.ehviewer.core.util.launchUI
+import com.hippo.ehviewer.picacg.PicacgChapterRequest
 import com.hippo.ehviewer.picacg.PicacgHistory
 import com.hippo.ehviewer.picacg.picacgGalleryEntity
 import com.hippo.ehviewer.ui.DrawerHandle
@@ -57,6 +60,7 @@ import com.hippo.ehviewer.ui.startDownload
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -77,6 +81,8 @@ fun AnimatedVisibilityScope.PicacgDetailScreen(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     var tip by remember { mutableStateOf<String?>(null) }
+    // 点「已下载 N 页」先确认，别一键就把图删了
+    var deleteTarget by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(tip) {
         tip?.let {
@@ -88,6 +94,17 @@ fun AnimatedVisibilityScope.PicacgDetailScreen(
     LaunchedEffect(Unit) {
         PicacgHistory.load()
         vm.ensureLoaded()
+    }
+
+    // 下载是后台任务：入队后立刻返回，页表也是一话下完才写清单。
+    // 刷一次基本刷不到，所以隔一会儿刷几次（假数据几秒下完；真站慢时也能看到「已下载 x/y 页」）。
+    fun watchChapterDownloads() {
+        scope.launch {
+            repeat(6) {
+                delay(1500)
+                vm.refreshChapterDownloads()
+            }
+        }
     }
 
     Scaffold(
@@ -140,12 +157,56 @@ fun AnimatedVisibilityScope.PicacgDetailScreen(
                         navigator.navigate(PicacgDetailScreenDestination(relatedId))
                     },
                     onDownload = {
+                        // 整本下载要把之前的「只下某一话」撤掉，否则会接着上一话
+                        PicacgChapterRequest.clear(detail.gallery.id)
                         val entity = runCatching { picacgGalleryEntity(detail) }
                         entity.fold(
-                            onSuccess = { launchUI { startDownload(false, it) } },
+                            onSuccess = {
+                                launchUI {
+                                    startDownload(false, it)
+                                    watchChapterDownloads()
+                                }
+                            },
                             onFailure = { tip = it.message ?: "这本暂时不能下载" },
                         )
                     },
+                    chapterDownloads = vm.chapterDownloads,
+                    onDownloadChapter = { chapter ->
+                        // runner 不收章节参数，取页器在 plan() 里读这个一次性选择
+                        PicacgChapterRequest.set(detail.gallery.id, chapter)
+                        val entity = runCatching { picacgGalleryEntity(detail) }
+                        entity.fold(
+                            onSuccess = {
+                                launchUI {
+                                    startDownload(false, it)
+                                    watchChapterDownloads()
+                                }
+                            },
+                            onFailure = { tip = it.message ?: "这本暂时不能下载" },
+                        )
+                    },
+                    onDeleteChapter = { chapter -> deleteTarget = chapter },
+                )
+            }
+            // 删除确认放在 when 外面：when 是 -> 表达式形式，分支里跟不了第二条语句
+            deleteTarget?.let { chapter ->
+                val chapterTitle = vm.detail?.chapters?.firstOrNull { it.id == chapter }?.title ?: "第 $chapter 话"
+                AlertDialog(
+                    onDismissRequest = { deleteTarget = null },
+                    title = { Text(text = "删除这一话？") },
+                    text = { Text(text = "$chapterTitle 下载的图片会从本地删掉，站点上的收藏不受影响。") },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                deleteTarget = null
+                                scope.launch {
+                                    val left = vm.deleteChapter(chapter)
+                                    tip = if (left == 0) "已删除，整本下载记录也撤掉了" else "已删除这一话"
+                                }
+                            },
+                        ) { Text(text = "删除") }
+                    },
+                    dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text(text = "取消") } },
                 )
             }
         }
@@ -160,6 +221,9 @@ private fun PicacgDetailContent(
     onRead: (chapter: String, page: Int) -> Unit,
     onOpenRelated: (String) -> Unit,
     onDownload: () -> Unit,
+    chapterDownloads: Map<String, PicacgChapterDownload>,
+    onDownloadChapter: (chapter: String) -> Unit,
+    onDeleteChapter: (chapter: String) -> Unit,
 ) {
     val gallery = detail.gallery
     val chapters = detail.chapters
@@ -241,9 +305,14 @@ private fun PicacgDetailContent(
                 )
             }
             items(chapters, key = { it.id }) { chapter ->
-                ChapterRow(chapter = chapter, progress = progressOf(chapter.id)) {
-                    onRead(chapter.id, progressOf(chapter.id))
-                }
+                ChapterRow(
+                    chapter = chapter,
+                    progress = progressOf(chapter.id),
+                    download = chapterDownloads[chapter.id],
+                    onRead = { onRead(chapter.id, progressOf(chapter.id)) },
+                    onDownload = { onDownloadChapter(chapter.id) },
+                    onDelete = { onDeleteChapter(chapter.id) },
+                )
             }
         }
 
@@ -308,16 +377,23 @@ private fun RelatedCard(gallery: SourceGallery, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ChapterRow(chapter: SourceChapter, progress: Int, onClick: () -> Unit) {
+private fun ChapterRow(
+    chapter: SourceChapter,
+    progress: Int,
+    download: PicacgChapterDownload?,
+    onRead: () -> Unit,
+    onDownload: () -> Unit,
+    onDelete: () -> Unit,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .clickable(onClick = onRead)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.fillMaxWidth(0.7f)) {
+        Column(modifier = Modifier.weight(1f)) {
             Text(text = chapter.title.ifBlank { "第 ${chapter.index + 1} 話" }, style = MaterialTheme.typography.bodyMedium)
             chapter.pageCount?.let {
                 Text(
@@ -327,12 +403,34 @@ private fun ChapterRow(chapter: SourceChapter, progress: Int, onClick: () -> Uni
                 )
             }
         }
-        if (progress > 0) {
+        Column(horizontalAlignment = Alignment.End) {
+            // 三态：整话下完 → 可点删除；下了一半 → 显示进度、点了继续；没下过 → 下载
+            val label = when {
+                download?.complete == true -> "已下载 ${download.downloaded} 页"
+                download != null -> "已下载 ${download.downloaded}/${download.total} 页"
+                else -> "下载"
+            }
+            val done = download?.complete == true
             Text(
-                text = "读到 ${progress + 1} 页",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (done || download == null) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier
+                    .clip(MaterialTheme.shapes.small)
+                    .clickable(onClick = if (done) onDelete else onDownload)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
             )
+            if (progress > 0) {
+                Text(
+                    text = "读到 ${progress + 1} 页",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
         }
     }
 }

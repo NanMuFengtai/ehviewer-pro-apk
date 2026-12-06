@@ -190,6 +190,91 @@ class PicacgDownloaderTest {
         assertEquals(detail.gallery.title, entity.title)
     }
 
+    @Test
+    fun planSkipsChaptersAlreadyDownloaded() = runBlocking {
+        // 第 1 话下完了：整本再点一次只该下第 2 话，别把 12 张图重下一遍
+        val plan = PicacgDownloader(
+            source = { source(FakeHttp()) },
+            completedChapters = { setOf("1") },
+        ).plan(galleryId, null)
+
+        assertEquals(listOf("2"), plan.chapters.map { it.id })
+        assertEquals(12, plan.totalPages)
+    }
+
+    @Test
+    fun everyChapterDownloadedGivesEmptyPlan() = runBlocking {
+        // 全下完 → 空计划，runner 会直接把任务结算成完成（不报错、不重下）
+        val plan = PicacgDownloader(
+            source = { source(FakeHttp()) },
+            completedChapters = { setOf("1", "2") },
+        ).plan(galleryId, null)
+
+        assertTrue(plan.chapters.isEmpty())
+        assertEquals(0, plan.totalPages)
+    }
+
+    @Test
+    fun requestedChapterIsSkippedWhenAlreadyDownloaded() = runBlocking {
+        val plan = PicacgDownloader(
+            source = { source(FakeHttp()) },
+            completedChapters = { setOf("2") },
+        ).plan(galleryId, "2")
+
+        assertTrue("已下完的话单点也不该重下", plan.chapters.isEmpty())
+    }
+
+    @Test
+    fun halfDownloadedChapterIsNotSkipped() = runBlocking {
+        // 只认「整话下完」；下了一半不在集合里，仍然要下发页表去续传
+        val plan = PicacgDownloader(
+            source = { source(FakeHttp()) },
+            completedChapters = { emptySet() },
+        ).plan(galleryId, "1")
+
+        assertEquals(listOf("1"), plan.chapters.map { it.id })
+        assertEquals(12, plan.totalPages)
+    }
+
+    @Test
+    fun chapterRequestFromDetailPageIsUsedWhenRunnerPassesNull() = runBlocking {
+        // runner 永远传 null，单话下载靠这个一次性选择
+        PicacgChapterRequest.set(galleryId, "2")
+        try {
+            val plan = PicacgDownloader(
+                source = { source(FakeHttp()) },
+                completedChapters = { emptySet() },
+            ).plan(galleryId, null)
+            assertEquals(listOf("2"), plan.chapters.map { it.id })
+        } finally {
+            PicacgChapterRequest.clear(galleryId)
+        }
+    }
+
+    @Test
+    fun singleChapterBookIsUnaffected() = runBlocking {
+        // eps 空 → 当单话本：整本一话，跳过逻辑照样生效
+        val emptyEps = "{\"code\":200,\"message\":\"success\",\"data\":{\"eps\":{\"docs\":[],\"total\":0,\"page\":1,\"pages\":1}}}"
+        val stub: (String) -> SourceResponse? = { path ->
+            if (path.contains("/eps?")) SourceResponse(200, emptyEps.encodeToByteArray()) else null
+        }
+        val plan = PicacgDownloader(
+            source = { source(FakeHttp(stub = stub)) },
+            completedChapters = { emptySet() },
+        ).plan(galleryId, null)
+
+        assertEquals(1, plan.chapters.size)
+        assertEquals("1", plan.chapters[0].id)
+        assertEquals(12, plan.totalPages)
+
+        // 下完之后再点整本：空计划
+        val again = PicacgDownloader(
+            source = { source(FakeHttp(stub = stub)) },
+            completedChapters = { setOf("1") },
+        ).plan(galleryId, null)
+        assertTrue(again.chapters.isEmpty())
+    }
+
     // ---------------------------------------------------------------- 假传输层
 
     private fun source(http: SourceHttp, signedIn: Boolean = true): PicacgSource = PicacgSource(
@@ -199,6 +284,8 @@ class PicacgDownloaderTest {
 
     private class FakeHttp(
         private val fail: (String) -> String? = { null },
+        /** 覆盖某个端点的响应（不为 null 就用它，不查假数据）。 */
+        private val stub: (String) -> SourceResponse? = { null },
     ) : SourceHttp {
 
         val paths = mutableListOf<String>()
@@ -218,6 +305,7 @@ class PicacgDownloaderTest {
         private fun respond(url: String): SourceResponse {
             val path = url.substringAfter("picaapi.picacomic.com/", url)
             paths += path
+            stub(path)?.let { return it }
             fail(path)?.let { throw SourceException.Http(status = 500, url = url, message = it) }
             return PicacgFake.response(path)
         }

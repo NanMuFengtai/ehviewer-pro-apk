@@ -49,6 +49,7 @@ import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.client.exception.FatalException
 import com.hippo.ehviewer.download.source.SourceDownloadRunner
 import com.hippo.ehviewer.download.source.SourceDownloaders
+import com.hippo.ehviewer.picacg.PicacgDownloads
 import com.hippo.ehviewer.spider.COMIC_INFO_FILE
 import com.hippo.ehviewer.spider.SpeedTracker
 import com.hippo.ehviewer.spider.SpiderQueen
@@ -856,9 +857,18 @@ object DownloadManager : CoroutineScope {
             info.downloaded = downloaded
             info.total = total
             info.archiving = false
-            if (!failed && total > 0 && info.pages != total) {
-                info.pages = total
-                persist { EhDB.updateGalleryPageCount(info.site, info.gid, total) }
+            // 多话源分话下载时，这次任务的 total 只是那一话；卡片要按「整本已下页数」算，
+            // 否则下完第 1 话再下第 2 话，卡片还写着「2 話 · 12P」。
+            // 只有 picacg 会走到这里（其它源一次任务就是整本），所以不外扩成通用钩子。
+            val bookTotal = if (info.site == SiteKey.PICACG) {
+                runCatching { PicacgDownloads.bookPageTotal(info.gidText ?: info.gid.toString()) }.getOrDefault(0)
+            } else {
+                0
+            }
+            val pagesAfter = maxOf(total, bookTotal)
+            if (!failed && pagesAfter > 0 && info.pages != pagesAfter) {
+                info.pages = pagesAfter
+                persist { EhDB.updateGalleryPageCount(info.site, info.gid, pagesAfter) }
             }
             info.legacy = total - finished
             info.state = if (failed) DownloadInfo.STATE_FAILED else DownloadInfo.STATE_FINISH

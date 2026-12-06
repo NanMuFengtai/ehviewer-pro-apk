@@ -16,6 +16,11 @@ import kotlinx.coroutines.launch
 
 private const val TAG = "PicacgDetail"
 
+/** 一话的本地下载状态：已下好几页 / 清单里几页。没下载过的话不出现在表里。 */
+data class PicacgChapterDownload(val downloaded: Int, val total: Int) {
+    val complete: Boolean get() = total > 0 && downloaded >= total
+}
+
 /** 详情页状态：一本书 + 它的章节列表（`detail.chapters`）+ 相关推荐的卡片。 */
 class PicacgDetailViewModel(private val id: String) : ViewModel() {
 
@@ -32,11 +37,48 @@ class PicacgDetailViewModel(private val id: String) : ViewModel() {
     var error by mutableStateOf<String?>(null)
         private set
 
+    /**
+     * 每话的本地下载状态，key 是章节 id。
+     *
+     * 和下载页是两套读法：那边读 `DOWNLOADS` 里整本的记录，这边读各话目录的清单，
+     * 所以「只下了第 2 话」时这里只有第 2 话有值，而下载页仍然是整本那一条。
+     */
+    var chapterDownloads by mutableStateOf<Map<String, PicacgChapterDownload>>(emptyMap())
+        private set
+
     private var job: Job? = null
 
     fun ensureLoaded() {
         if (detail != null || loading) return
         load()
+    }
+
+    /** 重读各话的本地下载状态（下完/删完都要调）。 */
+    fun refreshChapterDownloads() {
+        viewModelScope.launch {
+            val chapters = detail?.chapters ?: return@launch
+            val map = mutableMapOf<String, PicacgChapterDownload>()
+            chapters.forEach { chapter ->
+                // 清单里连一页都没有 = 没下过，不进表（界面据此显示「下载」而不是「已下载 0 页」）
+                val total = runCatching { PicacgDownloads.chapterTotalPages(id, chapter.id) }.getOrDefault(0)
+                if (total > 0) {
+                    map[chapter.id] = PicacgChapterDownload(
+                        downloaded = runCatching { PicacgDownloads.localPageCount(id, chapter.id) }.getOrDefault(0),
+                        total = total,
+                    )
+                }
+            }
+            chapterDownloads = map
+        }
+    }
+
+    /** 删掉一话的本地文件；返回还剩几话（0 表示整本记录也撤了）。 */
+    suspend fun deleteChapter(chapter: String): Int {
+        val left = runCatching { PicacgDownloads.deleteChapter(id, chapter) }
+            .onFailure { AppLog.w(TAG, "delete chapter $id/$chapter failed", it) }
+            .getOrDefault(0)
+        refreshChapterDownloads()
+        return left
     }
 
     fun load(chapter: String? = null) {
@@ -67,6 +109,7 @@ class PicacgDetailViewModel(private val id: String) : ViewModel() {
                 }
             } finally {
                 loading = false
+                refreshChapterDownloads()
             }
         }
     }
