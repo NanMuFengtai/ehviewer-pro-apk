@@ -53,6 +53,7 @@ fun SiteSwitcher(
         Sites.NHENTAI to "N",
         Sites.HITOMI to "H",
         Sites.JM to "禁",
+        Sites.HTMANGA to "漫",
     )
     val selected = options.indexOfFirst { it.first == site }.coerceAtLeast(0)
 

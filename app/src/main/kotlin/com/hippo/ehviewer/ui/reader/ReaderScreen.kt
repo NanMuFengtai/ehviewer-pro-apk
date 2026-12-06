@@ -104,6 +104,7 @@ import com.hippo.ehviewer.gallery.unblock
 import com.hippo.ehviewer.gallery.useArchivePageLoader
 import com.hippo.ehviewer.gallery.useEhPageLoader
 import com.hippo.ehviewer.hitomi.useHitomiPageLoader
+import com.hippo.ehviewer.htmanga.useHtmangaPageLoader
 import com.hippo.ehviewer.jm.useJmPageLoader
 import com.hippo.ehviewer.nhentai.useNhentaiPageLoader
 import com.hippo.ehviewer.ui.MainActivity
@@ -161,6 +162,12 @@ sealed interface ReaderScreenArgs {
      */
     @Serializable
     data class Hitomi(val id: String, val page: Int = 0) : ReaderScreenArgs
+
+    /**
+     * 绅士漫画的一本：整本图片表在详情页就能拿全（带当天有效的 verify 签名）。
+     */
+    @Serializable
+    data class Htmanga(val id: String, val page: Int = 0) : ReaderScreenArgs
 }
 
 /**
@@ -759,6 +766,7 @@ suspend inline fun <T> usePageLoader(args: ReaderScreenArgs, crossinline block: 
     )
     is ReaderScreenArgs.Nhentai -> useNhentaiPageLoader(args.id, args.page, block)
     is ReaderScreenArgs.Hitomi -> useHitomiPageLoader(args.id, args.page, block)
+    is ReaderScreenArgs.Htmanga -> useHtmangaPageLoader(args.id, args.page, block)
     is ReaderScreenArgs.Jm -> useJmPageLoader(
         albumId = args.albumId,
         chapterId = args.chapterId,
