@@ -1,8 +1,15 @@
 package com.hippo.ehviewer.picacg
 
+import com.ehviewer.core.model.SiteKey
 import com.ehviewer.core.source.SourceException
 import com.ehviewer.core.source.SourceImage
 import com.ehviewer.core.source.picacg.PicacgSource
+import com.hippo.ehviewer.download.source.ChapterPlan
+import com.hippo.ehviewer.download.source.DownloadPage
+import com.hippo.ehviewer.download.source.DownloadPlan
+import com.hippo.ehviewer.download.source.SourceDownloader
+import com.hippo.ehviewer.download.source.SourceDownloaders
+import com.hippo.ehviewer.download.source.extensionFromUrl
 
 /**
  * 一章要下的页 + 落盘用目录名。
@@ -60,13 +67,55 @@ data class PicacgDownloadPlan(
  */
 class PicacgDownloader(
     private val source: () -> PicacgSource = { PicacgRepository.source() },
-) {
+) : SourceDownloader {
+
+    /**
+     * M1 公共层要的形状：`DownloadPlan{chapters}`。
+     *
+     * 多话本按阅读顺序返回每一话，`dirName` 是 `01-标题` 这种子目录名；
+     * 取页失败被跳过的话**不塞进 chapters**（runner 把空页当「没有」处理），
+     * 缺哪几话在 [loadPlan] 的 `skipped` 里，由 UI 侧展示。
+     */
+    override suspend fun plan(galleryId: String, chapter: String?): DownloadPlan {
+        val full = loadPlan(galleryId)
+        val selected = if (chapter.isNullOrBlank()) {
+            full.chapters
+        } else {
+            val wanted = full.chapters.filter { it.id == chapter }
+            if (wanted.isEmpty()) {
+                throw SourceException.Parse("哔咔没有第 $chapter 话（可下的是 ${full.chapters.joinToString { it.id }}）")
+            }
+            wanted
+        }
+        return DownloadPlan(
+            chapters = selected.map { planned ->
+                ChapterPlan(
+                    // picacg 的章节 id 就是 order，阅读器/进度都按它对上
+                    id = planned.id,
+                    title = planned.title,
+                    dirName = planned.dirName,
+                    pages = planned.pages.map { image ->
+                        DownloadPage(
+                            url = image.primaryUrl,
+                            headers = image.headers,
+                            ext = extensionFromUrl(image.primaryUrl),
+                        )
+                    },
+                )
+            },
+        )
+    }
+
+    /** 放进注册表；`EhApplication.onCreate` 调一次。 */
+    fun install() {
+        SourceDownloaders.register(SiteKey.PICACG, this)
+    }
 
     /**
      * 拉一本的计划。整本一页都取不到时抛 [SourceException]；
      * 单章失败只记进 [PicacgDownloadPlan.skipped]，不让整本失败。
      */
-    suspend fun plan(galleryId: String): PicacgDownloadPlan {
+    suspend fun loadPlan(galleryId: String): PicacgDownloadPlan {
         val src = source()
         val first = src.detail(galleryId, includeRelated = false)
         val galleryTitle = first.gallery.title

@@ -38,12 +38,17 @@ object PicacgFake {
      *
      * 以前是 `fake-1-0` 这种，`PicacgId.toLongGid` 一校验就抛 Parse，
      * 假数据下点下载会直接失败、GID_TEXT 那条链路离线验不了。
-     * 编号规则：列表 `页码 × 100 + 序号`，推荐 `900000 + 序号`，转十六进制左补零到 24 位。
+     * 编号规则：列表 `页码 × 100 + 序号`，推荐 `900000 + 序号`，转十六进制写成**前 8 位**，
+     * 后面补 16 个 0。
+     *
+     * 为什么编号要放前面：`PicacgId.toLongGid` 取的是**前 15 位**十六进制当 60 bit 的 GID，
+     * 编号放末尾（比如 `…0064`）会让所有假数据都算成 gid = 0，两本书撞同一个下载主键。
+     * 放前 8 位后 gid = 编号 << 28，互不相同。
      */
-    fun idOf(n: Int): String = n.toString(16).padStart(24, '0')
+    fun idOf(n: Int): String = n.toString(16).padStart(8, '0') + "0".repeat(16)
 
     /** 从假 id 反解编号（详情/推荐按它算种子，标题才能和列表里看到的一致）。 */
-    fun numberOf(id: String): Int = id.trim().lowercase().toIntOrNull(16) ?: 0
+    fun numberOf(id: String): Int = id.trim().lowercase().take(8).toIntOrNull(16) ?: 0
 
     private data class FakeComic(val id: String, val title: String, val author: String)
 

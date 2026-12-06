@@ -41,6 +41,14 @@ open class BaseGalleryInfo(
     override var localFavorited: Boolean = false,
     override var favoriteName: String? = null,
     override var favoriteNote: String? = null,
+    /**
+     * 字符串主键（picacg 的 24 位十六进制 id）；其它源为 null。
+     *
+     * 必须放在 [BaseGalleryInfo] 上：下载是通过 `DownloadService` 的 Intent
+     * （`encodeToSavedState`）把对象传过去的，只放在 [com.ehviewer.core.database.model.GalleryEntity]
+     * 里会在跨进程这一步丢掉，下载任务就拿 60 bit 前缀当 id 去请求。
+     */
+    override var gidText: String? = null,
 ) : GalleryInfo {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true

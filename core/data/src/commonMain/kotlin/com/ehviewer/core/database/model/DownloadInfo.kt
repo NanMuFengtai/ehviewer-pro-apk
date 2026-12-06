@@ -92,12 +92,18 @@ data class DownloadInfo(
 
     var artistInfoList: List<DownloadArtist> = emptyList(),
 
-    val downloadInfo: DownloadEntity = DownloadEntity(gid = galleryInfo.gid, site = galleryInfo.site),
+    val downloadInfo: DownloadEntity = DownloadEntity(
+        gid = galleryInfo.gid,
+        site = galleryInfo.site,
+        // 字符串主键要跟着元数据走：picacg 的完整 id 存在 GALLERIES.GID_TEXT，
+        // 下载任务/断点续传/重启后组装都靠它，掉成 null 就会拿 60 bit 前缀当 id 去请求
+        gidText = galleryInfo.gidText,
+    ),
 ) : GalleryInfo by galleryInfo, AbstractDownloadInfo by downloadInfo {
     var archiving: Boolean = false
 
     /** 字符串主键：picacg 的完整 id；其它源为 NULL（用 [gid] 就够了）。 */
-    val gidText: String? get() = galleryInfo.gidText
+    override val gidText: String? get() = galleryInfo.gidText
 
     val archiveFailed get() = state == STATE_FAILED && legacy == 0
 
