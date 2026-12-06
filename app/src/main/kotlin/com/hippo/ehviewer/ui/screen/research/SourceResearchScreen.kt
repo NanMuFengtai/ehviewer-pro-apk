@@ -76,7 +76,7 @@ fun AnimatedVisibilityScope.SourceResearchScreen(
     navigator: DestinationsNavigator,
     source: String = SiteKey.HITOMI,
     query: String = "",
-    vm: SourceResearchViewModel = viewModel { SourceResearchViewModel(ResearchSource.ofSiteKey(source), query) },
+    vm: SourceResearchViewModel = viewModel { SourceResearchViewModel(researchSourceOfSiteKey(source), query) },
 ) = Screen(navigator) {
     val gridState = rememberLazyGridState()
     val current = vm.current

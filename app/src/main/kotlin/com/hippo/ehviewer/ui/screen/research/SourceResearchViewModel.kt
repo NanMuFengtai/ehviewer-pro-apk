@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import com.ehviewer.core.source.QueryMode
 import com.ehviewer.core.source.SourceGallery
 import com.ehviewer.core.source.SourceQuery
+import com.ehviewer.core.source.search.QueryMapping
 import com.ehviewer.core.util.withIOContext
 import com.hippo.ehviewer.client.EhEngine
 import com.hippo.ehviewer.client.data.ListUrlBuilder
