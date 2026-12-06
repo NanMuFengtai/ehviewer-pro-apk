@@ -1,7 +1,6 @@
 package com.hippo.ehviewer.htmanga
 
 import com.ehviewer.core.files.mkdirs
-import com.ehviewer.core.model.GalleryInfo
 import com.ehviewer.core.model.SiteKey
 import com.hippo.ehviewer.download.source.DownloadDirs
 import com.hippo.ehviewer.download.source.DownloadManifest
@@ -20,8 +19,9 @@ import okio.Path
  * 重拉一次页表换签名，URL 绝不落库。
  */
 object HtmangaDownloader : SourceDownloader {
-    override suspend fun pages(gallery: GalleryInfo): List<DownloadPage> {
-        val detail = HtmangaRepository.detail(gallery.gid.toString())
+    override suspend fun plan(galleryId: String, chapter: String?): List<DownloadPage> {
+        val gid = galleryId.toLongOrNull() ?: error("wnacg aid 应该是数字：$galleryId")
+        val detail = HtmangaRepository.detail(gid.toString())
         return detail.pages.map { image ->
             DownloadPage(
                 url = image.primaryUrl,

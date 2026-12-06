@@ -1,7 +1,6 @@
 package com.hippo.ehviewer.hitomi
 
 import com.ehviewer.core.files.mkdirs
-import com.ehviewer.core.model.GalleryInfo
 import com.ehviewer.core.model.SiteKey
 import com.hippo.ehviewer.download.source.DownloadDirs
 import com.hippo.ehviewer.download.source.DownloadManifest
@@ -20,8 +19,9 @@ import okio.Path
  * 阅读器读本地文件走 [HitomiDownloads.localPage]。
  */
 object HitomiDownloader : SourceDownloader {
-    override suspend fun pages(gallery: GalleryInfo): List<DownloadPage> {
-        val detail = HitomiRepository.detail(gallery.gid.toString())
+    override suspend fun plan(galleryId: String, chapter: String?): List<DownloadPage> {
+        val gid = galleryId.toLongOrNull() ?: error("hitomi id 应该是数字：$galleryId")
+        val detail = HitomiRepository.detail(gid.toString())
         return detail.pages.map { image ->
             DownloadPage(url = image.primaryUrl, headers = image.headers, ext = "webp")
         }

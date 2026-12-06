@@ -82,7 +82,7 @@ class SourceDownloadRunner(
         val dir = downloadLocation / dirname
         dir.mkdirs()
 
-        var pages = downloader.pages(info.galleryInfo)
+        var pages = downloader.plan(info.gid.toString(), null)
         if (pages.isEmpty()) {
             AppLog.w(TAG, "no pages for ${info.site}:${info.gid}")
             listener.onFinish(0, 0, 0, failed = true)
@@ -128,7 +128,7 @@ class SourceDownloadRunner(
             }
             refreshes++
             AppLog.i(TAG, "refetch page list for ${info.site}:${info.gid} after ${failedNow.size} failures")
-            pages = runCatching { downloader.pages(info.galleryInfo) }.getOrNull() ?: pages
+            pages = runCatching { downloader.plan(info.gid.toString(), null) }.getOrNull() ?: pages
             total = pages.size
             listener.onGetPages(total)
             existing = scanExisting(dir, total)
@@ -193,7 +193,7 @@ class SourceDownloadRunner(
             dir,
             DownloadManifest(
                 site = info.site,
-                gid = info.gid,
+                galleryId = info.gid.toString(),
                 title = info.title.orEmpty(),
                 pages = pages.map { ManifestPage(it.url, it.headers, it.ext) },
                 savedAt = System.currentTimeMillis(),

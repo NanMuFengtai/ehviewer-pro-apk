@@ -90,7 +90,36 @@ class SourceDownloaderTest {
         }
     }
 
+    @Test
+    fun `清单带版本号且能还原成详情`() {
+        val manifest = DownloadManifest(
+            site = "htmanga",
+            galleryId = "410295",
+            title = "t",
+            pages = listOf(ManifestPage("https://x/0001.webp", ext = "webp")),
+        )
+        assertEquals(DownloadManifests.CURRENT_VERSION, manifest.version)
+        assertEquals("410295", manifest.galleryId)
+        val detail = manifest.toDetail(com.ehviewer.core.source.SourceId.HTMANGA)
+        assertEquals("410295", detail.gallery.id)
+        assertEquals(1, detail.pages.size)
+        assertEquals("image/webp", detail.pages[0].mimeType)
+    }
+
+    @Test
+    fun `取页器按字符串 id 分发`() = kotlinx.coroutines.runBlocking {
+        val fake = FakeDownloader()
+        SourceDownloaders.clearForTest()
+        try {
+            SourceDownloaders.register("picacg", fake)
+            // picacg 的 comic id 是 24 位十六进制，装不进 Long
+            assertEquals(1, fake.plan("3f2a1c9d8b7e6f5a4c3d2e1b", null).size)
+        } finally {
+            SourceDownloaders.clearForTest()
+        }
+    }
+
     private class FakeDownloader : SourceDownloader {
-        override suspend fun pages(gallery: com.ehviewer.core.model.GalleryInfo): List<DownloadPage> = listOf(DownloadPage("https://example/00000001.webp"))
+        override suspend fun plan(galleryId: String, chapter: String?): List<DownloadPage> = listOf(DownloadPage("https://example/$galleryId/00000001.webp"))
     }
 }
