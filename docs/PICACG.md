@@ -336,3 +336,66 @@ PICACG_EMAIL=... PICACG_PASSWORD=... python tools/picacg-record/record.py
 
 录制不是「录完就算」：录完必须跑 `PicacgRecordedFixturesTest`，夹具解析不了就说明真实响应和
 DTO 形状对不上，那才是账号到位后最该先看的东西。
+
+## 11. 下载（M4，公共层 M1 合入前先做计划层）
+
+依据 [MULTI-SOURCE-DOWNLOAD.md](MULTI-SOURCE-DOWNLOAD.md) §3.3；码匠拍板四条：**一本一任务**、
+目录 `<dirname>/<章节序>-<标题>/` + 阅读器映射、`save_as_cbz` **全局**（不按源分）、M4 归渔夫。
+
+### 11.1 粒度与目录
+
+- **一本一个下载任务**，任务内按 `chapters` 顺序串行下。一话一任务会让下载页出现
+  「一本 12 话 → 12 张卡」，多选、批量、导出全乱。
+- 目录：`<downloadLocation>/<dirname>/<两位章节序>-<清洗后的标题>/00000001.jpg`。
+  - `dirname` = `sanitize("$gid-$title")`，存在 `DOWNLOAD_DIRNAME(site, gid)`；
+  - 章节序两位补零（`02-` < `10-`），字符串排序等于阅读顺序；
+  - 标题里的 `\ / : * ? " < > |` 和控制字符换 `_`，空白折叠，截到 60 字；
+  - **必须落 `downloadLocation`**，不能沿用现在 `PicacgImages` 的 `cacheDir`
+    （系统能清、设置里「清除缓存」会连坐）。
+- 进度文案：任务级「几/几话 · 几/几页」；章节完成与否由磁盘推断（目录在 + 页数够），
+  **不占新表**。真要持久化「哪几话已下」再给 `DOWNLOADS` 加可空列（v27）。
+
+### 11.2 阅读器映射（M4 待做）
+
+`PicacgImages` 现在按 `cacheDir/picacg/<comicId>-<chapter>/<页号>.<ext>` 读缓存。
+下载完成后阅读器要**先找下载目录、再回缓存**：拿 `DOWNLOAD_DIRNAME` + 本章的
+`dirName` 拼出目录，命中就直接用本地文件。映射是一行，别反过来把下载目录改成
+`<comicId>-<chapter>`（目录名对人可读更重要）。
+
+### 11.3 CBZ
+
+`Settings.saveAsCbz` 是**全局开关**，picacg 跟着走：一本一本书一个 CBZ，
+多话本按章节顺序把页拼成一册。E 站 `classify` 里那条「文件名 `<gid>.cbz` + STORED +
+`00000001.png`」的假设按源放宽由 M1 做，picacg 这边只保证页名沿用 `%08d.ext`。
+
+### 11.4 鉴权与错误
+
+- 任务开始前 `PicacgRepository.restoreIfNeeded()`（冷启动 token 只在内存里）；
+- 401/1005：`PicacgAuthedHttp` 重登一次，失败整任务失败并给可读原因；
+- 1029（时间不同步）：**不重试**，提示校准系统时间（和登录路径一致）；
+- 单章取页失败只跳过该话，记在 `skipped` 里，结束后能告诉用户「缺哪几话」；
+  整本一页都取不到才判整任务失败。
+
+### 11.5 阻塞项：GID 是 Long，picacg 的 id 是 24 位十六进制
+
+`DOWNLOADS` / `GALLERIES` / `PROGRESS` 的主键都是 `(SITE, GID: Long)`，
+而 picacg 的 `comic.id` 是 `5f7a1b2c…` 这种字符串，**装不进 Long**。两条路：
+
+| 方案 | 做法 | 代价 |
+| --- | --- | --- |
+| **A（推荐）** | `DOWNLOADS`/`GALLERIES`/`PROGRESS` 各加一列 `GID_TEXT`（可空），picacg 写真 id、`GID` 填 0 | 三条 `ALTER TABLE ADD COLUMN`，占 v27，E 站数据不动 |
+| B | `GID` 全线改成 TEXT | 迁移大，E 站/同步/导出都要跟着改 |
+
+在码匠拍板前，`PicacgDownloadPlan` 只带 `galleryId: String`，不假设 Long。
+
+### 11.6 现状（本轮）
+
+- `app/.../picacg/PicacgDownloader.kt`：**计划层完成**——`plan(galleryId)` 先一次不带 chapter 的
+  `detail`（拿章节表 + 第 1 话页），再逐话 `detail(id, order)`，返回
+  `PicacgDownloadPlan(galleryId, title, chapters[order/id/title/dirName/pages], skipped)`。
+- 单测 `PicacgDownloaderTest` 6 条（fake http + 内测假数据）：章节顺序、章节间不串页、
+  单章失败可跳过且原因可读、整本失败抛异常、未登录给登录提示、目录名可排序且无非法字符。
+- M1 合入后：把 `plan()` 的返回换成 `SourceDownloader` 的 `DownloadPlan`，取页逻辑不动。
+- 已知多余请求：每话那次 `detail` 会顺带拉一次相关推荐（`PicacgSource.detail` 的容错逻辑），
+  等 core 暴露「只取页表」的入口再省。
+- 未做：落盘/CBZ/进度写库/阅读器映射/真实链路联调（账号未到）。

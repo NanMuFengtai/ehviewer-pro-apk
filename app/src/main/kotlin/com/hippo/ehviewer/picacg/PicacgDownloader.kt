@@ -1,0 +1,162 @@
+package com.hippo.ehviewer.picacg
+
+import com.ehviewer.core.source.SourceException
+import com.ehviewer.core.source.SourceImage
+import com.ehviewer.core.source.picacg.PicacgSource
+
+/**
+ * 一章要下的页 + 落盘用目录名。
+ *
+ * [id] 就是 `SourceChapter.id`（picacg 是 order 的字符串形式），阅读器和进度都按它对上，
+ * **不要**用标题当 key——标题能改，id 不能。
+ */
+data class PicacgChapterPlan(
+    /** 1-based，等于 `SourceChapter.id`。 */
+    val order: Int,
+    val id: String,
+    val title: String,
+    /** `<两位序>-<清洗后的标题>`，如 `01-第 1 话 前編`。 */
+    val dirName: String,
+    val pages: List<SourceImage>,
+)
+
+/** 取页时整章失败、被跳过的那一话。不静默丢，任务结束后要能告诉用户「缺哪几话」。 */
+data class PicacgSkippedChapter(
+    val order: Int,
+    val title: String,
+    val reason: String,
+)
+
+/**
+ * 一本的下载计划：章节 + 每章页表。
+ *
+ * [gid] 先留 Long：`DOWNLOADS` / `DownloadInfo` 现在都是 `(SITE, GID: Long)`。
+ * **picacg 的 id 是 24 位十六进制，装不进 Long**——这里单列 [galleryId] 保住真实 id，
+ * 落库方案（`DOWNLOADS` 加一列 `GID_TEXT`，占 v27）等码匠拍板再定，详见 docs/PICACG.md §11。
+ */
+data class PicacgDownloadPlan(
+    val galleryId: String,
+    val title: String,
+    val chapters: List<PicacgChapterPlan>,
+    val skipped: List<PicacgSkippedChapter> = emptyList(),
+) {
+    val pageCount: Int get() = chapters.sumOf { it.pages.size }
+
+    fun chapterOf(order: Int): PicacgChapterPlan? = chapters.firstOrNull { it.order == order }
+}
+
+/**
+ * picacg 下载的**计划层**：一本一个任务，任务内按章节顺序把每话页表拉出来。
+ *
+ * 这一层只回答「要下哪些页、落到哪个目录」，落盘 / CBZ / 进度 / 断点都归 M1 的公共层
+ * （`SourceDownloader` + `SpiderDen` + `CbzArchive`）。M1 合入后把 [plan] 的返回换成
+ * `DownloadPlan` 即可，取页逻辑不用动。
+ *
+ * 为什么一本一任务：一话一任务会让下载页出现「一本 12 话 = 12 张卡」，多选、批量、导出全乱；
+ * 章节目录就是任务内的分段，进度按「几/几话」显示。
+ *
+ * 取页顺序：先一次不带 chapter 的 `detail`（拿章节表 + 第 1 话页），再逐话 `detail(id, order)`。
+ * 每话那次 `detail` 顺带会拉一次相关推荐（`PicacgSource.detail` 里的容错逻辑），
+ * 属于已知的多余请求，等 core 暴露「只取页表」的入口再省掉。
+ */
+class PicacgDownloader(
+    private val source: () -> PicacgSource = { PicacgRepository.source() },
+) {
+
+    /**
+     * 拉一本的计划。整本一页都取不到时抛 [SourceException]；
+     * 单章失败只记进 [PicacgDownloadPlan.skipped]，不让整本失败。
+     */
+    suspend fun plan(galleryId: String): PicacgDownloadPlan {
+        val src = source()
+        val first = src.detail(galleryId)
+        val galleryTitle = first.gallery.title
+
+        // 没有章节表：当单话本，第 1 话就是整本
+        if (first.chapters.isEmpty()) {
+            val dirName = picacgChapterDirName(1, galleryTitle)
+            return PicacgDownloadPlan(
+                galleryId = galleryId,
+                title = galleryTitle,
+                chapters = listOf(
+                    PicacgChapterPlan(
+                        order = 1,
+                        id = "1",
+                        title = galleryTitle,
+                        dirName = dirName,
+                        pages = first.pages,
+                    ),
+                ),
+            )
+        }
+
+        val planned = mutableListOf<PicacgChapterPlan>()
+        val skipped = mutableListOf<PicacgSkippedChapter>()
+
+        for (chapter in first.chapters) {
+            val order = chapterOrderOf(chapter.id, chapter.index)
+            val title = chapter.title.ifBlank { "第 $order 话" }
+            // 第 1 话的页上面那次 detail 已经带回来了，别再打一遍
+            val pages = if (order == 1) {
+                first.pages
+            } else {
+                runCatching { src.detail(galleryId, chapter.id).pages }
+                    .getOrElse { error ->
+                        skipped += PicacgSkippedChapter(order, title, picacgErrorText(error))
+                        continue
+                    }
+            }
+            if (pages.isEmpty()) {
+                skipped += PicacgSkippedChapter(order, title, "这一话没有取到页（可能是审核中）")
+                continue
+            }
+            planned += PicacgChapterPlan(
+                order = order,
+                id = chapter.id,
+                title = title,
+                dirName = picacgChapterDirName(order, title),
+                pages = pages,
+            )
+        }
+
+        if (planned.isEmpty()) {
+            val firstSkipped = skipped.firstOrNull()
+            throw SourceException.Parse(
+                if (firstSkipped != null) {
+                    "哔咔这本书一页都没取到：${firstSkipped.reason}"
+                } else {
+                    "哔咔这本书没有可下载的页"
+                },
+            )
+        }
+        return PicacgDownloadPlan(
+            galleryId = galleryId,
+            title = galleryTitle,
+            chapters = planned,
+            skipped = skipped,
+        )
+    }
+
+    /** `SourceChapter.id` 是 1..n 的字符串；实在解析不出来的用 index+1 兜底。 */
+    private fun chapterOrderOf(id: String, index: Int): Int = id.trim().toIntOrNull()?.takeIf { it > 0 } ?: (index + 1)
+}
+
+/**
+ * 章节目录名：`01-第 1 话 前編`。
+ *
+ * 两位补零是为了**字符串排序等于阅读顺序**（10 话以上不会出现 `10-` 排在 `2-` 前面）。
+ * 文件名里的非法字符换成 `_`，长度截到 60（中文按字符算，不是字节），
+ * 截断后可能撞名——撞的是「序-标题」整体，序号不同就不会撞。
+ */
+fun picacgChapterDirName(order: Int, title: String): String {
+    val safe = title
+        .replace(Regex("""\s+"""), " ") // 制表符/换行当分隔符，别变成下划线
+        .replace(Regex("""[\\/:*?"<>|]"""), "_")
+        .replace(Regex("""[\u0000-\u001F\u007F]"""), "_")
+        .trim()
+        .trimEnd('.')
+        .take(60)
+        .trim()
+        .ifBlank { "未命名" }
+    return "%02d-%s".format(order, safe)
+}
