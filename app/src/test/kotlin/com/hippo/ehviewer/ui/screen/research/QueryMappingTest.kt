@@ -123,6 +123,35 @@ class QueryMappingTest {
         assertEquals("big breasts", map("big_breasts", ResearchSource.NHENTAI).text)
     }
 
+    // 15. 绅士漫画只有关键词搜索：命名空间降级成裸词并提示
+    @Test
+    fun htmangaDegradesNamespace() {
+        val result = map("female:sole female", ResearchSource.HTMANGA, origin = ResearchSource.HITOMI)
+        assertEquals("sole female", result.text)
+        assertEquals(1, result.notices.size)
+        assertTrue(result.notices.first().contains("绅士漫画"))
+        assertTrue(result.notices.first().contains("sole female"))
+        assertNull(result.unsupported)
+    }
+
+    // 16. 绅士漫画没有语言过滤和排除词，明说不支持而不是给空结果
+    @Test
+    fun htmangaRejectsLanguageAndNegative() {
+        val language = map("language:chinese", ResearchSource.HTMANGA, origin = ResearchSource.HITOMI)
+        assertEquals(UnsupportedCode.LANGUAGE_FILTER, language.unsupported?.code)
+
+        val negative = map("big -ahegao", ResearchSource.HTMANGA, origin = ResearchSource.HITOMI)
+        assertEquals(UnsupportedCode.NEGATIVE_TERM, negative.unsupported?.code)
+    }
+
+    // 17. 普通词直接搜
+    @Test
+    fun htmangaPlainWordsPassThrough() {
+        val result = map("chinese", ResearchSource.HTMANGA, origin = ResearchSource.HITOMI)
+        assertEquals("chinese", result.text)
+        assertEquals(emptyList<String>(), result.notices)
+    }
+
     // 14. 只有命名空间没有值：不是合法语法，按普通词原文搜
     @Test
     fun namespaceWithoutValueIsPlainTerm() {

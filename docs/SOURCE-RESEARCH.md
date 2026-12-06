@@ -150,6 +150,7 @@ E/N/H ×（普通词 / 命名空间 / language / 负词 / 纯数字 / 不支持�
    - `SourceException.Unsupported(capability, message)`：`message` 可空，带自定义说明（如「hitomi 不支持的语言代码「chine」」）。
 7. **非法语言码**：`language:chine` 现在报「不支持的语言代码」，不再拼 `index-chine.nozomi` 撞 404 报「内容不存在」。
    判断在 `HitomiSource.list` 的 SEARCH 分支，命中 `HitomiTerms.invalidLanguage` 就抛 `Unsupported(LANGUAGE_FILTER, ...)`。
-8. **状态**：`SourceListState` 每源一份（items / page / hasMore / scrollIndex / MappedQuery），
+8. **绅士漫画（htmanga）**：研究页第 4 个 chip「漫」；它只有关键词搜索，`ns:value` 降级成裸词并提示，`language:` 与 `-排除` 判不支持（2026-12-06 加）。
+9. **状态**：`SourceListState` 每源一份（items / page / hasMore / scrollIndex / MappedQuery），
    只活在这次的 ViewModel 里；进程重启丢弃。换源去抖 500ms。
 

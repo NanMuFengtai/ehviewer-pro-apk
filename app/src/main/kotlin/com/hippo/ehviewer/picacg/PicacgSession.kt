@@ -46,6 +46,9 @@ class PicacgSession(
 
     fun currentToken(): String? = token
 
+    /** 存过完整的账号密码（冷启动自动恢复用）。 */
+    suspend fun hasSavedCredentials(): Boolean = store.hasCredentials()
+
     /** 冷启动：存过账号就自动登一次。失败不抛，返回 false 让 UI 显示「请重新登录」。 */
     suspend fun restore(): Boolean {
         if (signedIn) return true

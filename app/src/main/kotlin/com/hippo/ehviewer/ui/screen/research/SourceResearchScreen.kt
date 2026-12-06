@@ -51,12 +51,14 @@ import com.hippo.ehviewer.nhentai.NhentaiCdn
 import com.hippo.ehviewer.ui.DrawerHandle
 import com.hippo.ehviewer.ui.Screen
 import com.hippo.ehviewer.ui.destinations.HitomiDetailScreenDestination
+import com.hippo.ehviewer.ui.destinations.HtmangaDetailScreenDestination
 import com.hippo.ehviewer.ui.destinations.NhentaiDetailScreenDestination
 import com.hippo.ehviewer.ui.main.NavigationIcon
 import com.hippo.ehviewer.ui.main.requestOf
 import com.hippo.ehviewer.ui.screen.asDst
 import com.hippo.ehviewer.ui.screen.hitomi.HitomiCover
 import com.hippo.ehviewer.ui.screen.hitomi.HitomiDetailArgs
+import com.hippo.ehviewer.ui.screen.htmanga.HtmangaDetailArgs
 import com.hippo.ehviewer.ui.screen.nhentai.NhentaiDetailArgs
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
@@ -254,6 +256,7 @@ private fun open(navigator: DestinationsNavigator, item: ResearchItem) {
         }
         ResearchSource.NHENTAI -> navigator.navigate(NhentaiDetailScreenDestination(NhentaiDetailArgs(item.id.toLongOrNull() ?: return)))
         ResearchSource.HITOMI -> navigator.navigate(HitomiDetailScreenDestination(HitomiDetailArgs(item.id)))
+        ResearchSource.HTMANGA -> navigator.navigate(HtmangaDetailScreenDestination(HtmangaDetailArgs(item.id)))
     }
 }
 
@@ -294,6 +297,16 @@ private fun ResearchCard(item: ResearchItem, onClick: () -> Unit) {
                 ResearchSource.HITOMI -> {
                     val gallery = item.payload as? SourceGallery
                     HitomiCover(image = gallery?.cover, modifier = Modifier.fillMaxSize())
+                }
+                ResearchSource.HTMANGA -> {
+                    // 绅士漫画的图没有防盗链，直接交给 Coil
+                    val gallery = item.payload as? SourceGallery
+                    AsyncImage(
+                        model = gallery?.cover?.primaryUrl,
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                    )
                 }
             }
             SourceBadge(

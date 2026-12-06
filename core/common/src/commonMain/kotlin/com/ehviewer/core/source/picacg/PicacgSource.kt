@@ -5,6 +5,7 @@ import com.ehviewer.core.source.QueryMode
 import com.ehviewer.core.source.Source
 import com.ehviewer.core.source.SourceCapability
 import com.ehviewer.core.source.SourceException
+import com.ehviewer.core.source.SourceGallery
 import com.ehviewer.core.source.SourceGalleryDetail
 import com.ehviewer.core.source.SourceHttp
 import com.ehviewer.core.source.SourceId
@@ -140,6 +141,20 @@ class PicacgSource(
     /** 分类名列表（服务端 `/categories`），分类浏览页的 chip 用。 */
     suspend fun categories(): List<String> = guard {
         api.categories().map { it.title }.filter { it.isNotBlank() }
+    }
+
+    /**
+     * 相关推荐的卡片（详情页底部那一行）。
+     *
+     * 契约里的 [SourceGalleryDetail.relatedIds] 只有 id，UI 要画封面/标题就得再拉一次；
+     * 这里直接复用 `/comics/{id}/recommendation`，失败返回空列表——推荐挂了不该让详情页报错。
+     */
+    suspend fun related(id: String, limit: Int = 8): List<SourceGallery> = guard {
+        runCatching { api.recommendation(id) }
+            .getOrElse { emptyList() }
+            .filter { it.id != id }
+            .take(limit)
+            .map(PicacgMapper::gallery)
     }
 
     private fun requireSignedIn() {

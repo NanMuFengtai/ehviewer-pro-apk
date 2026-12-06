@@ -83,18 +83,35 @@ object PicacgRepository {
 
     private var restored = false
 
-    /** 冷启动自动登一次；失败不打断界面，只把状态标成未登录。 */
-    suspend fun ensureRestored() {
+    /**
+     * 进源/冷启动时恢复会话。
+     *
+     * 不是只有账号页才需要：冷启动直接点进哔咔列表时，token 只在内存里，
+     * 不恢复就会显示「需要登录」。有存过账号密码才自动登一次，没有就老实显示去登录。
+     */
+    suspend fun restoreIfNeeded() {
+        if (fakeMode()) {
+            restored = true
+            state = PicacgAccountState(signedIn = true, email = "内测假数据", fake = true)
+            return
+        }
+        if (session.signedIn) {
+            syncState()
+            return
+        }
         if (restored) return
         restored = true
-        if (fakeMode()) {
-            state = PicacgAccountState(signedIn = true, email = "内测假数据", fake = true)
+        if (!session.hasSavedCredentials()) {
+            syncState()
             return
         }
         state = state.copy(checking = true)
         session.restore()
         syncState()
     }
+
+    /** 账号页用：和 [restoreIfNeeded] 同一套逻辑。 */
+    suspend fun ensureRestored() = restoreIfNeeded()
 
     suspend fun login(email: String, password: String) {
         state = state.copy(checking = true, error = null)
