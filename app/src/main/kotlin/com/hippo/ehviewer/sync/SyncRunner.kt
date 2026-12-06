@@ -10,6 +10,7 @@ import java.util.UUID
 import kotlin.time.Clock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
 
 /**
  * 手动同步入口：设置页的「立即同步」和 WorkManager 的一次性任务都走这里。
@@ -17,6 +18,13 @@ import kotlinx.coroutines.withContext
  * 没有自动同步：M1 只做手动触发，周期同步留到后面（要先解决「后台被系统杀」和「和下载抢网络」）。
  */
 object SyncRunner {
+    private val conflictJson = Json { ignoreUnknownKeys = true }
+
+    private fun summaryOf(report: SyncReport): String {
+        val base = "推 ${report.pushedOps} 条、拉 ${report.pulledOps} 条，应用 ${report.appliedRecords} 条"
+        return if (report.conflicts.isEmpty()) base else "$base；${report.conflicts.size} 个冲突待处理"
+    }
+
     suspend fun run(): SyncReport = withContext(Dispatchers.IO) {
         val snapshot = Settings.snapshot()
         val url = snapshot[Settings.webDavUrl].trim()
@@ -48,6 +56,13 @@ object SyncRunner {
         Settings.withMutableSnapshot {
             it[Settings.webDavMaxSeq] = report.maxSeq
             it[Settings.webDavLastSyncAt] = Clock.System.now().toEpochMilliseconds()
+            it[Settings.webDavLastResult] = summaryOf(report)
+            // 冲突只留最近一次的样子：用户看完处理完就没了，不做历史
+            it[Settings.webDavConflicts] = if (report.conflicts.isEmpty()) {
+                null
+            } else {
+                conflictJson.encodeToString(report.conflicts)
+            }
         }
         report
     }

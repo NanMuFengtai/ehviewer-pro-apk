@@ -44,6 +44,7 @@ import com.ehviewer.core.i18n.R
 import com.ehviewer.core.model.BaseGalleryInfo
 import com.ehviewer.core.model.GalleryInfo
 import com.ehviewer.core.model.GalleryInfo.Companion.NOT_FAVORITED
+import com.ehviewer.core.model.SiteKey
 import com.ehviewer.core.ui.component.LabeledCheckbox
 import com.ehviewer.core.util.isAtLeastT
 import com.ehviewer.core.util.mapToLongArray
@@ -181,8 +182,16 @@ suspend fun modifyFavorites(galleryInfo: GalleryInfo): Boolean {
     galleryInfo.localFavorited = localFavorited
     val networkSlot = galleryInfo.favoriteSlot.takeIf { it in 0..9 }
 
+    // 网络收藏夹是 E 站/ nhentai 的能力；hitomi、htmanga 只有本地收藏。
+    // 不支持网络收藏的站点不弹 10 个夹子，直接当「本地收藏开关」用。
+    val supportsNetworkFavorites = galleryInfo.site == SiteKey.EH || galleryInfo.site == SiteKey.NHENTAI
+    if (!supportsNetworkFavorites) {
+        return doModifyFavorites(galleryInfo, FavChoice.ToggleLocal)
+    }
+
     if (!Settings.hasSignedIn.value) {
-        // 没登录只能动本地
+        // 站点支持网络收藏但没登录：先提示，再只动本地
+        android.widget.Toast.makeText(appCtx, "网络收藏夹需要登录，当前只切换本地收藏", android.widget.Toast.LENGTH_SHORT).show()
         return doModifyFavorites(galleryInfo, FavChoice.ToggleLocal)
     }
 

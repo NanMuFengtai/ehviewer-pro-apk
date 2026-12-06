@@ -124,6 +124,12 @@ object Settings : DataStorePreferences(null) {
 
     val webDavLastSyncAt = longPref("webdav_last_sync_at", 0L)
 
+    /** 上一次同步的一句话结果，给设置页直接显示 */
+    val webDavLastResult = stringOrNullPref("webdav_last_result")
+
+    /** 上一次同步的冲突列表（JSON），给设置页展示并逐个处理 */
+    val webDavConflicts = stringOrNullPref("webdav_conflicts")
+
     /** 绅士漫画（wnacg）的站点域名；空串用默认 www.wnacg.com，可填备用镜像。 */
     val htmangaBaseUrl = stringPref("htmanga_base_url", "")
 
