@@ -2,6 +2,7 @@ package com.hippo.ehviewer.ui.main
 
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,12 +11,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -25,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.ShapeDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -32,6 +38,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -50,6 +58,8 @@ import com.ehviewer.core.ui.util.listThumbGenerator
 import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.client.EhUtils
 import com.hippo.ehviewer.download.DownloadManager
+import com.hippo.ehviewer.download.source.DownloadChapterSummary
+import com.hippo.ehviewer.download.source.DownloadChapters
 import com.hippo.ehviewer.util.FileUtils
 
 @Composable
@@ -90,6 +100,12 @@ fun DownloadCard(
         val stateFailed2 = stringResource(R.string.download_state_failed_2, info.legacy)
         val downloadState by DownloadManager.collectDownloadState(info.site, info.gid)
         val archiving = DownloadManager.updatedDownloadInfo(info) { archiving }
+        // 多话本：章节信息从各话目录的 pages.json 读（纯本地，断网/飞行模式也显示）。
+        // 单话源的清单在书名目录根上、没有话目录，这里给 null，卡片保持原来的「6P」。
+        val chapterSummary by produceState<DownloadChapterSummary?>(null, info.site, info.gid, info.dirname, info.state) {
+            value = runCatching { DownloadChapters.of(info) }.getOrNull()
+        }
+        var showChapterList by remember { mutableStateOf(false) }
         Column(modifier = Modifier.padding(start = 8.dp, top = 2.dp, end = 4.dp)) {
             Text(
                 text = EhUtils.getSuitableTitle(info),
@@ -108,12 +124,14 @@ fun DownloadCard(
                         else -> stateFailed
                     }
                     DownloadInfo.STATE_FINISH -> {
-                        if (showProgress) {
+                        val pageText = if (showProgress) {
                             val readProgress by remember { EhDB.getReadProgressFlow(info.site, info.gid) }.collectAsState(0)
                             if (readProgress > 0) "${readProgress + 1}/${info.pages}P" else "${info.pages}P"
                         } else {
                             "${info.pages}P"
                         }
+                        // 多话本多给一眼「几話」，每话页数点这个位置看
+                        chapterSummary?.let { "${it.chapterCount} 話 · $pageText" } ?: pageText
                     }
                     else -> null // The item has been removed and this will be disposed soon
                 }
@@ -126,7 +144,12 @@ fun DownloadCard(
                         Spacer(modifier = Modifier.weight(1f))
                         Text(
                             text = stateText.orEmpty(),
-                            modifier = Modifier.alignByBaseline(),
+                            modifier = Modifier
+                                .alignByBaseline()
+                                .clickable(
+                                    enabled = chapterSummary != null && !selectMode,
+                                    onClick = { showChapterList = true },
+                                ),
                         )
                     }
                 }
@@ -191,7 +214,39 @@ fun DownloadCard(
                 }
             }
         }
+        if (showChapterList) {
+            chapterSummary?.let { summary ->
+                DownloadChaptersDialog(summary = summary, onDismiss = { showChapterList = false })
+            }
+        }
     }
+}
+
+/** 多话本的章节表：每话名字 + 本地页数，全部来自下载目录里的清单。 */
+@Composable
+private fun DownloadChaptersDialog(summary: DownloadChapterSummary, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("知道了") }
+        },
+        title = {
+            Text("章節 · ${summary.chapterCount} 話 · 共 ${summary.totalPages} 頁")
+        },
+        text = {
+            Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                summary.chapters.forEachIndexed { index, chapter ->
+                    Text(
+                        text = "${index + 1}. ${chapter.title} — ${chapter.pages} 頁",
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(vertical = 4.dp),
+                    )
+                }
+            }
+        },
+    )
 }
 
 /** 下载页分类位对非 E 站显示的短名。 */
