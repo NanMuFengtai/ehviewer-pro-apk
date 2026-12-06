@@ -441,7 +441,7 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                 result.files.forEach { file ->
                     IosLog.append("[cbz] file ${file.path.substringAfterLast('/')} ${file.bytes}B entries=${file.entries.size}")
                 }
-                result.firstPath()?.let { CbzShare.present(it) }
+                result.files.firstOrNull()?.path?.let { CbzShare.present(it) }
             }
             .onFailure { IosLog.append("[cbz] smoke export failed: ${it.message}") }
         screen = Screen.Downloads(Site.HITOMI)
