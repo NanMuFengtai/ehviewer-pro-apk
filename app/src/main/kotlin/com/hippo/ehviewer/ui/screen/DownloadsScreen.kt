@@ -323,17 +323,6 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
         searchBarOffsetY = 0
     }
 
-    // 选中的标签不存在了（标签被删 / 库被重建）就把过滤回「全部」，
-    // 否则整页会被一个查不到的标签滤成空，看起来像「什么都没下载」
-    LaunchedEffect(DownloadManager.isInitialized, DownloadManager.labelList.size, filterState.label) {
-        if (DownloadManager.isInitialized &&
-            shouldResetLabel(filterState.label, DownloadManager.labelList.map { it.label }.toSet())
-        ) {
-            Settings.recentDownloadLabel.value = ""
-            filterState = filterState.copy(label = "")
-        }
-    }
-
     ProvideSideSheetContent { drawerState ->
         fun closeSheet() = launch { drawerState.close() }
         TopAppBar(
