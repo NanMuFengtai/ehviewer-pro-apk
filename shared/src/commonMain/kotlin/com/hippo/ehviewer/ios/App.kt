@@ -82,6 +82,7 @@ import com.hippo.ehviewer.ios.download.PagesManifest
 import com.hippo.ehviewer.ios.net.IosLog
 import com.hippo.ehviewer.ios.source.AuthedPicacgHttp
 import com.hippo.ehviewer.ios.source.CoreSources
+import com.hippo.ehviewer.ios.source.IosPicacgCredentialStore
 import com.hippo.ehviewer.ios.source.coreSourceId
 import com.hippo.ehviewer.ios.source.NhentaiApi
 import com.hippo.ehviewer.ios.source.ReadProgress
@@ -678,6 +679,22 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
         val c = runCatching { authedC.get("https://example.invalid/c", mapOf("authorization" to "old"), null) }
         IosLog.append("[smoke] 401-C status=${c.getOrNull()?.status} calls=$callsC")
 
+        screen = Screen.Settings
+    }
+
+    // DSH_SMOKE_ROUTE=picacg-keychain：Keychain 读写自检（凭据持久化的唯一证据）
+    LaunchedEffect(route) {
+        if (route != "picacg-keychain") return@LaunchedEffect
+        val store = IosPicacgCredentialStore
+        store.save("probe@example.invalid", "probe-password")
+        val email = store.email()
+        val password = store.password()
+        store.clear()
+        val afterClear = store.email()
+        IosLog.append(
+            "[smoke] keychain write=${email == "probe@example.invalid"} " +
+                "read=${password == "probe-password"} cleared=${afterClear == null}",
+        )
         screen = Screen.Settings
     }
 
