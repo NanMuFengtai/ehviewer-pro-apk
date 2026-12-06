@@ -246,7 +246,7 @@ PicaComic 里是两个独立的源，别混：
 
 没有把任何 token、账号、密码写进文档或日志。
 
-## 9. 卡点：要一个测试账号
+## 9. 卡点：要一个测试账号（录制流程已就绪）
 
 游客浏览已实测否定（§2.1），所以：
 
@@ -255,6 +255,33 @@ PicaComic 里是两个独立的源，别混：
 - 拿到账号后能一次性确认的：JWT 有效期、图片要不要头、`fileServer` 域名集合、
   实际限流阈值、`app-channel` 分流差异、章节页表规模。
 - 确认之前能做的：签名/分页/错误码这套纯逻辑 + 夹具单测（用本地拼的 JSON），不碰网络。
+
+### 9.1 账号到位后的录制流程（已备好，一条命令）
+
+工具：`tools/picacg-record/record.py`（纯标准库，用法见同目录 README.md）。
+
+```bash
+# 1) 先自检签名（不联网，和 PicacgSignerTest 用同一组黄金向量）
+python tools/picacg-record/record.py --self-check
+
+# 2) 演练：打印要发的请求与签名头，不联网
+PICACG_EMAIL=... PICACG_PASSWORD=... python tools/picacg-record/record.py --dry-run
+
+# 3) 真录：登录一次，依次录分类/最新/分类列表/搜索/详情/章节/页表/推荐/排行/随机
+PICACG_EMAIL=... PICACG_PASSWORD=... python tools/picacg-record/record.py
+
+# 4) 校验：录下来的 JSON 必须能被 DTO 解析、能映射成 core 契约
+./gradlew :core:common:testAndroidHostTest --tests '*PicacgRecordedFixturesTest*'
+```
+
+- 输出 `core/common/src/commonTest/resources/picacg/*.json` + `manifest.json`（记录每个夹具对应的请求）；
+- 凭据只从环境变量读，不进命令行、不落盘、不打日志；写完会把内存里的邮箱/密码/token 在输出里 grep 一遍，
+  命中一个就报错退出；
+- 脱敏：`token` → `RECORDED-TOKEN`，`email` → `redacted@example.invalid`，`uid`/`phone` → `redacted-uid`，
+  图片 URL 的 `token`/`signature`/`expires`/`x-amz-*` 等参数值 → `REDACTED`（参数名保留）；
+- 没账号时 `--sample` 写一份形状正确的样本（`manifest.source=sample-fake`），让 CI 现在就能跑通解析链；
+  真录会覆盖同一批文件，`manifest.source` 变成 `recorded`；
+- 录完还要人工确认的三件：JWT `exp` 多久、图片 URL 要不要 Referer/鉴权头、限流阈值（看 `429` 实际出手时机）。
 
 ## 10. 落点与进度（2026-12-06）
 
@@ -283,6 +310,8 @@ PicaComic 里是两个独立的源，别混：
 | 列表/详情/章节/设置/阅读器 UI | `ui/screen/picacg/` | 见上，结构已通 |
 | 相关推荐卡片 | 详情页底部横向 8 张（`PicacgSource.related` 单独拉一次） | **已完成**（假数据下可点进详情） |
 | 会话恢复 | `restoreIfNeeded()`：进源时若有存过账号就自动登一次 | **已完成** |
+| 真实响应录制 | `tools/picacg-record/record.py`（签名自检 / 演练 / 录制 / 脱敏自检） | **已完成**，真录待账号 |
+| 录制夹具回归 | `core/.../PicacgRecordedFixturesTest.kt` + `resources/picacg/` | **已完成**，6 条全绿（当前为样本夹具） |
 | 设备实测（真实接口） | 登录、列表、详情、阅读 | 待账号 |
 
 ### 10.1 假数据模式（账号到位前验 UI）
@@ -302,4 +331,8 @@ PicaComic 里是两个独立的源，别混：
 **不联网部分的完成度**：签名、错误码、分页、DTO、章节、图片 URL 全部落地并有单测；
 `PicacgSource` 用假 `SourceHttp` + 假 `SourceSession` 跑通了 14 条端到端用例（含「没登录不发请求」「200 无 data 当错误」）。
 
-剩下要账号才能做的：真实响应录制（换掉手写夹具）、JWT 有效期、图片是否要头、限流阈值、Android 传输层 POST、UI。
+剩下要账号才能做的：跑一遍真实录制（换掉样本夹具）、JWT 有效期、图片是否要头、限流阈值、
+以及把内测假数据关掉做真实链路联调（登录 → 列表 → 详情 → 章节 → 阅读）。
+
+录制不是「录完就算」：录完必须跑 `PicacgRecordedFixturesTest`，夹具解析不了就说明真实响应和
+DTO 形状对不上，那才是账号到位后最该先看的东西。

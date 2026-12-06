@@ -1,0 +1,29 @@
+{
+  "code": 200,
+  "message": "success",
+  "data": {
+    "categories": [
+      {
+        "title": "女裝",
+        "thumb": {
+          "fileServer": "https://img.example.invalid",
+          "path": "categories/女裝.jpg"
+        }
+      },
+      {
+        "title": "純愛",
+        "thumb": {
+          "fileServer": "https://img.example.invalid",
+          "path": "categories/純愛.jpg"
+        }
+      },
+      {
+        "title": "NTR",
+        "thumb": {
+          "fileServer": "https://img.example.invalid",
+          "path": "categories/NTR.jpg"
+        }
+      }
+    ]
+  }
+}
