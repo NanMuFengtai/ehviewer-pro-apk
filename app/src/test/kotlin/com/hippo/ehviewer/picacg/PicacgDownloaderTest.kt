@@ -1,13 +1,17 @@
 package com.hippo.ehviewer.picacg
 
+import com.ehviewer.core.model.SiteKey
 import com.ehviewer.core.source.SourceException
 import com.ehviewer.core.source.SourceHttp
 import com.ehviewer.core.source.SourceResponse
 import com.ehviewer.core.source.SourceSession
+import com.ehviewer.core.source.picacg.PicacgId
 import com.ehviewer.core.source.picacg.PicacgSource
+import com.hippo.ehviewer.download.source.extension
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -21,15 +25,17 @@ import org.junit.Test
  */
 class PicacgDownloaderTest {
 
-    private val galleryId = "fake-1-0"
+    /** 列表第 1 页第 1 本：假数据的 id 现在也是合法的 24 位十六进制（PicacgId 能过）。 */
+    private val galleryId = PicacgFake.idOf(100)
 
     @Test
     fun planWalksChaptersInOrder() = runBlocking {
         val http = FakeHttp()
-        val plan = PicacgDownloader { source(http) }.plan(galleryId)
+        val plan = PicacgDownloader { source(http) }.loadPlan(galleryId)
 
         assertEquals(galleryId, plan.galleryId)
-        assertEquals("测试本·巨乳學姐", plan.title)
+        // 编号 100 的种子 → 100 % 6 = 4，对到「図書館の静寂」那张卡
+        assertEquals("测试本·図書館の静寂", plan.title)
         assertEquals(listOf(1, 2), plan.chapters.map { it.order })
         assertEquals(listOf("1", "2"), plan.chapters.map { it.id })
         assertEquals(listOf("第 1 话 前編", "第 2 话 後編"), plan.chapters.map { it.title })
@@ -49,7 +55,7 @@ class PicacgDownloaderTest {
 
     @Test
     fun chaptersDoNotMixPages() = runBlocking {
-        val plan = PicacgDownloader { source(FakeHttp()) }.plan(galleryId)
+        val plan = PicacgDownloader { source(FakeHttp()) }.loadPlan(galleryId)
 
         val chapter1 = plan.chapterOf(1) ?: error("计划里没有第 1 话")
         val chapter2 = plan.chapterOf(2) ?: error("计划里没有第 2 话")
@@ -66,7 +72,7 @@ class PicacgDownloaderTest {
     fun failedChapterIsSkipped() = runBlocking {
         // 只让第 2 话的页表 500，第 1 话正常
         val http = FakeHttp(fail = { path -> if (path.contains("/order/2/pages")) "boom" else null })
-        val plan = PicacgDownloader { source(http) }.plan(galleryId)
+        val plan = PicacgDownloader { source(http) }.loadPlan(galleryId)
 
         assertEquals(listOf(1), plan.chapters.map { it.order })
         assertEquals(12, plan.pageCount)
@@ -82,7 +88,7 @@ class PicacgDownloaderTest {
     fun allChaptersFailedThrows() = runBlocking {
         val http = FakeHttp(fail = { path -> if (path.contains("/pages?")) "boom" else null })
         try {
-            PicacgDownloader { source(http) }.plan(galleryId)
+            PicacgDownloader { source(http) }.loadPlan(galleryId)
             fail("一页都没取到应该抛异常，而不是返回空计划")
         } catch (e: SourceException) {
             assertTrue(e.message.orEmpty().isNotBlank())
@@ -92,7 +98,7 @@ class PicacgDownloaderTest {
     @Test
     fun signedOutFailsWithLoginHint() = runBlocking {
         try {
-            PicacgDownloader { source(FakeHttp(), signedIn = false) }.plan(galleryId)
+            PicacgDownloader { source(FakeHttp(), signedIn = false) }.loadPlan(galleryId)
             fail("没登录就该失败")
         } catch (e: SourceException.Unauthorized) {
             assertTrue(e.message.orEmpty().contains("登录"))
@@ -120,6 +126,67 @@ class PicacgDownloaderTest {
         val long = picacgChapterDirName(5, "长".repeat(200))
         assertTrue(long.length <= 3 + 60)
         assertTrue(long.endsWith("长"))
+    }
+
+    @Test
+    fun planMapsToDownloadPlanWithChapterDirs() = runBlocking {
+        val plan = PicacgDownloader { source(FakeHttp()) }.plan(galleryId, null)
+
+        assertEquals(2, plan.chapters.size)
+        assertEquals(24, plan.totalPages)
+        // 章节 id 就是 order，阅读器/进度按它对上
+        assertEquals(listOf("1", "2"), plan.chapters.map { it.id })
+        assertEquals(listOf("第 1 话 前編", "第 2 话 後編"), plan.chapters.map { it.title })
+        // 每话一个子目录，序号补零
+        assertEquals(listOf("01-第 1 话 前編", "02-第 2 话 後編"), plan.chapters.map { it.dirName })
+        assertEquals(12, plan.chapters[0].pages.size)
+        assertEquals(12, plan.chapters[1].pages.size)
+        // 页 URL 原样带过来（含 fake-image: 前缀），扩展名推不出来时留空、由 DownloadPage.extension() 兜底 jpg
+        assertEquals("fake-image:/static/p1-1", plan.chapters[0].pages[0].url)
+        assertNull(plan.chapters[0].pages[0].ext)
+        assertEquals("jpg", plan.chapters[0].pages[0].extension())
+        assertTrue(plan.chapters[1].pages.all { it.url.contains("/static/p2-") })
+    }
+
+    @Test
+    fun planWithChapterOnlyReturnsThatChapter() = runBlocking {
+        val downloader = PicacgDownloader { source(FakeHttp()) }
+
+        assertEquals(listOf("2"), downloader.plan(galleryId, "2").chapters.map { it.id })
+        assertEquals(listOf("1"), downloader.plan(galleryId, "1").chapters.map { it.id })
+        try {
+            downloader.plan(galleryId, "9")
+            fail("没有第 9 话应该抛异常")
+        } catch (e: SourceException) {
+            assertTrue(e.message.orEmpty().contains("9"))
+        }
+    }
+
+    @Test
+    fun skippedChapterIsNotInDownloadPlan() = runBlocking {
+        // 第 2 话页表 500：DownloadPlan 里只剩第 1 话，缺的那话由 loadPlan().skipped 交代
+        val http = FakeHttp(fail = { path -> if (path.contains("/order/2/pages")) "boom" else null })
+        val downloader = PicacgDownloader { source(http) }
+
+        val plan = downloader.plan(galleryId, null)
+        assertEquals(listOf("1"), plan.chapters.map { it.id })
+        assertEquals(12, plan.totalPages)
+
+        val full = downloader.loadPlan(galleryId)
+        assertEquals(listOf(2), full.skipped.map { it.order })
+    }
+
+    @Test
+    fun galleryEntityCarriesFullHexId() = runBlocking {
+        val detail = source(FakeHttp()).detail(galleryId)
+        val entity = picacgGalleryEntity(detail)
+
+        assertEquals(SiteKey.PICACG, entity.site)
+        // GID 是 60 bit 前缀，GID_TEXT 才是完整 id；下载任务/跳详情都读后者
+        assertEquals(galleryId, entity.gidText)
+        assertEquals(PicacgId.toLongGid(galleryId), entity.gid)
+        assertTrue("gid 取前 15 位十六进制，编号放前面才不会都是 0：${entity.gid}", entity.gid > 0)
+        assertEquals(detail.gallery.title, entity.title)
     }
 
     // ---------------------------------------------------------------- 假传输层

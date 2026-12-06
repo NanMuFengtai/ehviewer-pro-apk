@@ -71,6 +71,8 @@ import com.hippo.ehviewer.ktor.Cronet
 import com.hippo.ehviewer.ktor.configureClient
 import com.hippo.ehviewer.ktor.configureCommon
 import com.hippo.ehviewer.ktor.isCronetAvailable
+import com.hippo.ehviewer.picacg.PicacgDownloadGlue
+import com.hippo.ehviewer.picacg.PicacgDownloader
 import com.hippo.ehviewer.ui.keepNoMediaFileStatus
 import com.hippo.ehviewer.ui.screen.detailCache
 import com.hippo.ehviewer.ui.screen.nhentai.initNhentaiSETConnection
@@ -118,6 +120,10 @@ class EhApplication : Application(), SingletonImageLoader.Factory {
         // 非 E 站的下载取页器（M2：hitomi；htmanga/picacg 后续各自注册）
         HitomiDownloader.install()
         HtmangaDownloader.install()
+        // 哔咔：一本书多话，取页器返回带章节的 DownloadPlan（目录每话一个子目录）
+        PicacgDownloader().install()
+        // 内测假数据的图片本地生成（debug 包才装）
+        PicacgDownloadGlue.installFakeImages()
         // Initialize Settings on first access
         launchIO {
             val mode = Settings.theme.value

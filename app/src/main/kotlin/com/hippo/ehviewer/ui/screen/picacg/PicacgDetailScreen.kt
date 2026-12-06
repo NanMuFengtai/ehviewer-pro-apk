@@ -22,12 +22,19 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,16 +44,20 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ehviewer.core.source.SourceChapter
 import com.ehviewer.core.source.SourceGallery
 import com.ehviewer.core.source.SourceGalleryDetail
+import com.ehviewer.core.util.launchUI
 import com.hippo.ehviewer.picacg.PicacgHistory
+import com.hippo.ehviewer.picacg.picacgGalleryEntity
 import com.hippo.ehviewer.ui.DrawerHandle
 import com.hippo.ehviewer.ui.Screen
 import com.hippo.ehviewer.ui.destinations.PicacgDetailScreenDestination
 import com.hippo.ehviewer.ui.destinations.ReaderScreenDestination
 import com.hippo.ehviewer.ui.main.NavigationIcon
 import com.hippo.ehviewer.ui.reader.ReaderScreenArgs
+import com.hippo.ehviewer.ui.startDownload
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
+import kotlinx.coroutines.launch
 
 /**
  * 哔咔详情页（内测）：封面 / 标题 / 作者 / 页数 / 标签 / 简介 + **章节列表**。
@@ -63,12 +74,24 @@ fun AnimatedVisibilityScope.PicacgDetailScreen(
 ) = Screen(navigator) {
     DrawerHandle(true)
 
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    var tip by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(tip) {
+        tip?.let {
+            snackbarHostState.showSnackbar(it)
+            tip = null
+        }
+    }
+
     LaunchedEffect(Unit) {
         PicacgHistory.load()
         vm.ensureLoaded()
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text(text = "哔咔 · 内测", maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -116,6 +139,13 @@ fun AnimatedVisibilityScope.PicacgDetailScreen(
                     onOpenRelated = { relatedId ->
                         navigator.navigate(PicacgDetailScreenDestination(relatedId))
                     },
+                    onDownload = {
+                        val entity = runCatching { picacgGalleryEntity(detail) }
+                        entity.fold(
+                            onSuccess = { launchUI { startDownload(false, it) } },
+                            onFailure = { tip = it.message ?: "这本暂时不能下载" },
+                        )
+                    },
                 )
             }
         }
@@ -129,6 +159,7 @@ private fun PicacgDetailContent(
     progressOf: (String) -> Int,
     onRead: (chapter: String, page: Int) -> Unit,
     onOpenRelated: (String) -> Unit,
+    onDownload: () -> Unit,
 ) {
     val gallery = detail.gallery
     val chapters = detail.chapters
@@ -180,14 +211,23 @@ private fun PicacgDetailContent(
         }
 
         item {
-            Button(
-                onClick = {
-                    val chapter = firstChapter?.id ?: "1"
-                    onRead(chapter, progressOf(chapter))
-                },
+            Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(text = "开始阅读")
+                Button(
+                    onClick = {
+                        val chapter = firstChapter?.id ?: "1"
+                        onRead(chapter, progressOf(chapter))
+                    },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(text = "开始阅读")
+                }
+                // 一本一任务：整本（所有话）交给下载器，每话落一个子目录
+                OutlinedButton(onClick = onDownload, modifier = Modifier.weight(1f)) {
+                    Text(text = "下载本子")
+                }
             }
             Spacer(Modifier.height(12.dp))
         }

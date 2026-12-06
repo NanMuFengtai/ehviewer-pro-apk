@@ -27,6 +27,15 @@ private const val READ_BUFFER = 64L * 1024
  * 这里只做三件事：流式落盘、报进度、拿到完整文件再改名，和 E 站的分片续传互不影响。
  */
 internal object DownloadTransfer {
+
+    /**
+     * 非 http(s) 的图片兜底：给内测假数据用（`fake-image:` 由本地生成 PNG）。
+     *
+     * 生产环境保持 null，一切走网络。移动端不能像单测那样塞假传输层，
+     * 这里留一个钩子比在下载逻辑里到处 `if (picacgFake)` 干净。
+     */
+    @Volatile
+    internal var fakeImageProvider: (suspend (url: String) -> ByteArray?)? = null
     private val client = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
@@ -47,12 +56,23 @@ internal object DownloadTransfer {
         target: Path,
         onProgress: (total: Long, done: Long, read: Int) -> Unit = { _, _, _ -> },
     ): Long = withContext(Dispatchers.IO) {
-        val request = Request.Builder().url(url).apply {
-            headers.forEach { (key, value) -> header(key, value) }
-        }.build()
         val parent = target.parent ?: throw IOException("no parent dir for $target")
         parent.mkdirs()
         val part = parent / (target.name + TEMP_SUFFIX)
+
+        // 内测假数据（fake-image:）本地生成字节。**必须放在 Request.Builder 之前**：
+        // OkHttp 的 .url() 对非 http(s) scheme 当场抛 IllegalArgumentException，
+        // 钩子放到后面等于没生效（设备日志里会全是 "Expected URL scheme"）。
+        fakeImageProvider?.invoke(url)?.let { bytes ->
+            // Android 的 SystemFileSystem 没实现 sink()，用 core 的 openOutputStream
+            part.openOutputStream().sink().buffer().use { it.write(bytes) }
+            part.moveTo(target)
+            return@withContext bytes.size.toLong()
+        }
+
+        val request = Request.Builder().url(url).apply {
+            headers.forEach { (key, value) -> header(key, value) }
+        }.build()
         var done = 0L
         try {
             client.newCall(request).execute().use { response ->

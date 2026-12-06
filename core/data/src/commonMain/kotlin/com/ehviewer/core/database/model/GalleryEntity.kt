@@ -76,7 +76,7 @@ class GalleryEntity(
      * 下载页跳详情、发请求都读这一列，别拿 `GID` 反推。
      */
     @ColumnInfo(name = "GID_TEXT")
-    var gidText: String? = null,
+    override var gidText: String? = null,
 ) : BaseGalleryInfo() {
 
     @Ignore
