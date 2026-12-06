@@ -593,6 +593,15 @@
     <string name="pref_auto_page_interval">间隔</string>
     <string name="pref_auto_page_loop">到最后一页后循环回第一页</string>
     <string name="pref_volume_key_hint">音量键翻页时显示提示</string>
+    <string name="custom_nav">自定义</string>
+    <string name="nav_action_prev">上一页</string>
+    <string name="nav_action_next">下一页</string>
+    <string name="nav_action_menu">呼出菜单</string>
+    <string name="nav_action_none">无</string>
+    <string name="tap_zone_edge">左右热区宽度</string>
+    <string name="tap_zone_left">左侧动作</string>
+    <string name="tap_zone_center">中间动作</string>
+    <string name="tap_zone_right">右侧动作</string>
     <string name="gray_background">灰色</string>
     <string name="viewer">阅读模式</string>
     <string name="tapping_inverted_both">水平 + 垂直</string>

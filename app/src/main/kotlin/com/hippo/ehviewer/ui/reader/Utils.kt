@@ -98,6 +98,7 @@ enum class PageTurnDirection { NEXT, PREVIOUS }
  */
 fun ViewerNavigation.NavigationRegion.pageTurn(isRtl: Boolean): PageTurnDirection? = when (this) {
     ViewerNavigation.NavigationRegion.MENU -> null
+    ViewerNavigation.NavigationRegion.NONE -> null
     ViewerNavigation.NavigationRegion.NEXT -> PageTurnDirection.NEXT
     ViewerNavigation.NavigationRegion.PREV -> PageTurnDirection.PREVIOUS
     ViewerNavigation.NavigationRegion.RIGHT -> if (isRtl) PageTurnDirection.PREVIOUS else PageTurnDirection.NEXT

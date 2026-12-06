@@ -52,8 +52,18 @@ fun GalleryPager(
     val webtoonNavigation by Settings.readerWebtoonNav.collectAsState()
     val webtoonInvertMode by Settings.readerWebtoonNavInverted.collectAsState()
     val navigationType = if (isPagerType) pagerNavigation else webtoonNavigation
-    val navigation = remember(navigationType, type) {
-        ViewerNavigation.fromPreference(navigationType, ReadingModeType.isVertical(type))
+    val tapZoneEdge by Settings.readerTapZoneEdge.collectAsState()
+    val tapZoneLeft by Settings.readerTapZoneLeft.collectAsState()
+    val tapZoneCenter by Settings.readerTapZoneCenter.collectAsState()
+    val tapZoneRight by Settings.readerTapZoneRight.collectAsState()
+    val tapZoneConfig = TapZoneConfig(
+        edgePercent = tapZoneEdge,
+        left = TapZoneAction.fromValue(tapZoneLeft),
+        center = TapZoneAction.fromValue(tapZoneCenter),
+        right = TapZoneAction.fromValue(tapZoneRight),
+    )
+    val navigation = remember(navigationType, type, tapZoneConfig) {
+        ViewerNavigation.fromPreference(navigationType, ReadingModeType.isVertical(type), tapZoneConfig)
     }
     val invertMode = if (isPagerType) pagerInvertMode else webtoonInvertMode
     var firstLaunch by remember { mutableStateOf(true) }
