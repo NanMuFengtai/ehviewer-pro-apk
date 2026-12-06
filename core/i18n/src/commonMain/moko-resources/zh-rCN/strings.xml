@@ -118,6 +118,7 @@
     <string name="no_comments">暂无评论</string>
     <string name="no_more_comments">已显示所有评论</string>
     <string name="more_comment">查看更多评论</string>
+    <string name="gallery_related">相关推荐</string>
     <string name="refresh">刷新</string>
     <string name="view_original">查看原图</string>
     <string name="open_in_other_app">在其他应用中打开</string>

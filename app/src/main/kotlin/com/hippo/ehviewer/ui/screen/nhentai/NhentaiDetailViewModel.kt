@@ -11,6 +11,7 @@ import com.hippo.ehviewer.nhentai.NhentaiDetailCache
 import com.hippo.ehviewer.nhentai.NhentaiHistory
 import com.hippo.ehviewer.nhentai.NhentaiImages
 import com.hippo.ehviewer.nhentai.NhentaiSession
+import com.hippo.ehviewer.ui.screen.related.NhentaiRelatedLoader
 import com.hippo.ehviewer.util.AppLog
 import kotlinx.coroutines.launch
 import okio.Path
@@ -35,6 +36,10 @@ class NhentaiDetailViewModel(private val id: Long) : ViewModel() {
         private set
 
     var favorited by mutableStateOf<Boolean?>(null)
+        private set
+
+    /** 详情页底部的相关推荐：同画师 / 同标签搜出来的前几条。 */
+    var related by mutableStateOf<List<NhentaiApi.GalleryItem>>(emptyList())
         private set
 
     var loading by mutableStateOf(false)
@@ -69,7 +74,7 @@ class NhentaiDetailViewModel(private val id: Long) : ViewModel() {
         }
     }
 
-    /** 正文之外的附带数据：历史、封面、收藏态。缓存命中时只补这些，不碰详情接口。 */
+    /** 正文之外的附带数据：历史、封面、收藏态、相关推荐。缓存命中时只补这些，不碰详情接口。 */
     private fun prepare(detail: NhentaiApi.Detail) {
         NhentaiHistory.record(detail)
         viewModelScope.launch {
@@ -80,6 +85,11 @@ class NhentaiDetailViewModel(private val id: Long) : ViewModel() {
             }
             if (favorited == null && NhentaiSession.isSignedIn) {
                 favorited = runCatching { NhentaiApi.favoriteState(detail.id).favorited }.getOrNull()
+            }
+        }
+        if (related.isEmpty()) {
+            viewModelScope.launch {
+                related = NhentaiRelatedLoader.load(detail)
             }
         }
     }

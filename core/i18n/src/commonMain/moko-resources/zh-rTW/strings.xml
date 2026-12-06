@@ -116,6 +116,7 @@
     <string name="no_comments">沒有留言</string>
     <string name="no_more_comments">已顯示所有的留言了</string>
     <string name="more_comment">更多留言</string>
+    <string name="gallery_related">相關推薦</string>
     <string name="refresh">重新整理</string>
     <string name="view_original">查看原圖</string>
     <string name="open_in_other_app">在其他應用程式中開啟</string>
