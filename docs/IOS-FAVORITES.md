@@ -101,6 +101,16 @@ Android 的收藏/相似/压缩包/种子四个按钮原来在 `horizontalScroll
 四条在**同一个模拟器安装**里按顺序跑：先写、再列、再删、再看空态，
 所以证明的是「落盘 → 跨进程仍在 → 删除后两边状态一致」（Prefs 跨进程，收藏页与详情读同一个 store）。
 
+**实拍**（`run 47638900212` SUCCESS，产物 `out/favedit/`）：
+
+- `hitomi-fav.png`：详情底部「**已收藏**」
+- `local-favs.png`：标题「**本地收藏（1）**」，右上「编辑 / 清空」，网格里这一本封面出图
+  （封面出来说明条目里存的 `Referer` 头生效了）
+- `hitomi-unfav.png`：删掉后再进详情，按钮回到「**收藏**」，封面/标签/「續讀 6」都在
+- `local-favs-empty.png`：「本地收藏（0）」+「还没有本地收藏」空态文案
+- `crash.log` 无异常。`hitomi-unfav` 那条 `PROCESS_GONE_AFTER` 是 workflow 里
+  `launchctl list | grep` 的老假阳性（截图完整、下一轮照常启动，之前几批也遇到过）
+
 **实拍**（`run 47631425220` SUCCESS，产物 `out/fav/`）：
 
 - `hitomi-fav.png`：4380650 详情底部「**已收藏**」+「續讀 6（共 18 页）」（同一安装里前一条路由留下了进度）
