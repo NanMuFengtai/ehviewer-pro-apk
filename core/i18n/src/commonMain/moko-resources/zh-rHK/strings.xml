@@ -480,6 +480,15 @@
     <string name="pref_auto_page_interval">間隔</string>
     <string name="pref_auto_page_loop">到最後一頁後循環回第一頁</string>
     <string name="pref_volume_key_hint">音量鍵翻頁時顯示提示</string>
+    <string name="custom_nav">自訂</string>
+    <string name="nav_action_prev">上一頁</string>
+    <string name="nav_action_next">下一頁</string>
+    <string name="nav_action_menu">呼出選單</string>
+    <string name="nav_action_none">無</string>
+    <string name="tap_zone_edge">左右熱區寬度</string>
+    <string name="tap_zone_left">左側動作</string>
+    <string name="tap_zone_center">中間動作</string>
+    <string name="tap_zone_right">右側動作</string>
     <string name="tapping_inverted_none">無</string>
     <string name="pref_category_reading_mode">閱讀模式</string>
     <string name="edge_nav">邊緣式</string>

@@ -574,6 +574,15 @@
     <string name="pref_auto_page_interval">Interval</string>
     <string name="pref_auto_page_loop">Loop back to the first page</string>
     <string name="pref_volume_key_hint">Show a hint when turning pages with volume keys</string>
+    <string name="custom_nav">Custom</string>
+    <string name="nav_action_prev">Previous page</string>
+    <string name="nav_action_next">Next page</string>
+    <string name="nav_action_menu">Show menu</string>
+    <string name="nav_action_none">None</string>
+    <string name="tap_zone_edge">Edge zone width</string>
+    <string name="tap_zone_left">Left zone</string>
+    <string name="tap_zone_center">Center zone</string>
+    <string name="tap_zone_right">Right zone</string>
     <string name="pager_viewer">Paged</string>
     <string name="pref_fullscreen">Fullscreen</string>
     <string name="pref_cutout_short">Show content in cutout area</string>

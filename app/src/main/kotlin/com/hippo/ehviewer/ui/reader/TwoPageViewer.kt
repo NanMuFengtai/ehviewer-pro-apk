@@ -121,6 +121,8 @@ private fun TwoPageContainer(
                 val distance = size.width
                 val bounds = size.toRect()
                 when (val action = navigator().getAction(Offset(x / w, y / h))) {
+                    // 自定义区域里动作为「无」时什么都不做
+                    NavigationRegion.NONE -> Unit
                     NavigationRegion.MENU -> onMenuRegionClick()
                     NavigationRegion.NEXT -> {
                         val canPan = if (currentRtl) panRight(distance, bounds) else panLeft(distance, bounds)
