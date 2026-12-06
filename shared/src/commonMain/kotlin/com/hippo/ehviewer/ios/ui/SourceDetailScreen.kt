@@ -84,10 +84,14 @@ fun SourceDetailScreen(
         loading = false
     }
 
-    // 相关推荐：目前只有 hitomi 有（core 的 relatedIds）；绅士漫画等源跳过
+    // 相关推荐：hitomi / 绅士漫画都有（core 的 relatedIds），其它源暂时跳过
     LaunchedEffect(detail, sourceId) {
         val d = detail ?: return@LaunchedEffect
-        related = if (sourceId == SourceId.HITOMI) IosRelated.loadHitomi(d) else emptyList()
+        related = when (sourceId) {
+            SourceId.HITOMI -> IosRelated.loadHitomi(d)
+            SourceId.HTMANGA -> IosRelated.loadHtmanga(d)
+            else -> emptyList()
+        }
     }
 
     val gallery = detail?.gallery

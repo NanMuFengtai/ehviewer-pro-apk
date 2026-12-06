@@ -260,7 +260,17 @@ launch 顺序：列表 → 列表（新进程）→ 详情 → 阅读器 → 搜
 逐个 `galleries/{id}.js` 取封面和标题——**单条失败就跳过**，不让一条拖垮整行；同样 10 分钟缓存、
 失败静默隐藏。冒烟路由 `hitomi-related` 打开 4380650 并自动滚到底截图。
 
+**绅士漫画（`feat/ios-htmanga-polish` 补上）**：同一个 `RelatedRow`，数据来自 core 的
+`HtmangaSource.detail` 解析的 `relatedIds`（详情页底部 `a.ar_item`）。差别是代价更贵：
+wnacg 没有「列表项」接口，每张卡要两次请求（详情页 + 图片页），8 张就是 16 次，
+所以顺序取、单条失败跳过、按本缓存 10 分钟。冒烟路由 `htmanga-related`。
+
+**换源重搜（iOS 原来没有研究页）**：这轮补了最小版——列表页搜索框旁的「换源」→ 选源 →
+按 core 的 `QueryMapping` 映射后换站重搜；不能映射的（`language:`、`-排除`、别的站的编号）
+**就地提示，不切站不给空列表**。机制和差异见 `docs/IOS-HTMANGA.md` §3.1。
+
 **已知差异**：E 站的 related 只能手测（见下）；JM（禁漫）没有相关推荐，Android 也没有。
+换源方面 iOS 没有 Android 的研究页栈（切站重搜，返回不保留研究记录）。
 
 ---
 
