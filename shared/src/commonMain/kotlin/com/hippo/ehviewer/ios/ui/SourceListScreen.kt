@@ -199,7 +199,7 @@ fun SourceListScreen(
                         .background(site.accent),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("H", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text(site.short, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }

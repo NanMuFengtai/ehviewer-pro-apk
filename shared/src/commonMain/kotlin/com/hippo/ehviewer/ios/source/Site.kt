@@ -3,12 +3,12 @@ package com.hippo.ehviewer.ios.source
 import androidx.compose.ui.graphics.Color
 
 /** 内容源。和 Android 侧的 Sites 一一对应。 */
-enum class Site(val label: String, val accent: Color, val hasToken: Boolean) {
-    EHENTAI("E站", Color(0xFFE39A3B), true),
-    NHENTAI("N站", Color(0xFFE0678A), false),
-    HITOMI("H站", Color(0xFF4C9FD0), false),
-    JMCOMIC("禁漫", Color(0xFF7D6BD6), false),
-    HTMANGA("绅漫", Color(0xFF2FA4A0), false),
+enum class Site(val label: String, val short: String, val accent: Color, val hasToken: Boolean) {
+    EHENTAI("E站", "E", Color(0xFFE39A3B), true),
+    NHENTAI("N站", "N", Color(0xFFE0678A), false),
+    HITOMI("H站", "H", Color(0xFF4C9FD0), false),
+    JMCOMIC("禁漫", "禁", Color(0xFF7D6BD6), false),
+    HTMANGA("绅漫", "漫", Color(0xFF2FA4A0), false),
 }
 
 /** 列表里的一条，各站统一成同一个形状给 UI 用。 */

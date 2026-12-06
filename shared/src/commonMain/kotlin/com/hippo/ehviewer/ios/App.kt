@@ -521,13 +521,7 @@ private fun SiteCapsule(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = when (s) {
-                            Site.EHENTAI -> "E"
-                            Site.NHENTAI -> "N"
-                            Site.HITOMI -> "H"
-                            Site.JMCOMIC -> "禁"
-                            Site.HTMANGA -> "漫"
-                        },
+                        text = s.short,
                         fontWeight = if (index == selected) FontWeight.Bold else FontWeight.Normal,
                         color = if (index == selected) Color.White
                         else MaterialTheme.colorScheme.onSurfaceVariant,
