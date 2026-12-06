@@ -209,6 +209,9 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
     // 从详情进阅读器时记住来源：阅读器返回应该回详情（Android 也是这样），
     // 从冒烟路由直接进阅读器时是 null，返回照旧回主列表
     var readerParent by remember { mutableStateOf<Screen?>(null) }
+    // 从收藏页/历史页进详情时记住来源：详情返回应该回那一页。
+    // 这条不是礼节问题——收藏页进详情取消收藏后，返回得回收藏页才能看到「少了一条」
+    var detailParent by remember { mutableStateOf<Screen?>(null) }
     // 换源重搜：非 null 时弹出源选择框；notice 是被切过去那页顶部的降级提示
     var researchQuery by remember { mutableStateOf<String?>(null) }
     var researchNotice by remember { mutableStateOf<String?>(null) }
@@ -327,6 +330,21 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
         }
     }
 
+    // DSH_SMOKE_ROUTE=hitomi-unfav / local-favs-empty：删掉本地收藏后的两张图。
+    // 前一条看详情按钮回到「收藏」，后一条看收藏页空态
+    // （收藏页的删除入口在「编辑」里的 ✕，走的是同一个 LocalFavoritesStore.remove）
+    LaunchedEffect(route) {
+        if (route != "hitomi-unfav" && route != "local-favs-empty") return@LaunchedEffect
+        LocalFavoritesStore.remove(Site.HITOMI, 4380650L)
+        val title = runCatching { CoreSources.detail(SourceId.HITOMI, "4380650") }.getOrNull()
+            ?.gallery?.title.orEmpty()
+        screen = if (route == "hitomi-unfav") {
+            Screen.Detail(Site.HITOMI, 4380650L, "4380650", title)
+        } else {
+            Screen.LocalFavorites(Site.HITOMI)
+        }
+    }
+
     // DSH_SMOKE_ROUTE=nh-related：取 nhentai 热门第一本进详情，验「相关推荐」那一行
     // （nhentai 不需要登录，runner 上能直接跑；E 站要能访问 e-hentai.org 才验得到）
     LaunchedEffect(route) {
@@ -386,10 +404,6 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
             .onFailure { screen = Screen.Detail(Site.HITOMI, 4380650L, "4380650", "") }
     }
 
-    fun goMain() {
-        screen = Screen.Main
-    }
-
     when (val s = screen) {
         is Screen.Detail -> if (s.site == Site.HITOMI || s.site == Site.HTMANGA) {
             // core 契约的通用详情页（SourceGalleryDetail），和 E/N/禁 那套分开
@@ -398,7 +412,11 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                 site = s.site,
                 galleryIdText = s.token.ifBlank { s.id.toString() },
                 fallbackTitle = s.title,
-                onBack = { goMain() },
+                onBack = {
+                    // 从收藏页/历史页进来就回那一页；从列表进来回主列表
+                    screen = detailParent ?: Screen.Main
+                    detailParent = null
+                },
                 onRead = { si, id, title, pages ->
                     readerParent = s
                     screen = Screen.Reader(si, id, title, pages)
@@ -410,10 +428,12 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                     searchSeq += 1
                 },
                 onOpenRelated = { si, id, token, title ->
+                    // 相关推荐是从详情点进去的，返回要回原来那本的详情
+                    detailParent = s
                     screen = Screen.Detail(si, id, token, title)
                 },
                 autoScrollToRelated = route == "hitomi-related" || route == "htmanga-related" ||
-                    route == "hitomi-resume" || route == "hitomi-fav",
+                    route == "hitomi-resume" || route == "hitomi-fav" || route == "hitomi-unfav",
                 modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
             )
         } else {
@@ -422,7 +442,11 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                 galleryId = s.id,
                 token = s.token,
                 fallbackTitle = s.title,
-                onBack = { goMain() },
+                onBack = {
+                    // 从收藏页/历史页进来就回那一页；从列表进来回主列表
+                    screen = detailParent ?: Screen.Main
+                    detailParent = null
+                },
                 onRead = { si, id, title, pages ->
                     readerParent = s
                     screen = Screen.Reader(si, id, title, pages)
@@ -434,6 +458,8 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                     searchSeq += 1
                 },
                 onOpenRelated = { si, id, token, title ->
+                    // 相关推荐是从详情点进去的，返回要回原来那本的详情
+                    detailParent = s
                     screen = Screen.Detail(si, id, token, title)
                 },
                 // 冒烟要截「相关推荐」那一行，它在页面最底部，需要自动滚下去
@@ -462,14 +488,20 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
 
         is Screen.History -> HistoryScreen(
             onBack = { screen = Screen.Main },
-            onOpen = { si, id, token, title -> screen = Screen.Detail(si, id, token, title) },
+            onOpen = { si, id, token, title ->
+                detailParent = s
+                screen = Screen.Detail(si, id, token, title)
+            },
             modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
         )
 
         is Screen.LocalFavorites -> LocalFavoritesScreen(
             site = s.site,
             onBack = { screen = Screen.Main },
-            onOpen = { si, id, token, title -> screen = Screen.Detail(si, id, token, title) },
+            onOpen = { si, id, token, title ->
+                detailParent = s
+                screen = Screen.Detail(si, id, token, title)
+            },
             modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
         )
 
@@ -543,6 +575,7 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                                 title = pageTitle,
                                 onMenu = { scope.launch { drawerState.open() } },
                                 onOpenDetail = { si, id, token, title ->
+                                    detailParent = null
                                     screen = Screen.Detail(si, id, token, title)
                                 },
                                 onResearch = onResearch,
@@ -556,6 +589,7 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                                 title = pageTitle,
                                 onMenu = { scope.launch { drawerState.open() } },
                                 onOpenDetail = { si, id, token, title ->
+                                    detailParent = null
                                     screen = Screen.Detail(si, id, token, title)
                                 },
                                 onResearch = onResearch,
