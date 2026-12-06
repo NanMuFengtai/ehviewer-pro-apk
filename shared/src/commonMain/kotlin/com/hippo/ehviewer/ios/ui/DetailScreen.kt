@@ -47,6 +47,8 @@ import com.hippo.ehviewer.ios.source.NhentaiApi
 import com.hippo.ehviewer.ios.source.NhentaiCdn
 import com.hippo.ehviewer.ios.source.ReadProgress
 import com.hippo.ehviewer.ios.source.Site
+import com.hippo.ehviewer.ios.store.Account
+import com.hippo.ehviewer.ios.store.LocalFavoritesStore
 import kotlinx.coroutines.launch
 
 /**
@@ -90,6 +92,9 @@ fun DetailScreen(
     var related by remember { mutableStateOf<List<ListEntry>>(emptyList()) }
     val scope = rememberCoroutineScope()
     var favorited by remember { mutableStateOf(false) }
+    // 本地收藏：趋势和网络收藏无关，详情一进来就从本地读（退出重进仍是「已收藏」）
+    var localFav by remember(site, galleryId) { mutableStateOf(LocalFavoritesStore.isFavorite(site, galleryId)) }
+    var favMenuOpen by remember { mutableStateOf(false) }
     var favBusy by remember { mutableStateOf(false) }
 
     LaunchedEffect(site, galleryId) {
@@ -251,30 +256,21 @@ fun DetailScreen(
                         androidx.compose.material3.OutlinedButton(
                             enabled = !favBusy,
                             onClick = {
-                                favBusy = true
-                                scope.launch {
-                                    runCatching {
-                                        when (site) {
-                                            Site.EHENTAI -> EhSource.addFavorite(galleryId, token)
-                                            Site.NHENTAI -> NhentaiApi.setFavorite(galleryId, !favorited)
-                                            Site.JMCOMIC -> JmSource.setFavorite(galleryId, !favorited)
-                                            // hitomi 没有收藏（无账号体系），到这里说明路由错了
-                                            Site.HITOMI -> false
-                                            // 绅士漫画没有网络收藏（无账号体系）
-                                            Site.HTMANGA -> false
-                                        }
-                                    }.onSuccess { ok ->
-                                        if (ok) {
-                                            favorited = !favorited
-                                            error = null
-                                        } else {
-                                            error = "收藏失败，先登录"
-                                        }
-                                    }.onFailure { error = it.message ?: it.toString() }
-                                    favBusy = false
+                                // E 站 / nhentai 支持网络收藏夹，弹菜单（本地与网络两条独立的轴）；
+                                // 禁漫只有本地收藏，直接切换，不弹没用的菜单
+                                if (site == Site.EHENTAI || site == Site.NHENTAI) {
+                                    favMenuOpen = true
+                                } else {
+                                    localFav = LocalFavoritesStore.toggle(
+                                        site = site,
+                                        id = galleryId,
+                                        token = token,
+                                        title = title,
+                                        thumb = cover,
+                                    )
                                 }
                             },
-                        ) { Text(if (favorited) "已收藏" else "收藏") }
+                        ) { Text(if (localFav || favorited) "已收藏" else "收藏") }
                         val resumeLabel = ReadProgress.resumeLabel(site, progressId, pageCount)
                         Button(
                             onClick = {
@@ -346,6 +342,55 @@ fun DetailScreen(
                     }
                 }
             }
+        }
+
+        // 收藏菜单：E 站 / nhentai 才有网络收藏这一轴（禁漫走直切本地，不弹这个）
+        if (favMenuOpen) {
+            val networkLoggedIn = when (site) {
+                Site.EHENTAI -> Account.isEhLoggedIn()
+                Site.NHENTAI -> Account.isNhentaiLoggedIn()
+                else -> false
+            }
+            FavoriteMenu(
+                localFavorited = localFav,
+                networkSupported = site == Site.EHENTAI || site == Site.NHENTAI,
+                networkLoggedIn = networkLoggedIn,
+                networkFavorited = favorited,
+                // E 站的 addFavorite 只有「加入默认夹」，没有移出接口；nhentai 可以切回来
+                networkRemovable = site == Site.NHENTAI,
+                onDismiss = { favMenuOpen = false },
+                onToggleLocal = {
+                    favMenuOpen = false
+                    localFav = LocalFavoritesStore.toggle(
+                        site = site,
+                        id = galleryId,
+                        token = token,
+                        title = title,
+                        thumb = cover,
+                    )
+                },
+                onToggleNetwork = {
+                    favMenuOpen = false
+                    favBusy = true
+                    scope.launch {
+                        runCatching {
+                            when (site) {
+                                Site.EHENTAI -> EhSource.addFavorite(galleryId, token)
+                                Site.NHENTAI -> NhentaiApi.setFavorite(galleryId, !favorited)
+                                else -> false
+                            }
+                        }.onSuccess { ok ->
+                            if (ok) {
+                                favorited = !favorited
+                                error = null
+                            } else {
+                                error = "网络收藏失败，先登录"
+                            }
+                        }.onFailure { error = it.message ?: it.toString() }
+                        favBusy = false
+                    }
+                },
+            )
         }
     }
 }
