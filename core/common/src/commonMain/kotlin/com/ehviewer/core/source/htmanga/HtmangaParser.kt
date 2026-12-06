@@ -101,6 +101,21 @@ object HtmangaParser {
         return seen.toList()
     }
 
+    /**
+     * 详情页底部的「看過這本的人也看了」模块（`a.ar_item`），只要 id；
+     * 这个块是站点 2026-10 加的，没有时返回空列表，不报错。
+     */
+    fun parseRelatedIds(html: String): List<String> {
+        val doc = HtmlNode.parse(html)
+        return doc.descendants()
+            .filter { it.tag == "a" && it.hasClass("ar_item") }
+            .mapNotNull { node ->
+                node.attr("href")?.let { href -> aidRegex.find(href)?.groupValues?.get(1) }
+            }
+            .distinct()
+            .toList()
+    }
+
     /** `//host/x`、`////host/x`、`/path` 统一成绝对地址。 */
     fun resolveUrl(raw: String?, baseUrl: String = DEFAULT_BASE_URL): String? {
         val value = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
