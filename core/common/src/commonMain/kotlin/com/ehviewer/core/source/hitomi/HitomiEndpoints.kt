@@ -20,6 +20,44 @@ internal object HitomiEndpoints {
     private val domainRegex = Regex("""//ltn\.([a-z0-9.-]+)/""")
     private val languageRegex = Regex("""^[a-z]{2,12}(?:-[a-z]{2,12})?$""")
 
+    /**
+     * hitomi 实际有 index 文件的语言。
+     *
+     * 只做「拼进 URL 之前」的粗校验（[languageRegex]）会把 `chine` 这种手滑当成语言码，
+     * 拼出一个必然 404 的 `index-chine.nozomi`，最后报成「内容不存在」。
+     * 这里给一份已知集合，UI 层才好报「不支持的语言代码」。
+     */
+    val LANGUAGES: Set<String> = setOf(
+        "all",
+        "chinese",
+        "english",
+        "japanese",
+        "korean",
+        "spanish",
+        "french",
+        "german",
+        "russian",
+        "italian",
+        "portuguese",
+        "thai",
+        "vietnamese",
+        "indonesian",
+        "hungarian",
+        "dutch",
+        "czech",
+        "polish",
+        "ukrainian",
+        "turkish",
+        "swedish",
+    )
+
+    /** 语言值是否可能是真的语言代码（`all` 也算）。 */
+    fun isKnownLanguage(language: String?): Boolean {
+        val value = language?.trim()?.lowercase().orEmpty()
+        if (value.isEmpty() || !languageRegex.matches(value)) return false
+        return value == "all" || value in LANGUAGES
+    }
+
     /** 首页 HTML 里形如 `//ltn.gold-usergeneratedcontent.net/common.js`。 */
     fun discoverDomain(html: String): String? = domainRegex.find(html)?.groupValues?.get(1)?.trimEnd('.')
 

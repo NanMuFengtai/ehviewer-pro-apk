@@ -27,6 +27,14 @@ sealed class SourceException(message: String, cause: Throwable? = null) : Except
     /** 需要登录或登录态失效。 */
     class Unauthorized(message: String = "Unauthorized") : SourceException(message)
 
-    /** 源不支持这个能力/组合。 */
-    class Unsupported(val capability: SourceCapability) : SourceException("Unsupported: $capability")
+    /**
+     * 源不支持这个能力/组合。
+     *
+     * [message] 给能说清楚原因的场景（例如「不支持的语言代码 chine」），
+     * 留空时沿用 `Unsupported: <capability>`。
+     */
+    class Unsupported(
+        val capability: SourceCapability,
+        message: String? = null,
+    ) : SourceException(message ?: "Unsupported: $capability")
 }

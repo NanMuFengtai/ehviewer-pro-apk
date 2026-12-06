@@ -43,6 +43,7 @@ class HitomiSource(
         SourceCapability.SEARCH,
         SourceCapability.TAG_BROWSE,
         SourceCapability.RELATED,
+        SourceCapability.LANGUAGE_FILTER,
     )
 
     override suspend fun list(query: SourceQuery): SourcePage = guard {
@@ -66,6 +67,14 @@ class HitomiSource(
                 if (query.text.isBlank()) {
                     SourcePage(emptyList(), query.page, hasMore = false)
                 } else {
+                    // `language:chine` 这种手滑值：命中 index 是 404，报「内容不存在」会误导，
+                    // 直接说清楚站点没有这个语言，让 UI 引导用户改词。
+                    HitomiIndex.parseTerms(query.text).invalidLanguage?.let { invalid ->
+                        throw SourceException.Unsupported(
+                            SourceCapability.LANGUAGE_FILTER,
+                            "hitomi 不支持的语言代码「$invalid」",
+                        )
+                    }
                     // 能直接落到某个 nozomi 文件的查询按页 Range 读（100 字节/页），
                     // 不要整份下载：female: 的 tag nozomi 有 1.9MB，慢链路下整包会超时。
                     val paged = pagedSearch(domain, query.text, language, query.page, pageSize)

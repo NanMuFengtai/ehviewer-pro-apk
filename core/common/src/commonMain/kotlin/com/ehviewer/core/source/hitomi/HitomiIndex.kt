@@ -1,14 +1,21 @@
 package com.ehviewer.core.source.hitomi
 
 import com.ehviewer.core.source.SourceException
+import com.ehviewer.core.source.search.SearchTermParser
 import kotlinx.coroutines.CancellationException
 import okio.ByteString.Companion.encodeUtf8
 
-/** 搜索词拆出来的正负项，以及 `language:` 指定的语言。 */
+/**
+ * 搜索词拆出来的正负项，以及 `language:` 指定的语言。
+ *
+ * [invalidLanguage] 非空表示用户写了一个像语言码、但 hitomi 没有这个 index 的值
+ * （如 `language:chine`）；这时应当报「不支持的语言代码」，而不是去拼一个必然 404 的 URL。
+ */
 internal data class HitomiTerms(
     val positive: List<String>,
     val negative: List<String>,
     val language: String? = null,
+    val invalidLanguage: String? = null,
 )
 
 /** b-tree 节点：keys 升序，每个 key 对应一个 data 段，children 是 17 个子节点地址。 */
@@ -219,47 +226,29 @@ internal class HitomiIndex(private val api: HitomiApi) {
             return namespace to value
         }
 
+        /**
+         * 解析搜索词，委托给 core 共用的 [SearchTermParser]（换源重搜要用同一套规则）。
+         *
+         * hitomi 只认自己的命名空间和 `LANGUAGES` 里的语言码；这里补两件 site 特有的事：
+         * 语言值规范化（大小写、非法值），以及把「像语言码但站点没有」的单列出来交给上层报不支持。
+         */
         fun parseTerms(text: String): HitomiTerms {
-            val trimmed = text.trim().lowercase()
-            val tokens = trimmed.split(Regex("""\s+""")).filter { it.isNotBlank() }
-            val hasNegative = tokens.any { it.length > 1 && it.startsWith("-") }
-
-            // 整条查询就是一条命名空间词时，空格属于标签本身：
-            // `female:sole female`、`artist:fei`、`language:chinese`。
-            if (!hasNegative && trimmed.count { it == ':' } == 1) {
-                val namespace = trimmed.substringBefore(':').trim()
-                val value = trimmed.substringAfter(':').trim().replace('_', ' ')
-                if (namespace in NAMESPACES && value.isNotEmpty()) {
-                    if (namespace == "language") {
-                        val language = HitomiEndpoints.normalizeLanguage(value)
-                        if (language != "all") {
-                            return HitomiTerms(emptyList(), emptyList(), language)
-                        }
-                        // 不是合法语言码（如 "language:chinese big"），交给下面的空格分词
-                    } else {
-                        return HitomiTerms(positive = listOf("$namespace:$value"), negative = emptyList())
-                    }
-                }
+            val terms = SearchTermParser.parse(
+                text = text,
+                namespaces = NAMESPACES,
+                knownLanguages = HitomiEndpoints.LANGUAGES,
+            )
+            val rawLanguage = terms.language
+            if (rawLanguage == null) return HitomiTerms(terms.positive, terms.negative)
+            val language = HitomiEndpoints.normalizeLanguage(rawLanguage)
+            if (language == "all") {
+                // 不像语言码（带空格、符号），按普通词处理过；分词阶段不会到这里，兜一下
+                return HitomiTerms(terms.positive, terms.negative)
             }
-
-            val positive = mutableListOf<String>()
-            val negative = mutableListOf<String>()
-            var language: String? = null
-            tokens.forEach { raw ->
-                val term = raw.replace('_', ' ')
-                when {
-                    term.startsWith("language:") -> {
-                        val value = term.substringAfter(':')
-                        if (value.isNotBlank()) {
-                            val normalized = HitomiEndpoints.normalizeLanguage(value)
-                            if (normalized != "all") language = normalized
-                        }
-                    }
-                    term.startsWith("-") && term.length > 1 -> negative += term.substring(1)
-                    else -> positive += term
-                }
+            if (!HitomiEndpoints.isKnownLanguage(language)) {
+                return HitomiTerms(terms.positive, terms.negative, invalidLanguage = language)
             }
-            return HitomiTerms(positive = positive, negative = negative, language = language)
+            return HitomiTerms(terms.positive, terms.negative, language = language)
         }
 
         fun parseNode(bytes: ByteArray): HitomiNode {
