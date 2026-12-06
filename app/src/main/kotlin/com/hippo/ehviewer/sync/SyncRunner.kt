@@ -25,6 +25,7 @@ object SyncRunner {
         val base = "推 ${report.pushedOps} 条、拉 ${report.pulledOps} 条，应用 ${report.appliedRecords} 条"
         return buildString {
             append(base)
+            if (report.restoredOwnLog) append("；补传了本机日志")
             if (pendingConflicts > 0) append("；").append(pendingConflicts).append(" 个冲突待处理")
             if (resolvedCount > 0) append("；已处理 ").append(resolvedCount).append(" 条")
         }

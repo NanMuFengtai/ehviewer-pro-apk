@@ -82,7 +82,13 @@ object DownloadManager : CoroutineScope {
     // All download info list
     // 注意不要写成 `as MutableList`：空结果时 Kotlin 返回的是不可变的 EmptyList，
     // 强制转换会在这个 <clinit> 里抛 ClassCastException，新装/无下载任务时一启动就崩。
-    private val allInfoList = runAssertingNotMainThread { EhDB.getAllDownloadInfo().toMutableList() }
+    private val allInfoList = runAssertingNotMainThread {
+        EhDB.getAllDownloadInfo().toMutableList().also { list ->
+            // 这一读是「一次性抓取」，之后只在内存里增删。记一行条数，用来区分「库真的空」
+            // 和「抢在库就绪/迁移完成前抓到了空表」——后者会让下载页永远空着，重启也一样。
+            logcat { "clinit: loaded ${list.size} downloads on ${Thread.currentThread().name}" }
+        }
+    }
 
     val downloadInfoList: List<DownloadInfo>
         get() = allInfoList
@@ -170,6 +176,25 @@ object DownloadManager : CoroutineScope {
             if (mode != SortMode.Default) sortDownloads(mode)
             isInitialized = true
         }
+    }
+
+    /**
+     * 从库里重读下载列表与标签表，替换内存索引。
+     *
+     * 只在「启动时抓到空表」或「导入数据库之后」用：[allInfoList] 是 `<clinit>` 里一次性读的，
+     * 如果那一读抢在 EhDB 就绪前发生、拿回空列表，之后无论怎么进下载页都看不到卡片，
+     * 重启也一样（每次启动都会重演同一次竞争）。重读给「自愈」留一条路。
+     */
+    suspend fun reload() = command {
+        val downloads = EhDB.getAllDownloadInfo()
+        allInfoList.clear()
+        allInfoList.addAll(downloads)
+        mAllInfoMap.clear()
+        downloads.forEach { mAllInfoMap[downloadKey(it)] = it }
+        val labels = EhDB.getAllDownloadLabelList()
+        labelList.clear()
+        labelList.addAll(labels)
+        logcat { "reload: ${downloads.size} downloads, ${labels.size} labels" }
     }
 
     fun containLabel(label: String?): Boolean {

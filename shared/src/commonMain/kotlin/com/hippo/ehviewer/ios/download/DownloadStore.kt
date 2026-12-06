@@ -233,6 +233,12 @@ object DownloadStore {
         return all.takeIf { it.isNotEmpty() }
     }
 
+    /** 只要某一话的本地页（阅读器按章节读盘用）。 */
+    fun chapterLocalPages(site: Site, galleryId: String, chapterIndex: Int): List<String>? {
+        val chapter = chapters(site, galleryId).getOrNull(chapterIndex) ?: return null
+        return pathsOf(chapter.dir, chapter.manifest)
+    }
+
     private fun pathsOf(dir: Path, manifest: PagesManifest.Manifest): List<String>? {
         if (manifest.pages.isEmpty()) return null
         val fs = FileSystem.SYSTEM

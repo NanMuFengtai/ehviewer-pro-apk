@@ -106,6 +106,43 @@ class WebDavClient(
         return DavXml.parseMultistatus(response.body.decodeToString())
     }
 
+    /**
+     * 远端某个文件在不在、多大；不存在返回 null。
+     *
+     * 用 `PROPFIND depth=0` 而不是 `HEAD`：同步流程本来就在用 PROPFIND，而 HEAD 在
+     * nginx / 部分网盘的实现不一致（有的直接 405）。少数服务端对 depth=0 回 200 而不是 207，
+     * 这种情况当作「存在，但不知道大小」。
+     */
+    suspend fun stat(path: String): DavResource? {
+        val response = withRetry("PROPFIND") {
+            transport.execute(
+                DavRequest(
+                    method = "PROPFIND",
+                    url = urlOf(path),
+                    headers = baseHeaders() + mapOf(
+                        "Depth" to "0",
+                        "Content-Type" to "application/xml; charset=utf-8",
+                    ),
+                    body = PROPFIND_BODY.encodeToByteArray(),
+                ),
+            )
+        }
+        return when (response.status) {
+            404 -> null
+            207 -> DavXml.parseMultistatus(response.body.decodeToString())
+                .firstOrNull { it.path.trimEnd('/') == "/" + path.trim('/') }
+                ?: DavXml.parseMultistatus(response.body.decodeToString()).firstOrNull()
+            in 200..299 -> DavResource(
+                path = "/" + path.trim('/'),
+                isCollection = false,
+                contentLength = null,
+                lastModified = null,
+                etag = null,
+            )
+            else -> throw statusException(response, "PROPFIND $path")
+        }
+    }
+
     /** 逐级 MKCOL；已存在的目录按成功处理（405 是服务端说「已经有了」）。 */
     suspend fun ensureCollection(path: String) {
         val segments = path.trim('/').split('/').filter { it.isNotEmpty() }
