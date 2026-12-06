@@ -217,6 +217,7 @@ val runner = when (info.site) {
 | `site` | String | `SiteKey`（`hitomi` / `htmanga` / `picacg`…） |
 | `galleryId` | String | 站点自己的作品 id；picacg 是 24 位十六进制，所以必须是字符串 |
 | `title` | String | 展示了用的标题（离线时详情页/阅读器标题栏用它） |
+| `chapterId` | String? | **v1 可选**：多话源这一话的 id（picacg `"1".."n"`）；单话源 null。老文件没有它时按目录名前缀兜底 |
 | `pages[].url` | String | 页地址；**可能过期**（htmanga 的 `verify` 当天有效），本地文件在就不会用到 |
 | `pages[].headers` | Map | 请求头（hitomi 的 `Referer` 就靠它） |
 | `pages[].ext` | String? | 不带点；空则按 URL 后缀推，再不行 `jpg` |
@@ -228,6 +229,8 @@ val runner = when (info.site) {
 - 写入时机：任务开始拿到页表时写一次；运行中重拉页表（gg.js 轮换、签名过期）也重写一次。
 - 体积：一页约 150–250 字节，300 页约 60 KB，可以忽略。
 - 读法：iOS 以后按同一份 schema 解析；`version` 不认识就当没有。
+- `chapterId` 是后加的可选字段（v1 不变）：老文件没有它时，阅读器按目录名前缀（`01-`、`02-`…）匹配；
+  两者都对不上就**回网络**，不允许退回「反正只有一个话目录」——那是串页。
 - 多话源的离线章节表还没定：每话一份清单 + 目录名能还原出顺序，但「整本有哪几话」要 M4
   跟 picacg 一起定（现在 iOS/Android 都没读多话下载）。
 

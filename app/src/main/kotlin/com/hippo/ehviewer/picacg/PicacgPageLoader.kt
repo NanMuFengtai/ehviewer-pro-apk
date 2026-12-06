@@ -58,7 +58,8 @@ class PicacgPageLoader(
     override fun getImageExtension(index: Int): String? = detail.pages.getOrNull(index)?.let { PicacgImages.extensionOf(it.primaryUrl) }
 
     override fun save(index: Int, file: Path): Boolean = runCatching {
-        val source = PicacgImages.pageFile(detail.gallery.id, chapterId, index, url(index))
+        val source = PicacgImages.localDownloaded(detail.gallery.id, chapterId, index)
+            ?: PicacgImages.pageFile(detail.gallery.id, chapterId, index, url(index))
         if (!source.exists()) return false
         file.delete()
         source sendTo file
@@ -105,7 +106,8 @@ class PicacgPageLoader(
     override fun openSource(index: Int): ImageSource {
         val url = url(index)
         return object : PathSource {
-            override val source = PicacgImages.pageFile(detail.gallery.id, chapterId, index, url)
+            override val source = PicacgImages.localDownloaded(detail.gallery.id, chapterId, index)
+                ?: PicacgImages.pageFile(detail.gallery.id, chapterId, index, url)
             override val type = PicacgImages.extensionOf(url)
             override fun close() = Unit
         }
@@ -136,8 +138,19 @@ suspend inline fun <T> usePicacgPageLoader(
     noinline onSwitchChapter: (String) -> Unit,
     crossinline block: suspend (PageLoader) -> T,
 ): T = coroutineScope {
-    val source = PicacgRepository.source()
-    val detail = source.detail(id, chapter)
+    // 下载过这一话就直接读本地：断网也能翻，也不会因为签名/登录态过期读不了
+    val local = PicacgDownloads.localDetail(id, chapter)
+    val detail = local ?: run {
+        val source = PicacgRepository.source()
+        try {
+            source.detail(id, chapter)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            // 网络挂了但本地有别的话：拿本地那份（章节表也是本地的），至少能读下过的
+            PicacgDownloads.localDetail(id, chapter) ?: throw e
+        }
+    }
     require(detail.pages.isNotEmpty()) { "哔咔这一话没有可读的页" }
     val actualChapter = chapter ?: detail.chapters.firstOrNull()?.id ?: "1"
     block(PicacgPageLoader(this, detail, actualChapter, startPage, onSwitchChapter))

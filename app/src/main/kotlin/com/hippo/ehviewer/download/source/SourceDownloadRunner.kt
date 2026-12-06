@@ -213,6 +213,7 @@ class SourceDownloadRunner(
                     site = info.site,
                     galleryId = galleryId,
                     title = title,
+                    chapterId = chapter.id,
                     pages = chapter.pages.map { ManifestPage(it.url, it.headers, it.ext) },
                     savedAt = System.currentTimeMillis(),
                 ),
