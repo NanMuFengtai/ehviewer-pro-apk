@@ -1,13 +1,10 @@
 package com.hippo.ehviewer.sync
 
-import com.ehviewer.core.sync.DavCredentials
-import com.ehviewer.core.sync.SyncCodec
 import com.ehviewer.core.sync.SyncConflict
 import com.ehviewer.core.sync.SyncConflictFilter
 import com.ehviewer.core.sync.SyncLocalLog
 import com.ehviewer.core.sync.SyncOp
 import com.ehviewer.core.sync.SyncOpType
-import com.ehviewer.core.sync.WebDavClient
 import com.hippo.ehviewer.Settings
 import kotlin.time.Clock
 import kotlinx.coroutines.Dispatchers
@@ -21,6 +18,9 @@ import kotlinx.serialization.json.Json
  * - [keepRemote]：把远端赢家写回本地库（本地改动丢弃）
  * - [keepLocal]：把本地当前值打成一条**新的** set op，seq 比上次见过的大，
  *   下次同步它就成了赢家。不用改远端历史，只追加。
+ *
+ * 两个动作都只动本地：写库/写本机日志（几十毫秒），远端留给下一次同步。
+ * 当场推远端要整份 GET + PUT（实测 2.4 MB 时 30–50 秒），设置页会像卡死。
  */
 object SyncConflictAction {
     private val json = Json { ignoreUnknownKeys = true }
@@ -76,7 +76,11 @@ object SyncConflictAction {
             )
         }
         appendToOwnLog(deviceId, op)
-        Settings.withMutableSnapshot { it[Settings.webDavMaxSeq] = op.seq }
+        Settings.withMutableSnapshot {
+            it[Settings.webDavMaxSeq] = op.seq
+            // 这条 op 还没上远端：打标记，下次同步先把本机日志整体推一遍再合并
+            it[Settings.webDavOwnLogDirty] = true
+        }
         op.seq
     }
 
@@ -111,28 +115,15 @@ object SyncConflictAction {
     }
 
     /**
-     * 本机 ops.jsonl 追加一条：本地文件和远端那份都要加。
+     * 把这条 op 追加进**本机** ops.jsonl。
      *
-     * 只写远端会丢：下一次同步只要检测到本地变更，`SyncEngine` 就拿本地日志整体覆盖
-     * 远端本机文件，这条 op 会被抹掉，冲突又回到处理前的样子。先写本地再写远端，
-     * 远端失败时这条至少还在本地，下一轮同步会把它推上去。
+     * 不在这里推远端：整份日志一个 GET + 一个 PUT，实测 2.4 MB 时是 30–50 秒，
+     * 设置页点一下只会像卡死。改成打脏标记，下一次同步开头先推本机日志再拉取合并——
+     * 推在拉之前，语义和当场推完全一样：这条 op 一定先落到远端，那次合并就看得见
+     * 它把赢家换掉。失败也不丢：op 已经在本地日志里，标记还立着，下次同步照推。
      */
     private suspend fun appendToOwnLog(deviceId: String, op: SyncOp) {
         val logStore = FileSyncLogStore()
         logStore.saveOps(deviceId, logStore.loadOps(deviceId) + op)
-
-        val url = Settings.webDavUrl.value.trim()
-        if (url.isEmpty()) error("请先填写 WebDAV 服务器地址")
-        val user = Settings.webDavUser.value.trim()
-        val password = SyncSecretStore.load()
-        val client = WebDavClient(
-            baseUrl = url,
-            transport = OkHttpDavTransport(),
-            credentials = if (user.isEmpty()) null else DavCredentials(user, password.orEmpty()),
-        )
-        val root = Settings.webDavRoot.value.trim('/').ifEmpty { "ehviewer-pro" }
-        val path = "$root/devices/$deviceId/ops.jsonl"
-        val existing = client.get(path).decodeToString()
-        client.put(path, (existing.trimEnd('\n') + "\n" + SyncCodec.encode(op) + "\n").encodeToByteArray())
     }
 }

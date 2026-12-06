@@ -133,6 +133,12 @@ object Settings : DataStorePreferences(null) {
     /** 已解决的冲突：`实体|站点:gid -> 当时赢家的 seq`，同一份分歧不再重复提示 */
     val webDavResolvedConflicts = stringOrNullPref("webdav_resolved_conflicts")
 
+    /**
+     * 本机日志里有还没推到远端的 op（冲突处理时追加的）。
+     * 立着的时候下一次同步先整份推本机日志，再拉取合并——推在拉之前，收口语义才成立。
+     */
+    val webDavOwnLogDirty = boolPref("webdav_own_log_dirty", false)
+
     /** 绅士漫画（wnacg）的站点域名；空串用默认 www.wnacg.com，可填备用镜像。 */
     val htmangaBaseUrl = stringPref("htmanga_base_url", "")
 

@@ -53,7 +53,11 @@ object SyncRunner {
             source = store,
             sink = store,
             deviceId = deviceId,
-            options = SyncOptions(remoteRoot = snapshot[Settings.webDavRoot]),
+            // 冲突处理只写了本机日志：这次先整份推一次，合并才看得见那条新 op
+            options = SyncOptions(
+                remoteRoot = snapshot[Settings.webDavRoot],
+                forcePushOwnLog = snapshot[Settings.webDavOwnLogDirty],
+            ),
             now = { Clock.System.now().toEpochMilliseconds() },
             localLog = com.ehviewer.core.sync.SyncLocalLog(FileSyncLogStore()),
         )
@@ -91,6 +95,8 @@ object SyncRunner {
             } else {
                 conflictJson.encodeToString(keptResolved)
             }
+            // 本机日志已经带上去了，脏标记收掉
+            it[Settings.webDavOwnLogDirty] = false
         }
         report
     }
