@@ -50,12 +50,14 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.ehviewer.core.model.SiteKey
 import com.ehviewer.core.source.SourceGallery
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.hitomi.HitomiRepository
 import com.hippo.ehviewer.ui.DrawerHandle
 import com.hippo.ehviewer.ui.Screen
 import com.hippo.ehviewer.ui.destinations.HitomiDetailScreenDestination
+import com.hippo.ehviewer.ui.destinations.SourceResearchScreenDestination
 import com.hippo.ehviewer.ui.screen.SearchBarScreen
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
@@ -113,6 +115,22 @@ fun AnimatedVisibilityScope.HitomiListScreen(
         searchFieldState = searchFieldState,
         trailingIcon = {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                // 搜索态才有换源重搜：把同一个词拿到 E / N 再搜一遍
+                if (vm.appliedQuery.isNotBlank()) {
+                    IconButton(
+                        onClick = {
+                            navigator.navigate(
+                                SourceResearchScreenDestination(
+                                    source = SiteKey.HITOMI,
+                                    query = vm.appliedQuery,
+                                ),
+                            )
+                        },
+                        shapes = IconButtonDefaults.shapes(),
+                    ) {
+                        Text(text = "⇄", style = MaterialTheme.typography.titleMedium)
+                    }
+                }
                 IconButton(onClick = { vm.reload() }, shapes = IconButtonDefaults.shapes()) {
                     Icon(imageVector = Icons.Default.Refresh, contentDescription = "刷新")
                 }
