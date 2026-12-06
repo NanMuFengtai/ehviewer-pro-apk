@@ -114,7 +114,7 @@ fun GalleryInfoListItem(
                     // Place the rating near the uploader text as there's more visual space
                     GalleryListCardRating(rating = info.rating, modifier = Modifier.padding(top = 1.dp, bottom = 3.dp))
                     Spacer(modifier = Modifier.weight(1f))
-                    val downloaded by DownloadManager.collectContainDownloadInfo(info.gid)
+                    val downloaded by DownloadManager.collectContainDownloadInfo(info.site, info.gid)
                     if (downloaded) {
                         Icon(
                             Icons.Default.Download,

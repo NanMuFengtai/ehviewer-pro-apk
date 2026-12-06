@@ -28,7 +28,7 @@ fun ImageRequest.Builder.ehUrl(info: GalleryInfo) = apply {
         diskCacheKey(key)
     }
     size(SizeResolver.ORIGINAL)
-    val downloadInfo = (info as? DownloadInfo) ?: DownloadManager.getDownloadInfo(info.gid)
+    val downloadInfo = (info as? DownloadInfo) ?: DownloadManager.getDownloadInfo(info.site, info.gid)
     if (downloadInfo != null) {
         downloadInfo(downloadInfo)
     }

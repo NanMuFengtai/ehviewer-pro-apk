@@ -191,8 +191,8 @@ fun GalleryDetailContent(
     } else {
         stringResource(R.string.read_from, startPage + 1)
     }
-    val downloadState by DownloadManager.collectDownloadState(galleryInfo.gid)
-    val downloadInfo = DownloadManager.getDownloadInfo(galleryInfo.gid)
+    val downloadState by DownloadManager.collectDownloadState(galleryInfo.site, galleryInfo.gid)
+    val downloadInfo = DownloadManager.getDownloadInfo(galleryInfo.site, galleryInfo.gid)
     val archiving = downloadInfo?.let { DownloadManager.updatedDownloadInfo(it) { archiving } } == true
     val downloadButtonText = when (downloadState) {
         DownloadInfo.STATE_INVALID -> stringResource(R.string.download)
@@ -255,7 +255,7 @@ fun GalleryDetailContent(
     }
     fun onDownloadButtonClick() {
         galleryDetail ?: return
-        if (DownloadManager.getDownloadState(galleryDetail.gid) == DownloadInfo.STATE_INVALID) {
+        if (DownloadManager.getDownloadState(galleryDetail.site, galleryDetail.gid) == DownloadInfo.STATE_INVALID) {
             launchUI { startDownload(false, galleryDetail.galleryInfo) }
         } else {
             launch { confirmRemoveDownload(galleryDetail) }

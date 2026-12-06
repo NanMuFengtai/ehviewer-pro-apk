@@ -87,7 +87,7 @@ fun DownloadCard(
         }
         val stateFailed = stringResource(R.string.download_state_failed)
         val stateFailed2 = stringResource(R.string.download_state_failed_2, info.legacy)
-        val downloadState by DownloadManager.collectDownloadState(info.gid)
+        val downloadState by DownloadManager.collectDownloadState(info.site, info.gid)
         val archiving = DownloadManager.updatedDownloadInfo(info) { archiving }
         Column(modifier = Modifier.padding(start = 8.dp, top = 2.dp, end = 4.dp)) {
             Text(

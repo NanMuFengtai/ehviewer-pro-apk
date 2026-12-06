@@ -588,7 +588,7 @@ class SpiderDen(val info: GalleryInfo) {
     }
 
     private suspend fun saveDownloadArtists(metadata: ComicInfo) {
-        DownloadManager.getDownloadInfo(gid)?.let { downloadInfo ->
+        DownloadManager.getDownloadInfo(info.site, gid)?.let { downloadInfo ->
             downloadInfo.artistInfoList = DownloadArtist.from(info.site, gid, metadata.penciller.orEmpty())
             EhDB.putDownloadArtist(info.site, gid, downloadInfo.artistInfoList)
         }
