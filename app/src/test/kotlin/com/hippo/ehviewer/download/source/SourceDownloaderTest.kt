@@ -2,6 +2,7 @@ package com.hippo.ehviewer.download.source
 
 import com.ehviewer.core.model.SiteKey
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -113,13 +114,15 @@ class SourceDownloaderTest {
         try {
             SourceDownloaders.register("picacg", fake)
             // picacg 的 comic id 是 24 位十六进制，装不进 Long
-            assertEquals(1, fake.plan("3f2a1c9d8b7e6f5a4c3d2e1b", null).size)
+            assertEquals(1, fake.plan("3f2a1c9d8b7e6f5a4c3d2e1b", null).totalPages)
         } finally {
             SourceDownloaders.clearForTest()
         }
     }
 
     private class FakeDownloader : SourceDownloader {
-        override suspend fun plan(galleryId: String, chapter: String?): List<DownloadPage> = listOf(DownloadPage("https://example/$galleryId/00000001.webp"))
+        override suspend fun plan(galleryId: String, chapter: String?): DownloadPlan = DownloadPlan(
+            listOf(ChapterPlan(pages = listOf(DownloadPage("https://example/$galleryId/00000001.webp")))),
+        )
     }
 }

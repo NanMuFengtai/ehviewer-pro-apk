@@ -15,14 +15,17 @@ import java.util.concurrent.ConcurrentHashMap
  */
 interface SourceDownloader {
     /**
-     * 这本（或这一话）的页表，顺序就是阅读顺序；失败直接抛，由 runner 转成任务失败。
+     * 这本要下的章节与页表；失败直接抛，由 runner 转成任务失败。
+     *
+     * 单话源返回一个 `id = null` 的 chapter；多话源（picacg）按阅读顺序返回多话，
+     * 每话可以用 [ChapterPlan.dirName] 指定自己的子目录名。
      *
      * id 用 String：picacg 的 comic id 是 24 位十六进制，装不进 Long。
      * 需要数字的源自己 `toLongOrNull()`，拿不到就抛（由 runner 转成任务失败）。
      *
      * @param chapter 多话本的一话（picacg）；单话本传 null。
      */
-    suspend fun plan(galleryId: String, chapter: String? = null): List<DownloadPage>
+    suspend fun plan(galleryId: String, chapter: String? = null): DownloadPlan
 }
 
 /**

@@ -87,7 +87,7 @@
 
 ### 2.1 接口草案（不给实现，只定形状）
 
-落地后的形状（M1 已合入）：
+落地后的形状（M1 已合入、按多话源的反馈定稿）：
 
 ```kotlin
 // app 模块，和下载器同层；不进 core：下载是 Android 独有的能力
@@ -98,11 +98,24 @@ interface SourceDownloader {
      * id 用 String：picacg 的 comic id 是 24 位十六进制，装不进 Long。
      * 需要数字的源自己 toLongOrNull()，拿不到就抛。
      */
-    suspend fun plan(galleryId: String, chapter: String? = null): List<DownloadPage>
+    suspend fun plan(galleryId: String, chapter: String? = null): DownloadPlan
 }
+
+data class DownloadPlan(val chapters: List<ChapterPlan>)
+
+data class ChapterPlan(
+    val id: String? = null,          // 单话源 null；picacg 是 "1".."n"
+    val title: String? = null,       // 展示用；清单里的 title 优先用它
+    val dirName: String? = null,     // picacg 形如 "01-标题"；null 用补零序号
+    val pages: List<DownloadPage> = emptyList(),
+)
 
 data class DownloadPage(val url: String, val headers: Map<String, String> = emptyMap(), val ext: String? = null)
 ```
+
+**为什么不是扁平的 `List<DownloadPage>`**：picacg 一本多话，扁平结构表达不了「这本书有哪几话、
+每话落哪个目录、每话多少页」。单话源（hitomi/绅士漫画/E 站）返回一个 `id = null` 的 chapter，
+runner 那边不建子目录，行为和扁平版完全一样。
 
 `DownloadPage` 只描述「这一页怎么拿、存成什么扩展名」；落盘、断点、进度、CBZ 全在
 `SourceDownloadRunner` 和 `SpiderDen` 里，所以每接一个源只要十几行。
@@ -178,6 +191,8 @@ val runner = when (info.site) {
 「网络连接失败」。
 
 位置：`downloadLocation/<dirname>/pages.json`，和页文件放在一起。
+**多话源每话一份**：`downloadLocation/<dirname>/<话目录>/pages.json`（目录名取
+`ChapterPlan.dirName`，没给就用补零序号 `01`、`02`…）。
 
 ```json
 {
@@ -213,6 +228,12 @@ val runner = when (info.site) {
 - 写入时机：任务开始拿到页表时写一次；运行中重拉页表（gg.js 轮换、签名过期）也重写一次。
 - 体积：一页约 150–250 字节，300 页约 60 KB，可以忽略。
 - 读法：iOS 以后按同一份 schema 解析；`version` 不认识就当没有。
+- 多话源的离线章节表还没定：每话一份清单 + 目录名能还原出顺序，但「整本有哪几话」要 M4
+  跟 picacg 一起定（现在 iOS/Android 都没读多话下载）。
+
+**多话源打 CBZ 的选择（已实现）**：**每话一个包**，落在各自话目录里（文件名沿用
+`<gid>.cbz`，有话目录隔离不会覆盖）。整本打一个包要把各话目录并进 `SpiderDen` 的
+fileIndex，改动比收益大，等 M4 真需要再说。
 
 ## 5. 断点、进度与恢复
 
