@@ -82,20 +82,38 @@ class SyncEngine(
         // 1. 本机变更 → 新 op
         val localOps = localLog.collectLocalChanges(source, options, deviceId, knownMaxSeq, now())
         val ownPath = "$root/devices/$deviceId/ops.jsonl"
-        // 远端本机文件不存在或为空 → 无论本地有没有变更都补传一次。
-        // 不补的话，服务端被清空/换掉之后，「没有本地变更」的同步就永远是「推 0、拉 0」，
-        // 这台设备的整段同步历史在服务器上等于被抹掉了，新设备再也拿不到。
-        // 本地日志为空也推一个空文件：表示「这台设备在，而且没有未同步的改动」。
-        val remoteOwnMissing = runCatching { client.stat(ownPath) }
-            .fold(onSuccess = { it == null || it.contentLength == 0L }, onFailure = { false })
+        var ownOps = localLog.allOps(deviceId)
+        var localBytes = SyncCodec.encodeAll(ownOps).encodeToByteArray()
+        val remoteOwn = runCatching { client.stat(ownPath) }.getOrNull()
+        val remoteSize = remoteOwn?.contentLength
+
+        // 远端比本地还多：本地这份被截断过（换机、文件系统出错、上次 PUT 被掐）。
+        // 判据看**最大 seq**：远端最大 seq 比本地大，说明本地丢了尾巴，先把自己远端的 op 捡回来再推，
+        // 否则重推会把远端那些 op 覆盖掉。只是「远端更大但 seq 一样」= 压实之后那次 PUT 没成功，
+        // 本地是压缩过的超集，直接推上去覆盖掉就行，别把压缩成果又吸回来。
+        var repaired = 0
+        if (remoteSize != null && remoteSize > localBytes.size) {
+            val localMaxSeq = ownOps.maxOfOrNull { it.seq } ?: 0L
+            val remoteOps = runCatching { SyncCodec.decodeAll(client.get(ownPath).decodeToString()).ops }
+                .getOrDefault(emptyList())
+            if ((remoteOps.maxOfOrNull { it.seq } ?: 0L) > localMaxSeq) {
+                repaired = localLog.absorb(deviceId, remoteOps)
+                if (repaired > 0) {
+                    ownOps = localLog.allOps(deviceId)
+                    localBytes = SyncCodec.encodeAll(ownOps).encodeToByteArray()
+                }
+            }
+        }
+
+        // 远端文件不存在 / 0 字节 / 大小和本地不一致 → 半份或过期，都要整份重推。
+        // PUT 被掐断会留下一个「前缀」，那种文件如果被别的设备当完整日志合并，
+        // 就会让它们以为这条记录被删掉了——所以宁可多推一次。
+        val remoteMissing = remoteSize == null || remoteSize == 0L
+        val remoteDiffers = remoteSize != null && remoteSize > 0 && remoteSize != localBytes.size.toLong()
         // 推必须在拉之前：冲突处理追加的那条 op 要先落到远端，这次合并才看得见它把赢家换掉
-        if (localOps.isNotEmpty() || options.forcePushOwnLog || remoteOwnMissing) {
+        if (localOps.isNotEmpty() || options.forcePushOwnLog || remoteMissing || remoteDiffers || repaired > 0) {
             client.ensureCollection("$root/devices/$deviceId")
-            client.put(
-                path = ownPath,
-                bytes = SyncCodec.encodeAll(localLog.allOps(deviceId)).encodeToByteArray(),
-                verify = options.verifyUpload,
-            )
+            client.put(path = ownPath, bytes = localBytes, verify = options.verifyUpload)
         }
 
         // 2. 拉所有设备的日志
@@ -139,7 +157,8 @@ class SyncEngine(
             corruptLines = corrupt,
             devices = deviceDirs.size,
             maxSeq = maxOf(merged.maxSeq, knownMaxSeq),
-            restoredOwnLog = remoteOwnMissing && localOps.isEmpty(),
+            // 远端缺失/半份/被本机捡回来补推，且这次没有新 op：就是一次「补传」
+            restoredOwnLog = (remoteMissing || remoteDiffers || repaired > 0) && localOps.isEmpty(),
         )
     }
 }

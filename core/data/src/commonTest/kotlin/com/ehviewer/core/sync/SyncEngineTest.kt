@@ -2,6 +2,7 @@ package com.ehviewer.core.sync
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
@@ -338,9 +339,147 @@ class SyncEngineTest {
     }
 
     @Test
-    fun `forcePushOwnLog 没有本地变化也把本机日志推一次`() = runTest {
-        // 冲突处理只往本机日志追加一条 op、不动库。不推的话，下一次合并看不到它，
-        // 赢家还是旧的那条，刚处理完的冲突立刻重现。
+    fun `远端被截成半份会整份重推 摘要是补传`() = runTest {
+        // PUT 被掐断会留下一个前缀文件；它要是被别的设备当完整日志合并，
+        // 那些「后半段没写进来」的记录会被当成删除。所以大小一变就重推。
+        val dav = InMemoryDav()
+        val store = FakeStore().apply {
+            put(SyncEntity.FAVORITE, "eh", 100, mapOf("time" to 111))
+            put(SyncEntity.FAVORITE, "eh", 101, mapOf("time" to 222))
+        }
+        val self = "/ehviewer-pro/devices/devA/ops.jsonl"
+        val sync = engine(store, dav, "devA")
+        sync.sync(0)
+
+        val full = dav.files.getValue(self)
+        assertTrue(full.size > 10)
+        dav.files[self] = full.copyOf(full.size / 2) // 半份
+
+        val report = sync.sync(0)
+        assertTrue(report.restoredOwnLog)
+        assertEquals(0, report.pushedOps)
+        assertTrue(dav.files.getValue(self).contentEquals(full), "半份文件应被整份覆盖回来")
+    }
+
+    @Test
+    fun `远端比本地多且 seq 更大时先把远端 op 捡回来再推`() = runTest {
+        // 本地日志被截断（换机/文件系统出问题）：直接按本地内容重推会把远端那些 op 覆盖掉
+        val dav = InMemoryDav()
+        val store = FakeStore().apply {
+            put(SyncEntity.FAVORITE, "eh", 100, mapOf("time" to 111))
+            put(SyncEntity.FAVORITE, "eh", 101, mapOf("time" to 222))
+            put(SyncEntity.FAVORITE, "eh", 102, mapOf("time" to 333))
+        }
+        val logStore = InMemorySyncLogStore()
+        fun engineWith() = SyncEngine(
+            client = client(dav),
+            source = store,
+            sink = store,
+            deviceId = "devA",
+            now = { 1_000_000L },
+            localLog = SyncLocalLog(logStore),
+        )
+        val self = "/ehviewer-pro/devices/devA/ops.jsonl"
+
+        engineWith().sync(0)
+        val full = logStore.loadOps("devA")
+        val state = logStore.loadState("devA")
+        assertEquals(3, full.size)
+
+        // 本地日志只剩第一条，state 完好（= 库没变，不会生成新 op）
+        logStore.saveOps("devA", full.take(1))
+        logStore.saveState("devA", state)
+
+        val report = engineWith().sync(0)
+
+        assertTrue(report.restoredOwnLog)
+        assertEquals(3, logStore.loadOps("devA").size, "远端那两条应该被捡回本地日志")
+        assertTrue(dav.files.getValue(self).contentEquals(SyncCodec.encodeAll(logStore.loadOps("devA")).encodeToByteArray()))
+    }
+
+    @Test
+    fun `远端更大但 seq 相同时直接覆盖 不把压实成果吸回来`() = runTest {
+        val dav = InMemoryDav()
+        val store = FakeStore().apply {
+            put(SyncEntity.FAVORITE, "eh", 100, mapOf("time" to 111))
+            put(SyncEntity.FAVORITE, "eh", 101, mapOf("time" to 222))
+        }
+        val logStore = InMemorySyncLogStore()
+        fun engineWith() = SyncEngine(
+            client = client(dav),
+            source = store,
+            sink = store,
+            deviceId = "devA",
+            now = { 1_000_000L },
+            localLog = SyncLocalLog(logStore),
+        )
+        val self = "/ehviewer-pro/devices/devA/ops.jsonl"
+
+        engineWith().sync(0)
+        val localOps = logStore.loadOps("devA")
+        val localBytes = SyncCodec.encodeAll(localOps).encodeToByteArray()
+
+        // 远端留着旧的一堆重复 op（压实之后那次 PUT 没成功），最大 seq 和本地一样
+        dav.files[self] = (localBytes.decodeToString() + localBytes.decodeToString()).encodeToByteArray()
+
+        val report = engineWith().sync(0)
+
+        assertTrue(report.restoredOwnLog)
+        assertEquals(localOps.size, logStore.loadOps("devA").size, "不该把远端的旧 op 吸回来")
+        assertTrue(dav.files.getValue(self).contentEquals(localBytes), "远端应被本地压缩版覆盖")
+    }
+
+    @Test
+    fun `推送失败时整次同步抛出 标记由调用方保持置位`() = runTest {
+        val dav = object : DavTransport {
+            val dirs = mutableSetOf<String>()
+            override suspend fun execute(request: DavRequest): DavResponse = when (request.method) {
+                "MKCOL" -> DavResponse(201, emptyMap(), ByteArray(0))
+                "PUT" -> DavResponse(503, emptyMap(), ByteArray(0))
+                "PROPFIND" -> DavResponse(207, emptyMap(), ByteArray(0))
+                else -> DavResponse(404, emptyMap(), ByteArray(0))
+            }
+        }
+        val store = FakeStore().apply { put(SyncEntity.FAVORITE, "eh", 100, mapOf("time" to 111)) }
+        val client = WebDavClient(baseUrl = "https://dav/x", transport = dav, sleeper = {}, maxAttempts = 2)
+
+        assertFailsWith<DavException> {
+            SyncEngine(client, store, store, "devA", now = { 1_000_000L }).sync(0)
+        }
+    }
+
+    @Test
+    fun `本机日志被外部追加后 下次同步会自动补推`() = runTest {
+        // 冲突处理只往本机日志追加一条 op、不动库。追加之后本地比远端大，
+        // 大小一对不上就应该补推——这条同时兜住了「标记没写上」的情况。
+        val dav = InMemoryDav()
+        val store = FakeStore().apply { put(SyncEntity.FAVORITE, "eh", 100, mapOf("time" to 111)) }
+        val logStore = InMemorySyncLogStore()
+        fun engineWith(options: SyncOptions = SyncOptions()) = SyncEngine(
+            client = client(dav),
+            source = store,
+            sink = store,
+            deviceId = "devA",
+            options = options,
+            now = { 1_000_000L },
+            localLog = SyncLocalLog(logStore),
+        )
+        val self = "/ehviewer-pro/devices/devA/ops.jsonl"
+
+        engineWith().sync(0)
+        val putsAfterFirst = dav.putCount
+
+        // 外部往本机日志追加一条（等价于冲突处理写入的那条）
+        logStore.saveOps("devA", logStore.loadOps("devA") + op(seq = 99))
+
+        val second = engineWith().sync(0)
+        assertEquals(0, second.pushedOps, "库里没变化，不该产生新 op")
+        assertEquals(putsAfterFirst + 1, dav.putCount)
+        assertTrue(dav.files.getValue(self).decodeToString().contains("\"seq\":99"))
+    }
+
+    @Test
+    fun `forcePushOwnLog 在大小一致时也强行推一次`() = runTest {
         val dav = InMemoryDav()
         val store = FakeStore().apply { put(SyncEntity.FAVORITE, "eh", 100, mapOf("time" to 111)) }
         val logStore = InMemorySyncLogStore()
@@ -357,19 +496,8 @@ class SyncEngineTest {
         engineWith(SyncOptions()).sync(0)
         val putsAfterFirst = dav.putCount
 
-        // 外部往本机日志追加一条（等价于冲突处理写入的那条）
-        logStore.saveOps("devA", logStore.loadOps("devA") + op(seq = 99))
-
-        // 不强制：库里没变化，不该推
-        val quiet = engineWith(SyncOptions()).sync(0)
-        assertEquals(0, quiet.pushedOps)
-        assertEquals(putsAfterFirst, dav.putCount)
-        assertTrue(!dav.files.getValue("/ehviewer-pro/devices/devA/ops.jsonl").decodeToString().contains("\"seq\":99"))
-
-        // 强制：整份推一次，远端能看到那条 op
         engineWith(SyncOptions(forcePushOwnLog = true)).sync(0)
         assertEquals(putsAfterFirst + 1, dav.putCount)
-        assertTrue(dav.files.getValue("/ehviewer-pro/devices/devA/ops.jsonl").decodeToString().contains("\"seq\":99"))
     }
 
     private fun op(seq: Long) = SyncOp(
