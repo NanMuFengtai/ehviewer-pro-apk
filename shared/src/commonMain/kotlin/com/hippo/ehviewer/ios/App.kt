@@ -63,7 +63,11 @@ import coil3.compose.setSingletonImageLoaderFactory
 import coil3.network.ktor3.KtorNetworkFetcherFactory
 import coil3.request.crossfade
 import com.ehviewer.core.source.QueryMode
+import com.ehviewer.core.source.SourceHttp
+import com.ehviewer.core.source.SourceResponse
+import com.ehviewer.core.source.picacg.PicacgCredentialStore
 import com.ehviewer.core.source.picacg.PicacgId
+import com.ehviewer.core.source.picacg.PicacgSession
 import com.ehviewer.core.source.SourceId
 import com.ehviewer.core.source.SourceQuery
 import com.ehviewer.core.source.search.QueryMapping
@@ -76,7 +80,9 @@ import com.hippo.ehviewer.ios.download.DownloadStore
 import com.hippo.ehviewer.ios.download.IosDownloader
 import com.hippo.ehviewer.ios.download.PagesManifest
 import com.hippo.ehviewer.ios.net.IosLog
+import com.hippo.ehviewer.ios.source.AuthedPicacgHttp
 import com.hippo.ehviewer.ios.source.CoreSources
+import com.hippo.ehviewer.ios.source.IosPicacgCredentialStore
 import com.hippo.ehviewer.ios.source.coreSourceId
 import com.hippo.ehviewer.ios.source.NhentaiApi
 import com.hippo.ehviewer.ios.source.ReadProgress
@@ -589,6 +595,107 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                 }
             }
         }
+    }
+
+    // DSH_SMOKE_ROUTE=picacg-401：401 → 重登一次 → 重放。假传输/假会话，不联网。
+    // A=首次 401 重放成功；B=一直 401 只重放一次；C=重登失败不重放。
+    LaunchedEffect(route) {
+        if (route != "picacg-401") return@LaunchedEffect
+        val store = object : PicacgCredentialStore {
+            override suspend fun email(): String = "a@b.c"
+            override suspend fun password(): String = "pw"
+            override suspend fun save(email: String, password: String) = Unit
+            override suspend fun clear() = Unit
+        }
+
+        // A：第一次 401，重登成功，重放拿到 200
+        var callsA = 0
+        var refreshA = 0
+        val delegateA = object : SourceHttp {
+            override suspend fun get(
+                url: String,
+                headers: Map<String, String>,
+                range: LongRange?,
+            ): SourceResponse {
+                callsA++
+                val code = if (callsA == 1) 401 else 200
+                return SourceResponse(code, "{}".encodeToByteArray())
+            }
+
+            override suspend fun post(
+                url: String,
+                headers: Map<String, String>,
+                body: ByteArray,
+            ): SourceResponse = get(url, headers, null)
+        }
+        val authedA = AuthedPicacgHttp(delegateA, PicacgSession(store) { _, _ -> refreshA++; "new-token" })
+        val a = runCatching { authedA.get("https://example.invalid/a", mapOf("authorization" to "old"), null) }
+        IosLog.append("[smoke] 401-A status=${a.getOrNull()?.status} calls=$callsA refresh=$refreshA")
+
+        // B：一直 401 → 只重放一次（calls 应为 2）
+        var callsB = 0
+        val delegateB = object : SourceHttp {
+            override suspend fun get(
+                url: String,
+                headers: Map<String, String>,
+                range: LongRange?,
+            ): SourceResponse {
+                callsB++
+                return SourceResponse(401, ByteArray(0))
+            }
+
+            override suspend fun post(
+                url: String,
+                headers: Map<String, String>,
+                body: ByteArray,
+            ): SourceResponse = get(url, headers, null)
+        }
+        val authedB = AuthedPicacgHttp(delegateB, PicacgSession(store) { _, _ -> "new-token" })
+        val b = runCatching { authedB.get("https://example.invalid/b", mapOf("authorization" to "old"), null) }
+        IosLog.append("[smoke] 401-B status=${b.getOrNull()?.status} calls=$callsB")
+
+        // C：重登失败 → 不重放（calls 应为 1）
+        var callsC = 0
+        val delegateC = object : SourceHttp {
+            override suspend fun get(
+                url: String,
+                headers: Map<String, String>,
+                range: LongRange?,
+            ): SourceResponse {
+                callsC++
+                return SourceResponse(401, ByteArray(0))
+            }
+
+            override suspend fun post(
+                url: String,
+                headers: Map<String, String>,
+                body: ByteArray,
+            ): SourceResponse = get(url, headers, null)
+        }
+        val authedC = AuthedPicacgHttp(
+            delegateC,
+            PicacgSession(store) { _, _ -> throw IllegalStateException("bad password") },
+        )
+        val c = runCatching { authedC.get("https://example.invalid/c", mapOf("authorization" to "old"), null) }
+        IosLog.append("[smoke] 401-C status=${c.getOrNull()?.status} calls=$callsC")
+
+        screen = Screen.Settings
+    }
+
+    // DSH_SMOKE_ROUTE=picacg-keychain：Keychain 读写自检（凭据持久化的唯一证据）
+    LaunchedEffect(route) {
+        if (route != "picacg-keychain") return@LaunchedEffect
+        val store = IosPicacgCredentialStore
+        store.save("probe@example.invalid", "probe-password")
+        val email = store.email()
+        val password = store.password()
+        store.clear()
+        val afterClear = store.email()
+        IosLog.append(
+            "[smoke] keychain write=${email == "probe@example.invalid"} " +
+                "read=${password == "probe-password"} cleared=${afterClear == null}",
+        )
+        screen = Screen.Settings
     }
 
     // DSH_SMOKE_ROUTE=nh-related：取 nhentai 热门第一本进详情，验「相关推荐」那一行

@@ -1,14 +1,15 @@
 package com.hippo.ehviewer.ios.source
 
 import com.ehviewer.core.source.SourceHttp
-import com.ehviewer.core.source.SourceResponse
-import com.ehviewer.core.source.picacg.PicacgCredentialStore
 import com.ehviewer.core.source.picacg.PicacgFakeHttp
 import com.ehviewer.core.source.picacg.PicacgFakeSession
 import com.ehviewer.core.source.picacg.PicacgSession
 import com.ehviewer.core.source.picacg.PicacgSource
-import com.hippo.ehviewer.ios.store.Prefs
 import kotlin.concurrent.Volatile
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * iOS 的 picacg 装配点：传输层 + 会话 + 源。
@@ -18,9 +19,10 @@ import kotlin.concurrent.Volatile
  * - 业务请求走 [AuthedPicacgHttp]（401 → 重登一次 → 重放）；
  * - 假数据把源换成 [PicacgFakeHttp] + [PicacgFakeSession]，不需要账号。
  *
- * **不存密码**：iOS 这版没有 Keychain 封装，`PicacgCredentialStore.password()` 恒为 null，
- * 所以 `restore()` 不会自动登录、401 也不会自动重登——请用户在设置里重新登录。
- * 真机批补 Keychain 后，只要让 `password()` 返回真实密码，重登/恢复会自动生效，别处不用改。
+ * 凭据：邮箱 + 密码存 **Keychain**（[IosPicacgCredentialStore]），token 只在内存。
+ * 选「存密码」而不是「只存 token」的原因：picacg 服务端没有 refresh 接口，token 过期后
+ * 唯一的恢复方式就是拿邮箱密码重登一次；只存 token 的话，冷启动和 401 都只能让用户重输。
+ * 密码进 Keychain（系统加密、受设备锁保护）而不是 NSUserDefaults 明文。
  */
 object IosPicacg {
 
@@ -40,10 +42,8 @@ object IosPicacg {
     private val http: SourceHttp
         get() = httpRef ?: error("IosPicacg.bind(http) 没有调用")
 
-    private val store = IosPicacgCredentialStore
-
     /** 登录/刷新用的会话；`signIn` 走裸源，避免 401 装饰器在自己身上重试。 */
-    val session: PicacgSession = PicacgSession(store) { email, password ->
+    val session: PicacgSession = PicacgSession(IosPicacgCredentialStore) { email, password ->
         rawSource.signIn(email, password)
     }
 
@@ -69,63 +69,17 @@ object IosPicacg {
 
     /** 浏览用的源。切换 [fakeMode] 后要重装进 [CoreSources]。 */
     fun source(): PicacgSource = if (fakeMode) fakeSource else realSource
-}
 
-/**
- * 凭证：只记邮箱，不记密码（见 [IosPicacg] 的说明）。
- *
- * `hasCredentials()` 是接口默认实现（邮箱和密码都非空才算），这里 password 恒 null，
- * 所以冷启动不会自动恢复会话——这是刻意的，不是漏了。
- */
-private object IosPicacgCredentialStore : PicacgCredentialStore {
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    private const val KEY_EMAIL = "picacg.email"
-
-    override suspend fun email(): String? = Prefs.getString(KEY_EMAIL)?.takeIf { it.isNotBlank() }
-
-    override suspend fun password(): String? = null
-
-    override suspend fun save(email: String, password: String) {
-        Prefs.putString(KEY_EMAIL, email.trim())
-    }
-
-    override suspend fun clear() {
-        Prefs.remove(KEY_EMAIL)
-    }
-}
-
-/**
- * 401 → 重登一次 → 重放（和 Android 的 `PicacgAuthedHttp` 同一套逻辑）。
- *
- * 签名不含 authorization，所以重放只换这一个头。只在请求本来带 authorization 时才重登；
- * 登录请求自己 401 说明密码错，重登没有意义。
- */
-private class AuthedPicacgHttp(
-    private val delegate: SourceHttp,
-    private val session: PicacgSession,
-) : SourceHttp {
-
-    override suspend fun get(
-        url: String,
-        headers: Map<String, String>,
-        range: LongRange?,
-    ): SourceResponse = withRelogin(headers) { fresh -> delegate.get(url, fresh, range) }
-
-    override suspend fun post(
-        url: String,
-        headers: Map<String, String>,
-        body: ByteArray,
-    ): SourceResponse = withRelogin(headers) { fresh -> delegate.post(url, fresh, body) }
-
-    private suspend fun withRelogin(
-        headers: Map<String, String>,
-        call: suspend (Map<String, String>) -> SourceResponse,
-    ): SourceResponse {
-        val first = call(headers)
-        if (first.status != 401) return first
-        val usedToken = headers["authorization"] ?: return first
-        if (!session.refresh(usedToken)) return first
-        val freshToken = session.currentToken() ?: return first
-        return call(headers + ("authorization" to freshToken))
+    /**
+     * 冷启动：Keychain 里存过账号就自动登一次（和 Android 的 `restore()` 同一个入口）。
+     *
+     * 失败不抛、也不弹错误——设置页会显示「未登录」，用户点一下就能重登。
+     * 假数据模式跳过（假会话本来就是「已登录」）。
+     */
+    fun warmUp() {
+        if (fakeMode || session.signedIn) return
+        ioScope.launch { runCatching { session.restore() } }
     }
 }
