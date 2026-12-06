@@ -112,6 +112,7 @@ import com.ehviewer.core.util.mapToLongArray
 import com.ehviewer.core.util.onEachLatest
 import com.ehviewer.core.util.withNonCancellableContext
 import com.ehviewer.core.util.withUIContext
+import com.ehviewer.core.util.withUIContext
 import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.asMutableState
@@ -169,14 +170,31 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
 
     // 批量导出：选目录 → 建任务 → 交给 WorkManager 跑，页面退出也不会断
     suspend fun exportSelected(infoList: List<DownloadInfo>) {
-        android.widget.Toast.makeText(
-            exportContext,
-            exportPickDirHint,
-            android.widget.Toast.LENGTH_LONG,
-        ).show()
-        val uri = with(exportContext) {
-            awaitActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree(), null)
-        } ?: return
+        com.hippo.ehviewer.util.AppLog.i("EXPORT_DIAG", "exportSelected enter n=${infoList.size} gids=${infoList.map { it.gid }}")
+        // FabLayout 在 Dispatchers.Default 上调 onClick，Toast 必须有 Looper 才能构造
+        withUIContext {
+            android.widget.Toast.makeText(
+                exportContext,
+                exportPickDirHint,
+                android.widget.Toast.LENGTH_LONG,
+            ).show()
+        }
+        com.hippo.ehviewer.util.AppLog.i("EXPORT_DIAG", "toast shown, about to launch SAF")
+        // FAB 收起会让组合 scope 取消，SAF 返回时协程已经死了；这段必须不可取消
+        val picked = runCatching {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                with(exportContext) {
+                    awaitActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree(), null)
+                }
+            }
+        }.onFailure {
+            com.hippo.ehviewer.util.AppLog.e("EXPORT_DIAG", "SAF await failed: ${it.javaClass.simpleName}", it)
+        }.getOrNull()
+        val uri = picked ?: run {
+            com.hippo.ehviewer.util.AppLog.i("EXPORT_DIAG", "SAF returned null (cancelled)")
+            return
+        }
+        com.hippo.ehviewer.util.AppLog.i("EXPORT_DIAG", "SAF returned uri=$uri")
         runCatching {
             exportContext.contentResolver.takePersistableUriPermission(
                 uri,
@@ -198,11 +216,13 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
             com.ehviewer.core.export.ConflictPolicy.fromValue(Settings.exportConflictPolicy.value),
         )
         com.hippo.ehviewer.export.ExportWorker.enqueue(exportContext, jobId)
-        android.widget.Toast.makeText(
-            exportContext,
-            "已排队导出 ${items.size} 本，可在「下载设置 → 导出记录」看进度与失败清单",
-            android.widget.Toast.LENGTH_LONG,
-        ).show()
+        withUIContext {
+            android.widget.Toast.makeText(
+                exportContext,
+                "已排队导出 ${items.size} 本，可在「下载设置 → 导出记录」看进度与失败清单",
+                android.widget.Toast.LENGTH_LONG,
+            ).show()
+        }
     }
     DrawerHandle(!selectMode && !searchBarExpanded)
 
@@ -289,6 +309,28 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
             windowInsets = WindowInsets(),
             colors = topBarOnDrawerColor(),
             actions = {
+                // 多选态兜底：FAB 展开列在小屏/手势冲突下可能点不中，顶栏给一个固定的导出入口
+                if (checkedInfoMap.isNotEmpty()) {
+                    IconButton(
+                        onClick = {
+                            val infoList = checkedInfoMap.takeAndClear()
+                            com.hippo.ehviewer.util.AppLog.i("EXPORT_DIAG", "topbar export onClick got=${infoList.size}")
+                            if (infoList.isNotEmpty()) {
+                                launch {
+                                    runCatching { exportSelected(infoList.toList()) }.onFailure {
+                                        com.hippo.ehviewer.util.AppLog.e("EXPORT_DIAG", "topbar export threw", it)
+                                    }
+                                }
+                            }
+                        },
+                        shapes = IconButtonDefaults.shapes(),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Save,
+                            contentDescription = stringResource(com.ehviewer.core.i18n.R.string.export_as_archive),
+                        )
+                    }
+                }
                 if (DownloadsFilterMode.CUSTOM == filterMode) {
                     IconButton(
                         onClick = {
@@ -786,8 +828,12 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
                 list.removeAll(infoList)
             }
             onClick(Icons.Default.Save) {
+                com.hippo.ehviewer.util.AppLog.i("EXPORT_DIAG", "save fab onClick, selected=${checkedInfoMap.size} gids=${checkedInfoMap.keys}")
                 val infoList = checkedInfoMap.takeAndClear()
-                if (infoList.isNotEmpty()) runCatching { exportSelected(infoList.toList()) }
+                com.hippo.ehviewer.util.AppLog.i("EXPORT_DIAG", "after takeAndClear got=${infoList.size}")
+                if (infoList.isNotEmpty()) runCatching {
+                    exportSelected(infoList.toList())
+                }.onFailure { com.hippo.ehviewer.util.AppLog.e("EXPORT_DIAG", "exportSelected threw", it) }
             }
             onClick(Icons.AutoMirrored.Default.DriveFileMove) {
                 val infoList = checkedInfoMap.takeAndClear()
