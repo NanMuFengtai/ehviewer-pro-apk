@@ -109,7 +109,6 @@ class SyncConflictFilterTest {
     }
 
     // ---- 收口 seq 的语义：处理完再同步不重现（2026-12-06 修的 bug） ----
-
     @Test
     fun `本地赢 处理后推的新 op 收口 再同步不重现`() {
         val local = op(seq = 10, dev = "devA", value = "local")
@@ -189,5 +188,58 @@ class SyncConflictFilterTest {
         // 同一个 slot 每个被盖住的异设备 op 各记一条，赢家 seq 一定都是新的那条
         assertTrue(after.conflicts.all { it.winner.seq == newer.seq })
         assertEquals(1, SyncConflictFilter.pending(after.conflicts, resolved).map { it.key }.distinct().size)
+    }
+
+    // ---- 质检那台的数据（2026-12-07）：槽位和 seq 完全一样，pending 必须为空 ----
+
+    @Test
+    fun `记录与赢家槽位seq完全相同时 pending 必须为空`() {
+        // 现场数据：resolved = {"gallery|eh:4382956":100}，冲突 winner = devB@100
+        val winner = op(seq = 100, dev = "devB", key = "eh:4382956", value = "devB 的版本")
+        val loser = op(seq = 99, dev = "devA", key = "eh:4382956", value = "本机旧版本")
+        val conflicts = SyncMerge.merge(listOf(winner, loser), now = 1_000).conflicts
+        val resolved = mapOf("gallery|eh:4382956" to 100L)
+
+        assertTrue(SyncConflictFilter.pending(conflicts, resolved).isEmpty())
+        assertEquals(1, SyncConflictFilter.resolvedCount(conflicts, resolved))
+        // 拼法必须和 snapshot 的 key 一致，否则查不到就被当成没处理过
+        assertEquals("gallery|eh:4382956", SyncConflictFilter.slotOf(conflicts.single()))
+    }
+
+    // ---- 收口记录对齐：处理完之后本机又写了一版（seq 从 N 到 N+1） ----
+
+    @Test
+    fun `reanchor 本机赢家 seq 前进后仍算已处理`() {
+        val c = conflict("eh:4382956", 101, dev = "devA")
+        val resolved = mapOf("gallery|eh:4382956" to 100L)
+        val anchored = SyncConflictFilter.reanchor(resolved, listOf(c), "devA")
+
+        assertEquals(101L, anchored["gallery|eh:4382956"])
+        assertTrue(SyncConflictFilter.pending(listOf(c), anchored).isEmpty())
+    }
+
+    @Test
+    fun `reanchor 远端赢家时不动记录 冲突照旧提示`() {
+        val c = conflict("eh:4382956", 120, dev = "devB")
+        val resolved = mapOf("gallery|eh:4382956" to 100L)
+        val anchored = SyncConflictFilter.reanchor(resolved, listOf(c), "devA")
+
+        assertEquals(resolved, anchored)
+        assertEquals(1, SyncConflictFilter.pending(listOf(c), anchored).size)
+    }
+
+    @Test
+    fun `reanchor 不碰没记过的 slot`() {
+        val c = conflict("eh:4382956", 101, dev = "devA")
+        assertTrue(SyncConflictFilter.reanchor(emptyMap(), listOf(c), "devA").isEmpty())
+        assertEquals(1, SyncConflictFilter.pending(listOf(c), emptyMap()).size)
+    }
+
+    @Test
+    fun `reanchor 没有设备 id 时原样返回`() {
+        val c = conflict("eh:4382956", 101, dev = "devA")
+        val resolved = mapOf("gallery|eh:4382956" to 100L)
+        assertEquals(resolved, SyncConflictFilter.reanchor(resolved, listOf(c), null))
+        assertEquals(resolved, SyncConflictFilter.reanchor(resolved, listOf(c), ""))
     }
 }

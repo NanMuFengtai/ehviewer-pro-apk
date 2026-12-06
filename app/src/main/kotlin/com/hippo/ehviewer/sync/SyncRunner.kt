@@ -68,18 +68,35 @@ object SyncRunner {
         } else {
             runCatching { conflictJson.decodeFromString<Map<String, Long>>(resolvedRaw) }.getOrDefault(emptyMap())
         }
+        if (!resolvedRaw.isNullOrBlank() && resolved.isEmpty()) {
+            // 存着东西却解不出来：收口全部失效，冲突会全部重现，先把原文打出来
+            com.hippo.ehviewer.util.AppLog.e("SYNC", "conflict-resolved decode failed raw=$resolvedRaw")
+        }
+        // 收口记录对齐到「本机自己写下的赢家」：处理完之后本机又写了一版（seq 从 N 变 N+1），
+        // 赢家还是本机的，这条分歧早就处理过了，不该再提示。远端赢了则不动记录。
+        val anchored = SyncConflictFilter.reanchor(resolved, report.conflicts, deviceId)
         // 用户处理过的冲突不再提示；赢家 seq 变了算新分歧，会重新出现
-        val pending = SyncConflictFilter.pending(report.conflicts, resolved)
+        val pending = SyncConflictFilter.pending(report.conflicts, anchored)
         // 诊断：冲突收口对不上的时候，只有把「这次算出来的槽位+赢家 seq」和「记录里的」并排打出来，
         // 才看得出是哪个槽位拼法/seq 漂了（2026-12-07 质检那台就是这个情形）。
         for (conflict in report.conflicts) {
             val slot = SyncConflictFilter.slotOf(conflict)
+            val recorded = anchored[slot]
             com.hippo.ehviewer.util.AppLog.i(
                 "SYNC",
-                "conflict slot=$slot winner=${conflict.winner.dev}@${conflict.winner.seq} resolved=${resolved[slot]} pending=${pending.any { SyncConflictFilter.slotOf(it) == slot }}",
+                buildString {
+                    append("conflict slot=").append(slot)
+                    append(" winner=").append(conflict.winner.dev).append('@').append(conflict.winner.seq)
+                    append(" resolved=").append(recorded)
+                    if (recorded == null && anchored.isNotEmpty()) {
+                        // 记录里没有这个 slot：打印现有 key，直接看出是不是拼法不一致
+                        append(" resolvedKeys=").append(anchored.keys)
+                    }
+                    append(" pending=").append(pending.any { SyncConflictFilter.slotOf(it) == slot })
+                },
             )
         }
-        val keptResolved = SyncConflictFilter.prune(resolved, report.conflicts)
+        val keptResolved = SyncConflictFilter.prune(anchored, report.conflicts)
         Settings.withMutableSnapshot {
             it[Settings.webDavMaxSeq] = report.maxSeq
             it[Settings.webDavLastSyncAt] = Clock.System.now().toEpochMilliseconds()
