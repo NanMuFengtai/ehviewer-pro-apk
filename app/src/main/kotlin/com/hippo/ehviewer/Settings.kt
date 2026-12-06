@@ -282,6 +282,12 @@ object Settings : DataStorePreferences(null) {
 
     /** 自动翻页到最后一页后循环回第一页；默认停止。 */
     val autoPageLoop = boolPref("reader_auto_page_loop", false)
+
+    /**
+     * 读完一话自动进入下一话：翻到末屏后停两秒自动切（期间触摸取消）。
+     * 默认关——多话本的最后一屏常常还有内容，直接跳会打断阅读。
+     */
+    val autoNextChapter = boolPref("reader_auto_next_chapter", false)
     val orientationMode = intPref("pref_default_orientation_type_key", OrientationType.DEFAULT.prefValue)
     val showReaderSeekbar = boolPref("pref_show_reader_seekbar", true)
     val showPageNumber = boolPref("pref_show_page_number_key", true)

@@ -71,12 +71,34 @@ class DownloadChaptersTest {
         assertNull(DownloadChapters.read(root, FileSystemStoreIo(fs)))
     }
 
+    /** 清单里的 `url` 可以是空串：下载页显示只用页数和章节名，不解析地址。 */
+    @Test
+    fun `url 为空串也能读出章节`() {
+        writeChapter(dirName = "01-第一话", chapterId = "1", title = "第一話", pages = 2, url = "")
+        val summary = requireNotNull(DownloadChapters.read(root, FileSystemStoreIo(fs)))
+        assertEquals(1, summary.chapterCount)
+        assertEquals(2, summary.totalPages)
+    }
+
+    /** `chapterId` 必须是**字符串**：写成数字会让整份清单解析失败，卡片就退化成「2P」。 */
+    @Test
+    fun `chapterId 写成数字时清单解析失败`() {
+        val dir = root / "01-第一话"
+        fs.createDirectories(dir)
+        fs.write(dir / DownloadManifests.FILE_NAME) {
+            writeUtf8(
+                """{"version":1,"site":"picacg","galleryId":"5f7a1b2c3d4e5f6a7b8c9d0e","title":"第一話","chapterId":1,"pages":[{"url":"","ext":"jpg"}]}""",
+            )
+        }
+        assertNull(DownloadChapters.read(root, FileSystemStoreIo(fs)))
+    }
+
     @Test
     fun `目录不存在时返回 null`() {
         assertNull(DownloadChapters.read(root / "不存在", FileSystemStoreIo(fs)))
     }
 
-    private fun writeChapter(dirName: String?, chapterId: String?, title: String, pages: Int, ext: String = "jpg") {
+    private fun writeChapter(dirName: String?, chapterId: String?, title: String, pages: Int, ext: String = "jpg", url: String? = null) {
         val dir = if (dirName == null) root else root / dirName
         fs.createDirectories(dir)
         val manifest = DownloadManifest(
@@ -85,7 +107,7 @@ class DownloadChaptersTest {
             title = title,
             chapterId = chapterId,
             pages = (0 until pages).map { index ->
-                ManifestPage(url = "https://example.invalid/${dirName ?: "root"}/$index.$ext", ext = ext)
+                ManifestPage(url = url ?: "https://example.invalid/${dirName ?: "root"}/$index.$ext", ext = ext)
             },
             savedAt = 0,
         )

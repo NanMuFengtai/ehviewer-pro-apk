@@ -39,6 +39,120 @@ class ReaderPagerBoundaryTest {
         assertEquals(20, lastPagerIndex(twoPage = null, pageCount = 21))
     }
 
+    // ---- 读完自动进下一话 ----
+
+    @Test
+    fun autoAdvanceIsOffByDefault() {
+        val pager = TwoPagePager(pageCount = 3, coverAlone = true)
+        assertEquals(
+            false,
+            shouldAutoAdvanceChapter(
+                enabled = false,
+                webtoon = false,
+                hasNextChapter = true,
+                currentPage = 1,
+                pageCount = 3,
+                twoPage = pager,
+            ),
+        )
+    }
+
+    @Test
+    fun autoAdvanceFiresOnLastScreenNotLastPage() {
+        val pager = TwoPagePager(pageCount = 3, coverAlone = true)
+        // 3 页只有 2 屏：停在屏 1 = 末屏，这时该跳；屏 0 不该跳
+        assertEquals(
+            true,
+            shouldAutoAdvanceChapter(
+                enabled = true,
+                webtoon = false,
+                hasNextChapter = true,
+                currentPage = 1,
+                pageCount = 3,
+                twoPage = pager,
+            ),
+        )
+        assertEquals(
+            false,
+            shouldAutoAdvanceChapter(
+                enabled = true,
+                webtoon = false,
+                hasNextChapter = true,
+                currentPage = 0,
+                pageCount = 3,
+                twoPage = pager,
+            ),
+        )
+    }
+
+    @Test
+    fun autoAdvanceSinglePageUsesPageIndex() {
+        assertEquals(
+            true,
+            shouldAutoAdvanceChapter(
+                enabled = true,
+                webtoon = false,
+                hasNextChapter = true,
+                currentPage = 2,
+                pageCount = 3,
+                twoPage = null,
+            ),
+        )
+        assertEquals(
+            false,
+            shouldAutoAdvanceChapter(
+                enabled = true,
+                webtoon = false,
+                hasNextChapter = true,
+                currentPage = 1,
+                pageCount = 3,
+                twoPage = null,
+            ),
+        )
+    }
+
+    @Test
+    fun autoAdvanceStopsOnLastChapterAndWebtoon() {
+        val pager = TwoPagePager(pageCount = 3, coverAlone = true)
+        assertEquals(
+            false,
+            shouldAutoAdvanceChapter(
+                enabled = true,
+                webtoon = false,
+                hasNextChapter = false, // 最后一话：停住
+                currentPage = 1,
+                pageCount = 3,
+                twoPage = pager,
+            ),
+        )
+        assertEquals(
+            false,
+            shouldAutoAdvanceChapter(
+                enabled = true,
+                webtoon = true, // 条漫不参与
+                hasNextChapter = true,
+                currentPage = 3,
+                pageCount = 4,
+                twoPage = null,
+            ),
+        )
+    }
+
+    @Test
+    fun autoAdvanceEmptyBookDoesNotFire() {
+        assertEquals(
+            false,
+            shouldAutoAdvanceChapter(
+                enabled = true,
+                webtoon = false,
+                hasNextChapter = true,
+                currentPage = 0,
+                pageCount = 0,
+                twoPage = null,
+            ),
+        )
+    }
+
     @Test
     fun emptyBookHasNoLastSlot() {
         assertEquals(-1, lastPagerIndex(twoPage = null, pageCount = 0))

@@ -296,6 +296,12 @@ fileIndex，改动比收益大，等 M4 真需要再说。
 
 单测 `DownloadChaptersTest` 5 条（多话解析、标题兜底目录名、缺清单返回 null、单话源不触发、目录不存在）。
 
+**跨话自动衔接（阅读器设置「读完自动进入下一话」，默认关）**：打开后停在末屏 2.1 秒自动切到
+下一话第 1 页，期间任意触摸取消；最后一话停住；单话源无感。边界仍走 `lastPagerIndex`
+（双页按屏，3 页开 coverAlone 的末屏是屏 1），判定抽成 `shouldAutoAdvanceChapter`，
+`ReaderPagerBoundaryTest` 里 5 条钉住（关着不跳、双页按屏、单页按页、最后一话不跳、条漫不参与）。
+切话会重建整个阅读器，话名提示通过 `ReaderChapterHint.pending` 交接给新实例。
+
 ### 7.1 下载页「库里有行、页面却是空的」
 
 下载页的列表不是直接读库，而是 `DownloadManager.downloadInfoList`（启动时 `loadDownloadInfo` 查一次，
