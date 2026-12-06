@@ -1,6 +1,8 @@
 package com.hippo.ehviewer.ios.download
 
-import com.ehviewer.core.source.SourceImage
+import com.ehviewer.core.download.DEFAULT_DOWNLOAD_EXT
+import com.ehviewer.core.download.extension
+import com.ehviewer.core.download.extensionFromUrl
 import com.hippo.ehviewer.ios.net.AppJson
 import com.hippo.ehviewer.ios.net.IosLog
 import kotlinx.serialization.json.JsonArray
@@ -45,6 +47,8 @@ object PagesManifest {
         val site: String,
         val galleryId: String,
         val title: String,
+        /** 多话源的章节 id（Android 的 `DownloadManifest.chapterId`，可选）；单话源为 null。 */
+        val chapterId: String? = null,
         val pages: List<ManifestPage>,
         val savedAt: Long,
     )
@@ -56,8 +60,9 @@ object PagesManifest {
         site: String,
         galleryId: String,
         title: String,
-        pages: List<SourceImage>,
+        pages: List<com.ehviewer.core.download.DownloadPage>,
         savedAt: Long,
+        chapterId: String? = null,
     ) {
         runCatching {
             val root = buildJsonObject {
@@ -65,16 +70,17 @@ object PagesManifest {
                 put("site", site)
                 put("galleryId", galleryId)
                 put("title", title)
+                if (chapterId != null) put("chapterId", chapterId)
                 putJsonArray("pages") {
-                    for (image in pages) {
-                        val url = image.primaryUrl
+                    for (page in pages) {
                         add(
                             buildJsonObject {
-                                put("url", url)
+                                put("url", page.url)
                                 putJsonObject("headers") {
-                                    for ((name, value) in image.headers) put(name, value)
+                                    for ((name, value) in page.headers) put(name, value)
                                 }
-                                put("ext", DownloadLayout.extensionOf(url, image.mimeType))
+                                // 扩展名规则用 core 的：别在 iOS 再写一套（会漂）
+                                put("ext", page.extension())
                             },
                         )
                     }
@@ -102,13 +108,14 @@ object PagesManifest {
             val headers = (page["headers"] as? JsonObject).orEmpty().mapValues { (_, value) ->
                 (value as? JsonPrimitive)?.content.orEmpty()
             }
-            val ext = page["ext"]?.jsonPrimitive?.content ?: DownloadLayout.extensionOf(url)
+            val ext = page["ext"]?.jsonPrimitive?.content ?: extensionFromUrl(url) ?: DEFAULT_DOWNLOAD_EXT
             ManifestPage(url = url, headers = headers, ext = ext)
         }
         Manifest(
             site = root["site"]?.jsonPrimitive?.content.orEmpty(),
             galleryId = root["galleryId"]?.jsonPrimitive?.content.orEmpty(),
             title = root["title"]?.jsonPrimitive?.content.orEmpty(),
+            chapterId = root["chapterId"]?.jsonPrimitive?.content,
             pages = pages,
             savedAt = root["savedAt"]?.jsonPrimitive?.content?.toLongOrNull() ?: 0L,
         )

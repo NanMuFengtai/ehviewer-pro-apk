@@ -178,22 +178,50 @@ object DownloadStore {
     }
 
     /**
-     * 阅读器用：这本下完了吗？下完了返回每页的本地绝对路径（顺序同页表），否则 null。
+     * 阅读器用：这本下完了吗？下完了返回每页的本地绝对路径（阅读顺序），否则 null。
      *
-     * 判断依据是 `pages.json` + 文件是否都在，不看状态位：状态可能是「已完成」但用户删了半本文件，
-     * 也可能是「失败」但因为断点是完整的。
+     * 目录布局照 core 的 [com.ehviewer.core.download.ChapterLayout]：
+     * - 单话源：书名目录里一份 `pages.json`；
+     * - 多话源：每话一个子目录（`01-…`/`02-…`），每话一份 `pages.json`。
+     * 章节顺序优先看清单里的 `chapterId`（数字小的在前），没有就按子目录名排序（补零保证字典序）。
+     * 任一话缺清单或缺页都返回 null —— 宁可整本回网络，也不要半本本地半本远程。
      */
     fun localPages(site: Site, galleryId: String): List<String>? {
-        val dir = dirPathOf(site, galleryId) ?: return null
-        val manifest = PagesManifest.read(dir) ?: return null
+        val base = dirPathOf(site, galleryId) ?: return null
+        val fs = FileSystem.SYSTEM
+        PagesManifest.read(base)?.let { return pathsOf(base, it) }
+
+        val dirs = runCatching { fs.listOrNull(base) }.getOrNull().orEmpty()
+            .filter { dir -> runCatching { fs.metadata(dir).isDirectory }.getOrDefault(false) }
+        if (dirs.isEmpty()) return null
+
+        val manifests = dirs.mapNotNull { dir ->
+            PagesManifest.read(dir)?.let { dir to it }
+        }
+        if (manifests.isEmpty()) return null
+        val ordered = manifests.sortedWith(
+            compareBy(
+                { (_, m) -> m.chapterId?.toIntOrNull() ?: Int.MAX_VALUE },
+                { (dir, _) -> dir.name },
+            ),
+        )
+
+        val all = ArrayList<String>()
+        for ((dir, manifest) in ordered) {
+            all += pathsOf(dir, manifest) ?: return null
+        }
+        return all.takeIf { it.isNotEmpty() }
+    }
+
+    private fun pathsOf(dir: Path, manifest: PagesManifest.Manifest): List<String>? {
         if (manifest.pages.isEmpty()) return null
         val fs = FileSystem.SYSTEM
-        val paths = ArrayList<String>(manifest.pages.size)
+        val out = ArrayList<String>(manifest.pages.size)
         for ((index, page) in manifest.pages.withIndex()) {
             val path = dir / DownloadLayout.pageName(index, page.ext)
             if (!fs.exists(path)) return null
-            paths.add(path.toString())
+            out.add(path.toString())
         }
-        return paths
+        return out
     }
 }

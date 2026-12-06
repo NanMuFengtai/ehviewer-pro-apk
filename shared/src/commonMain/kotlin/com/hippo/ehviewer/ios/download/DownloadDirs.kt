@@ -46,20 +46,4 @@ object DownloadLayout {
         val result = sb.toString().trimEnd(' ', '.')
         return if (result.length <= 180) result else result.substring(0, 180).trimEnd(' ', '.')
     }
-
-    /** 从 URL 推扩展名（htmanga 同一本里 webp/jpg 混排，按页推）。 */
-    fun extensionOf(url: String, mimeType: String? = null): String {
-        mimeType?.substringAfter("image/", "")?.substringBefore(';')?.trim()
-            ?.takeIf { it.isNotEmpty() }?.let { mime ->
-                return when (mime) {
-                    "jpeg" -> "jpg"
-                    "webp", "jpg", "png", "gif", "avif" -> mime
-                    else -> "jpg"
-                }
-            }
-        val tail = url.substringBefore('?').substringAfterLast('/').substringAfterLast('.', "")
-        return tail.lowercase().takeIf { it in setOf("webp", "jpg", "jpeg", "png", "gif", "avif") }
-            ?.let { if (it == "jpeg") "jpg" else it }
-            ?: "jpg"
-    }
 }
