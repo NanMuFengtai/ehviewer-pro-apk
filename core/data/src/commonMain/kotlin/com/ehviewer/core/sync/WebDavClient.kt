@@ -196,43 +196,40 @@ class WebDavClient(
     }
 
     private suspend fun withRetry(action: String, block: suspend () -> DavResponse): DavResponse {
+        val policy = SyncRetry.Policy(maxAttempts = maxAttempts, baseDelayMs = baseDelayMs)
         var attempt = 0
         while (true) {
             try {
                 val response = block()
                 if (response.status == 429) {
-                    if (attempt >= maxAttempts - 1) throw statusException(response, action)
-                    val waitMs = retryAfterMs(response) ?: backoffMs(attempt)
+                    val retryAfter = SyncRetry.parseRetryAfterMs(response.header("Retry-After"), policy)
+                    val waitMs = SyncRetry.delayFor(attempt, retryAfter, policy)
+                        ?: throw statusException(response, action)
                     sleeper(waitMs)
                     attempt++
                     continue
                 }
-                if (response.status in 500..599 && attempt < maxAttempts - 1) {
-                    sleeper(backoffMs(attempt))
+                if (response.status in 500..599) {
+                    // 5xx 用完次数后把最后一次响应交给上层，由 statusException 统一成 SERVER
+                    val waitMs = SyncRetry.delayFor(attempt, null, policy) ?: return response
+                    sleeper(waitMs)
                     attempt++
                     continue
                 }
                 return response
             } catch (e: DavException) {
-                if (!e.retriable || attempt >= maxAttempts - 1) throw e
-                sleeper(backoffMs(attempt))
+                if (!e.retriable) throw e
+                val waitMs = SyncRetry.delayFor(attempt, null, policy) ?: throw e
+                sleeper(waitMs)
                 attempt++
             } catch (e: Throwable) {
                 // 传输层任何异常都收敛成 NETWORK，上层不用逐个 catch IOException 的实现差异
                 val wrapped = DavException(DavException.Kind.NETWORK, null, "网络请求失败（$action）：${e.message}", e)
-                if (attempt >= maxAttempts - 1) throw wrapped
-                sleeper(backoffMs(attempt))
+                val waitMs = SyncRetry.delayFor(attempt, null, policy) ?: throw wrapped
+                sleeper(waitMs)
                 attempt++
             }
         }
-    }
-
-    private fun backoffMs(attempt: Int): Long = baseDelayMs shl attempt
-
-    private fun retryAfterMs(response: DavResponse): Long? {
-        val raw = response.header("Retry-After") ?: return null
-        val seconds = raw.trim().toLongOrNull() ?: return null
-        return (seconds * 1000).coerceIn(0, 60_000)
     }
 
     private fun statusException(response: DavResponse, action: String): DavException = when (response.status) {
