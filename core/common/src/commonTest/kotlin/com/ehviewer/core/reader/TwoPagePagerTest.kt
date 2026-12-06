@@ -1,9 +1,8 @@
-package com.hippo.ehviewer.ui.reader
+package com.ehviewer.core.reader
 
-import com.ehviewer.core.reader.TwoPagePager
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class TwoPagePagerTest {
     @Test
@@ -92,8 +91,8 @@ class TwoPagePagerTest {
                 (0 until 37).forEach { page ->
                     val screen = pager.pageToScreen(page)
                     assertTrue(
-                        "page $page (coverAlone=$coverAlone, reversed=$reversed) 应落在 $screen 屏",
                         page in pager.pagesAt(screen),
+                        "page $page (coverAlone=$coverAlone, reversed=$reversed) 应落在 $screen 屏",
                     )
                 }
             }
@@ -146,8 +145,8 @@ class TwoPagePagerTest {
                 (0 until 18).forEach { page ->
                     val screen = pager.pageToScreen(page)
                     assertTrue(
-                        "恢复第 $page 页后应落在包含它的屏 $screen（coverAlone=$coverAlone, reversed=$reversed）",
                         page in pager.pagesAt(screen),
+                        "恢复第 $page 页后应落在包含它的屏 $screen（coverAlone=$coverAlone, reversed=$reversed）",
                     )
                     // 落库取这一屏逻辑序最靠前的页，反向阅读也不会记到后面那页
                     assertEquals(

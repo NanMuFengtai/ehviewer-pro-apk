@@ -28,12 +28,21 @@ fun TwoPagePagerView(
     pagerState: PagerState,
     pages: List<PageRef>,
     pager: TwoPagePager,
+    reversed: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    HorizontalPager(state = pagerState, modifier = modifier.fillMaxSize()) { screen ->
+    HorizontalPager(
+        state = pagerState,
+        // 反向阅读时整个 pager 从右往左翻
+        reverseLayout = reversed,
+        modifier = modifier.fillMaxSize(),
+    ) { screen ->
         val indices = pager.pagesAt(screen)
+        // pagesAt 按「阅读顺序」给出（先读的在前）；屏幕上要按视觉左右摆：
+        // 正常模式先读的在左，反向模式先读的在右 —— 所以反向时把视觉顺序倒过来
+        val visual = if (reversed) indices.reversed() else indices
         Row(modifier = Modifier.fillMaxSize().background(Color(0xFF111111))) {
-            indices.forEach { index ->
+            visual.forEach { index ->
                 Box(
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                     contentAlignment = Alignment.Center,

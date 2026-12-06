@@ -1,12 +1,10 @@
-package com.hippo.ehviewer.ui.reader
+package com.ehviewer.core.reader
 
-import com.ehviewer.core.reader.AutoPageController
-import com.ehviewer.core.reader.TwoPagePager
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
-import org.junit.Test
 
 class AutoPageControllerTest {
     @Test

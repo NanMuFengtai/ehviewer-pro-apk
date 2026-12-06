@@ -186,16 +186,18 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
         searchSeq += 1
     }
 
-    // DSH_SMOKE_ROUTE=hitomi-read / -2page / -autoplay：直接拉详情再进阅读器
+    // DSH_SMOKE_ROUTE=hitomi-read / -2page / -2page-rtl / -autoplay：直接拉详情再进阅读器
     LaunchedEffect(route) {
-        if (route != "hitomi-read" && route != "hitomi-read-2page" && route != "hitomi-autoplay") {
+        if (route !in setOf("hitomi-read", "hitomi-read-2page", "hitomi-read-2page-rtl", "hitomi-autoplay")) {
             return@LaunchedEffect
         }
         when (route) {
-            // 双页：横向 + 双页，用来截图一屏两页和进度对齐
-            "hitomi-read-2page" -> {
+            // 双页：横向 + 双页，用来截图一屏两页和进度对齐；
+            // -rtl 变体开「双页反向」，用来对比屏内左右顺序
+            "hitomi-read-2page", "hitomi-read-2page-rtl" -> {
                 ReaderPrefs.horizontal = true
                 ReaderPrefs.twoPage = true
+                ReaderPrefs.twoPageReversed = route == "hitomi-read-2page-rtl"
                 ReaderPrefs.autoPage = false
                 // 把进度预置到第 3 页（逻辑页 2）：双页模式下第 0 屏是封面单独一屏，
                 // 开局落在第 2 屏才能截到「一屏两页」。

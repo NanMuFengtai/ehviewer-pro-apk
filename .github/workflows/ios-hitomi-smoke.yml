@@ -116,6 +116,8 @@ jobs:
           # 双页：同一路由跑两次，第二次应停在同一屏（进度对齐）
           shoot hitomi-read-2page hitomi-2page 45
           shoot hitomi-read-2page hitomi-2page-again 45
+          # 双页反向：屏内先读的页应该在右边（对比 hitomi-2page.png 的左右顺序）
+          shoot hitomi-read-2page-rtl hitomi-2page-rtl 45
 
           # 自动翻页：间隔 3 秒，隔 8s / 18s 各截一张，页码应该往前走
           echo "--- launch route=hitomi-autoplay ---"

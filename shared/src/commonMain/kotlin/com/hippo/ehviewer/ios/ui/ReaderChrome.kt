@@ -99,6 +99,8 @@ fun ReaderSettingsDialog(
     onHorizontal: (Boolean) -> Unit,
     twoPage: Boolean,
     onTwoPage: (Boolean) -> Unit,
+    twoPageReversed: Boolean,
+    onTwoPageReversed: (Boolean) -> Unit,
     autoPage: Boolean,
     onAutoPage: (Boolean) -> Unit,
     autoInterval: Int,
@@ -111,6 +113,8 @@ fun ReaderSettingsDialog(
     onBrightnessValue: (Float) -> Unit,
     tapPreset: TapPreset,
     onTapPreset: (TapPreset) -> Unit,
+    tapInvert: TapInvert,
+    onTapInvert: (TapInvert) -> Unit,
     onDismiss: () -> Unit,
 ) {
     AlertDialog(
@@ -124,6 +128,9 @@ fun ReaderSettingsDialog(
             ) {
                 SwitchRow("横向翻页", horizontal, onToggle = onHorizontal)
                 SwitchRow("双页（仅横向）", twoPage && horizontal, enabled = horizontal, onToggle = onTwoPage)
+                if (twoPage && horizontal) {
+                    SwitchRow("双页反向（从右往左）", twoPageReversed, onToggle = onTwoPageReversed)
+                }
                 SwitchRow("自动翻页", autoPage, onToggle = onAutoPage)
                 if (autoPage) {
                     Text(
@@ -160,6 +167,20 @@ fun ReaderSettingsDialog(
                             onClick = { onTapPreset(preset) },
                             enabled = preset != tapPreset,
                         ) { Text(preset.label(), style = MaterialTheme.typography.labelSmall) }
+                    }
+                }
+                Text(
+                    "点按反向：${tapInvert.label()}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TapInvert.entries.forEach { mode ->
+                        TextButton(
+                            onClick = { onTapInvert(mode) },
+                            enabled = mode != tapInvert,
+                        ) { Text(mode.label(), style = MaterialTheme.typography.labelSmall) }
                     }
                 }
             }
