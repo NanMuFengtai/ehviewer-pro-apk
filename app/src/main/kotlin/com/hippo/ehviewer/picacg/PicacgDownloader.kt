@@ -55,9 +55,8 @@ data class PicacgDownloadPlan(
  * 为什么一本一任务：一话一任务会让下载页出现「一本 12 话 = 12 张卡」，多选、批量、导出全乱；
  * 章节目录就是任务内的分段，进度按「几/几话」显示。
  *
- * 取页顺序：先一次不带 chapter 的 `detail`（拿章节表 + 第 1 话页），再逐话 `detail(id, order)`。
- * 每话那次 `detail` 顺带会拉一次相关推荐（`PicacgSource.detail` 里的容错逻辑），
- * 属于已知的多余请求，等 core 暴露「只取页表」的入口再省掉。
+ * 取页顺序：先一次不带 chapter 的 `detail`（拿章节表 + 第 1 话页），再逐话 `detail(id, order)`；
+ * 两次都传 `includeRelated = false`，不再多打每话那次 `/recommendation`。
  */
 class PicacgDownloader(
     private val source: () -> PicacgSource = { PicacgRepository.source() },
@@ -69,7 +68,7 @@ class PicacgDownloader(
      */
     suspend fun plan(galleryId: String): PicacgDownloadPlan {
         val src = source()
-        val first = src.detail(galleryId)
+        val first = src.detail(galleryId, includeRelated = false)
         val galleryTitle = first.gallery.title
 
         // 没有章节表：当单话本，第 1 话就是整本
@@ -100,7 +99,7 @@ class PicacgDownloader(
             val pages = if (order == 1) {
                 first.pages
             } else {
-                runCatching { src.detail(galleryId, chapter.id).pages }
+                runCatching { src.detail(galleryId, chapter.id, includeRelated = false).pages }
                     .getOrElse { error ->
                         skipped += PicacgSkippedChapter(order, title, picacgErrorText(error))
                         continue

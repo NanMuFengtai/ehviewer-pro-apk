@@ -43,6 +43,8 @@ class PicacgDownloaderTest {
         val secondPages = http.paths.indexOfFirst { it.contains("/order/2/pages") }
         assertTrue("第 2 话必须排在第 1 话之后取", secondPages > firstPages)
         assertEquals("第 1 话只取一次（复用 detail 带回的页）", 1, http.paths.count { it.contains("/order/1/pages") })
+        // includeRelated = false：下载取页不该顺带拉相关推荐（一本 12 话就是 12 次白请求）
+        assertTrue("下载时不该请求 recommendation：${http.paths}", http.paths.none { it.contains("recommendation") })
     }
 
     @Test
