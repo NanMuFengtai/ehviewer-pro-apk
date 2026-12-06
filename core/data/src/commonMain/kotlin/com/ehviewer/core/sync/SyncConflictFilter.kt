@@ -64,8 +64,7 @@ object SyncConflictFilter {
      *   就传新 op 的 seq；保留远端（或者本地本来就是赢家、不重推）就传当前赢家的 seq。
      *   故意不给默认值：默认成「当前赢家」正是上一版的 bug，让调用点必须显式想一次。
      */
-    fun markResolved(resolved: Map<String, Long>, conflict: SyncConflict, seq: Long): Map<String, Long> =
-        resolved + (slotOf(conflict) to seq)
+    fun markResolved(resolved: Map<String, Long>, conflict: SyncConflict, seq: Long): Map<String, Long> = resolved + (slotOf(conflict) to seq)
 
     /**
      * 清理已经不可能再出现的记录：只保留当前冲突集里还存在的 slot。

@@ -22,6 +22,7 @@ import androidx.room.useWriterConnection
 import arrow.fx.coroutines.resource
 import arrow.fx.coroutines.resourceScope
 import com.ehviewer.core.data.model.asEntity
+import com.ehviewer.core.data.model.mergedGidText
 import com.ehviewer.core.database.EhDatabase
 import com.ehviewer.core.database.Schema17to18
 import com.ehviewer.core.database.Schema23to24
@@ -165,6 +166,8 @@ object EhDB {
         val dao = db.galleryDao()
         dao.load(galleryInfo.site, galleryInfo.gid)?.let { existing ->
             galleryInfo.localFavorited = existing.localFavorited
+            // 快照不带 gidText（历史/收藏/同步的旧 payload），不能把库里 picacg 的完整 id 洗成 NULL
+            galleryInfo.gidText = mergedGidText(galleryInfo.gidText, existing.gidText)
         }
         dao.upsert(galleryInfo)
     }
@@ -401,7 +404,13 @@ object EhDB {
 
     suspend fun syncProgressRows() = db.progressDao().list()
 
-    suspend fun syncUpsertGallery(entity: GalleryEntity) = db.galleryDao().upsert(entity)
+    suspend fun syncUpsertGallery(entity: GalleryEntity) {
+        val dao = db.galleryDao()
+        // WebDAV 拉回来的 gallery 是同一条记录的另一个快照：gidText 缺失时保留本地的
+        val existing = dao.load(entity.site, entity.gid)?.gidText
+        entity.gidText = mergedGidText(entity.gidText, existing)
+        dao.upsert(entity)
+    }
 
     suspend fun syncGalleryExists(site: String, gid: Long): Boolean = db.galleryDao().load(site, gid) != null
 

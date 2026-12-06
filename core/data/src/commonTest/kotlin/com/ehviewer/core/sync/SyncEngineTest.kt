@@ -140,12 +140,11 @@ class SyncEngineTest {
         // 于是每轮同步都把同一批记录重推一遍，seq 一路涨（设备上抓到「固定推 53 条」）。
         val dav = InMemoryDav()
         val source = object : SyncSource, SyncSink {
-            override suspend fun snapshot(entity: String): Map<String, Map<String, Any?>> =
-                if (entity == SyncEntity.GALLERY) {
-                    mapOf("gallery|eh:500" to mapOf("title" to "标题", "titleJpn" to null, "rating" to 4.5f))
-                } else {
-                    emptyMap()
-                }
+            override suspend fun snapshot(entity: String): Map<String, Map<String, Any?>> = if (entity == SyncEntity.GALLERY) {
+                mapOf("gallery|eh:500" to mapOf("title" to "标题", "titleJpn" to null, "rating" to 4.5f))
+            } else {
+                emptyMap()
+            }
 
             override suspend fun apply(entity: String, live: Map<String, SyncOp>, tombstones: Map<String, SyncOp>) = Unit
         }
