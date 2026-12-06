@@ -118,7 +118,7 @@ suspend fun startDownload(forceDefault: Boolean, vararg galleryInfos: BaseGaller
     if (isAtLeastT) {
         requestPermission(Manifest.permission.POST_NOTIFICATIONS)
     }
-    val (toStart, toAdd) = galleryInfos.partition { DownloadManager.containDownloadInfo(it.gid) }
+    val (toStart, toAdd) = galleryInfos.partition { DownloadManager.containDownloadInfo(it.site, it.gid) }
     if (toStart.isNotEmpty()) {
         val list = toStart.mapToLongArray(GalleryInfo::gid)
         DownloadService.startRangeDownload(list)
@@ -309,7 +309,7 @@ private fun navToReader(args: ReaderScreenArgs) = nav.navigate(ReaderScreenDesti
 
 context(_: DialogState, _: MainActivity, _: DestinationsNavigator)
 suspend fun doGalleryInfoAction(info: BaseGalleryInfo) {
-    val downloaded = DownloadManager.getDownloadState(info.gid) != DownloadInfo.STATE_INVALID
+    val downloaded = DownloadManager.getDownloadState(info.site, info.gid) != DownloadInfo.STATE_INVALID
     val favorited = info.favoriteSlot in 0..9 || info.localFavorited
     val items = buildList {
         add(Icons.AutoMirrored.Default.MenuBook to R.string.read)
@@ -425,7 +425,7 @@ suspend fun showMoveDownloadLabel(info: GalleryInfo) {
         }
     }
     val selected = awaitSelectItem(labels, R.string.download_move_dialog_title)
-    val downloadInfo = DownloadManager.getDownloadInfo(info.gid) ?: return
+    val downloadInfo = DownloadManager.getDownloadInfo(info.site, info.gid) ?: return
     val label = if (selected == 0) null else labels[selected]
     DownloadManager.changeLabel(listOf(downloadInfo), label)
 }

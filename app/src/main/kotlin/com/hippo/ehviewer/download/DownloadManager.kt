@@ -34,12 +34,14 @@ import com.ehviewer.core.data.model.toEntitySnapshot
 import com.ehviewer.core.database.model.DownloadArtist
 import com.ehviewer.core.database.model.DownloadInfo
 import com.ehviewer.core.database.model.DownloadLabel
+import com.ehviewer.core.download.DownloadKeys
 import com.ehviewer.core.files.delete
 import com.ehviewer.core.files.find
 import com.ehviewer.core.files.toOkioPath
 import com.ehviewer.core.files.toUri
 import com.ehviewer.core.model.BaseGalleryInfo
 import com.ehviewer.core.model.GalleryInfo
+import com.ehviewer.core.model.SiteKey
 import com.ehviewer.core.util.logcat
 import com.ehviewer.core.util.mapNotNull
 import com.hippo.ehviewer.EhDB
@@ -84,10 +86,17 @@ object DownloadManager : CoroutineScope {
         get() = allInfoList
 
     // All download info map
-    // TODO(数据层 M5)：key 只用了 gid，等别的站点也落盘下载时会串。
-    //  下载侧目前只服务 E 站（其余站点各有一套下载实现），所以这轮先不动签名，
-    //  等 WebDAV/多站下载一起改成 site:gid。
-    private val mAllInfoMap = java.util.concurrent.ConcurrentHashMap(allInfoList.associateBy { it.gid })
+    //
+    // key 是 `site:gid`：七个下载相关的表在 M0 就改成了 (SITE, GID) 复合主键，
+    // 但内存索引一直只按 gid 存。两个站点出现同一个 gid 时（hiro... hitomi 和 E 站撞号
+    // 是迟早的事），后落库的那条会把前一条从索引里顶掉：下载页少一本、状态读错、
+    // 导出可能导错文件。这里统一按 site:gid 索引，老调用走 E 站兼容重载。
+    private val mAllInfoMap = java.util.concurrent.ConcurrentHashMap(allInfoList.associateBy { downloadKey(it) })
+
+    /** 下载索引的 key。两站同 gid 必须能同时存在，key 规则见 [DownloadKeys]。 */
+    private fun downloadKey(site: String, gid: Long) = DownloadKeys.of(site, gid)
+
+    private fun downloadKey(info: DownloadInfo) = downloadKey(info.site, info.gid)
 
     // All labels without default label
     // Create the SnapshotStateList first in case the database query is time-consuming
@@ -165,14 +174,23 @@ object DownloadManager : CoroutineScope {
         return labelList.any { it.label == label }
     }
 
-    fun containDownloadInfo(gid: Long) = mAllInfoMap.containsKey(gid)
+    fun containDownloadInfo(site: String, gid: Long) = mAllInfoMap.containsKey(downloadKey(site, gid))
 
-    fun getDownloadInfo(gid: Long) = mAllInfoMap[gid]
+    /** @deprecated 只在 E 站的上下文中安全；新代码用带 site 的重载。 */
+    fun containDownloadInfo(gid: Long) = containDownloadInfo(SiteKey.EH, gid)
 
-    fun getDownloadState(gid: Long): Int {
-        val info = mAllInfoMap[gid]
+    fun getDownloadInfo(site: String, gid: Long) = mAllInfoMap[downloadKey(site, gid)]
+
+    /** @deprecated 只在 E 站的上下文中安全；新代码用带 site 的重载。 */
+    fun getDownloadInfo(gid: Long) = getDownloadInfo(SiteKey.EH, gid)
+
+    fun getDownloadState(site: String, gid: Long): Int {
+        val info = mAllInfoMap[downloadKey(site, gid)]
         return info?.state ?: DownloadInfo.STATE_INVALID
     }
+
+    /** @deprecated 只在 E 站的上下文中安全；新代码用带 site 的重载。 */
+    fun getDownloadState(gid: Long) = getDownloadState(SiteKey.EH, gid)
 
     fun setDownloadListener(listener: DownloadListener?) {
         this.listener.set(listener)
@@ -227,13 +245,14 @@ object DownloadManager : CoroutineScope {
     }
 
     suspend fun startDownload(galleryInfo: BaseGalleryInfo, label: String?) = command {
-        if (mCurrentTask?.gid == galleryInfo.gid) {
+        if (mCurrentTask?.gid == galleryInfo.gid && mCurrentTask?.site == galleryInfo.site) {
             // It is current task
             return@command
         }
 
         // Check in download list
-        var info = mAllInfoMap[galleryInfo.gid]
+        val key = downloadKey(galleryInfo.site, galleryInfo.gid)
+        var info = mAllInfoMap[key]
         if (info != null) { // Get it in download list
             if (info.state != DownloadInfo.STATE_WAIT) {
                 // Set state DownloadInfo.STATE_WAIT
@@ -256,7 +275,7 @@ object DownloadManager : CoroutineScope {
             sortMutex.withLock {
                 allInfoList.insertWith(info, sortMode.comparator())
             }
-            mAllInfoMap[galleryInfo.gid] = info
+            mAllInfoMap[key] = info
 
             // Add to wait list
             mWaitList.add(info)
@@ -271,8 +290,11 @@ object DownloadManager : CoroutineScope {
         }
     }
 
-    suspend fun startRangeDownload(gidList: LongArray) = command {
-        val updateList = gidList.distinct().mapNotNull { mAllInfoMap[it] }
+    /**
+     * 继续下载一批。按 site:gid 匹配，两站同 gid 不会互相触发。
+     */
+    suspend fun startRangeDownload(infoList: List<DownloadInfo>) = command {
+        val updateList = infoList.distinctBy { downloadKey(it) }.mapNotNull { mAllInfoMap[downloadKey(it)] }
             .filter {
                 when (it.state) {
                     DownloadInfo.STATE_NONE, DownloadInfo.STATE_FAILED, DownloadInfo.STATE_FINISH -> true
@@ -290,22 +312,37 @@ object DownloadManager : CoroutineScope {
         }
     }
 
-    @Stable
-    @Composable
-    fun collectDownloadState(gid: Long): State<Int> = remember {
-        notifyFlow.transform { if (it.gid == gid) emit(getDownloadState(gid)) }
-    }.collectAsState(getDownloadState(gid))
+    /** @deprecated 只按 gid 找，多站会串；新代码传 [startRangeDownload] 的 DownloadInfo 重载。 */
+    suspend fun startRangeDownload(gidList: LongArray) = startRangeDownload(
+        gidList.distinct().mapNotNull { getDownloadInfo(SiteKey.EH, it) },
+    )
 
     @Stable
     @Composable
-    fun collectContainDownloadInfo(gid: Long): State<Boolean> = remember {
-        notifyFlow.transform { if (it.gid == gid) emit(containDownloadInfo(gid)) }
-    }.collectAsState(containDownloadInfo(gid))
+    fun collectDownloadState(site: String, gid: Long): State<Int> = remember(site, gid) {
+        notifyFlow.transform { if (it.site == site && it.gid == gid) emit(getDownloadState(site, gid)) }
+    }.collectAsState(getDownloadState(site, gid))
+
+    /** @deprecated 只对 E 站正确；新代码用带 site 的重载。 */
+    @Stable
+    @Composable
+    fun collectDownloadState(gid: Long): State<Int> = collectDownloadState(SiteKey.EH, gid)
+
+    @Stable
+    @Composable
+    fun collectContainDownloadInfo(site: String, gid: Long): State<Boolean> = remember(site, gid) {
+        notifyFlow.transform { if (it.site == site && it.gid == gid) emit(containDownloadInfo(site, gid)) }
+    }.collectAsState(containDownloadInfo(site, gid))
+
+    /** @deprecated 只对 E 站正确；新代码用带 site 的重载。 */
+    @Stable
+    @Composable
+    fun collectContainDownloadInfo(gid: Long): State<Boolean> = collectContainDownloadInfo(SiteKey.EH, gid)
 
     @Stable
     @Composable
     inline fun <T> updatedDownloadInfo(info: DownloadInfo, crossinline transform: @DisallowComposableCalls DownloadInfo.() -> T): T = remember {
-        notifyFlow.transform { if (it.gid == info.gid) emit(transform(it)) }
+        notifyFlow.transform { if (it.site == info.site && it.gid == info.gid) emit(transform(it)) }
     }.collectAsState(transform(info)).value
 
     suspend fun startAllDownload() = command {
@@ -329,7 +366,7 @@ object DownloadManager : CoroutineScope {
     }
 
     suspend fun addDownload(downloadInfoList: List<DownloadInfo>) = command {
-        val imported = downloadInfoList.distinctBy { it.gid }.filterNot { containDownloadInfo(it.gid) }.map { info ->
+        val imported = downloadInfoList.distinctBy { downloadKey(it) }.filterNot { containDownloadInfo(it.site, it.gid) }.map { info ->
             val state = when (info.state) {
                 DownloadInfo.STATE_WAIT, DownloadInfo.STATE_DOWNLOAD -> DownloadInfo.STATE_NONE
                 else -> info.state
@@ -345,7 +382,7 @@ object DownloadManager : CoroutineScope {
         for (info in imported) {
             persistence.execute { EhDB.importDownloadWithArtists(info) }
             sortMutex.withLock { allInfoList.insertWith(info, comparator) }
-            mAllInfoMap[info.gid] = info
+            mAllInfoMap[downloadKey(info)] = info
         }
     }
 
@@ -360,7 +397,7 @@ object DownloadManager : CoroutineScope {
     }
 
     suspend fun restoreDownload(galleryInfo: BaseGalleryInfo, dirname: String) = command {
-        if (containDownloadInfo(galleryInfo.gid)) return@command
+        if (containDownloadInfo(galleryInfo.site, galleryInfo.gid)) return@command
         val info = DownloadInfo(galleryInfo.asEntity(), dirname)
         info.state = DownloadInfo.STATE_NONE
         info.archiving = false
@@ -369,7 +406,7 @@ object DownloadManager : CoroutineScope {
         sortMutex.withLock {
             allInfoList.insertWith(info, sortMode.comparator())
         }
-        mAllInfoMap[galleryInfo.gid] = info
+        mAllInfoMap[downloadKey(galleryInfo.site, galleryInfo.gid)] = info
 
         // Save to
         saveNew(info)
@@ -378,8 +415,17 @@ object DownloadManager : CoroutineScope {
         mutableNotifyFlow.emit(info)
     }
 
+    suspend fun stopDownload(site: String, gid: Long) = command {
+        val info = stopDownloadInternal(downloadKey(site, gid))
+        if (info != null) {
+            mutableNotifyFlow.emit(info)
+            ensureDownload()
+        }
+    }
+
+    /** @deprecated 只对 E 站正确；多站时用带 site 的重载。 */
     suspend fun stopDownload(gid: Long) = command {
-        val info = stopDownloadInternal(gid)
+        val info = stopDownloadInternal(downloadKey(SiteKey.EH, gid))
         if (info != null) {
             // Update listener
             mutableNotifyFlow.emit(info)
@@ -388,17 +434,22 @@ object DownloadManager : CoroutineScope {
         }
     }
 
-    suspend fun stopRangeDownload(gidList: LongArray) = command {
-        stopRangeDownloadInternal(gidList)
+    suspend fun stopRangeDownload(infoList: List<DownloadInfo>) = command {
+        stopRangeDownloadInternal(infoList.map { downloadKey(it) }.toSet())
 
         // Update listener
-        gidList.mapNotNull { mAllInfoMap[it] }.forEach {
+        infoList.distinctBy { downloadKey(it) }.mapNotNull { mAllInfoMap[downloadKey(it)] }.forEach {
             mutableNotifyFlow.emit(it)
         }
 
         // Ensure download
         ensureDownload()
     }
+
+    /** @deprecated 只按 gid 找，多站会串；新代码传 DownloadInfo 重载。 */
+    suspend fun stopRangeDownload(gidList: LongArray) = stopRangeDownload(
+        gidList.distinct().mapNotNull { getDownloadInfo(SiteKey.EH, it) },
+    )
 
     suspend fun stopAllDownload() = command { stopAllDownloadOwned() }
 
@@ -422,9 +473,12 @@ object DownloadManager : CoroutineScope {
         }
     }
 
-    suspend fun deleteDownload(gid: Long, deleteFiles: Boolean = false) = command {
-        stopDownloadInternal(gid)
-        val info = mAllInfoMap[gid]
+    /** @deprecated 只对 E 站正确；多站时用带 site 的重载。 */
+    suspend fun deleteDownload(gid: Long, deleteFiles: Boolean = false) = deleteDownload(SiteKey.EH, gid, deleteFiles)
+
+    suspend fun deleteDownload(site: String, gid: Long, deleteFiles: Boolean = false) = command {
+        stopDownloadInternal(downloadKey(site, gid))
+        val info = mAllInfoMap[downloadKey(site, gid)]
         if (info != null) {
             // Remove from DB
             persist { EhDB.removeDownloadInfo(info) }
@@ -433,7 +487,7 @@ object DownloadManager : CoroutineScope {
             sortMutex.withLock {
                 allInfoList.remove(info)
             }
-            mAllInfoMap.remove(info.gid)
+            mAllInfoMap.remove(downloadKey(info))
 
             // Update listener
             mutableNotifyFlow.emit(info)
@@ -450,10 +504,15 @@ object DownloadManager : CoroutineScope {
         }
     }
 
-    suspend fun deleteRangeDownload(gidList: LongArray) = command {
-        stopRangeDownloadInternal(gidList)
-        val list = gidList.mapNotNull { gid ->
-            mAllInfoMap.remove(gid)
+    /** @deprecated 只对 E 站正确；多站时传 DownloadInfo 列表。 */
+    suspend fun deleteRangeDownload(gidList: LongArray) = deleteRangeDownload(
+        gidList.distinct().mapNotNull { getDownloadInfo(SiteKey.EH, it) },
+    )
+
+    suspend fun deleteRangeDownload(infoList: List<DownloadInfo>) = command {
+        stopRangeDownloadInternal(infoList.map { downloadKey(it) }.toSet())
+        val list = infoList.distinctBy { downloadKey(it) }.mapNotNull { info ->
+            mAllInfoMap.remove(downloadKey(info))
         }
         persist { EhDB.removeDownloadInfo(list) }
         sortMutex.withLock {
@@ -478,16 +537,16 @@ object DownloadManager : CoroutineScope {
     // Update in DB
     // Update listener
     // No ensureDownload
-    private suspend fun stopDownloadInternal(gid: Long): DownloadInfo? {
+    private suspend fun stopDownloadInternal(key: String): DownloadInfo? {
         // Check current task
-        if (mCurrentTask?.gid == gid) {
+        if (mCurrentTask?.let { downloadKey(it) } == key) {
             // Stop current
             return stopCurrentDownloadInternal()
         }
         val iterator = mWaitList.iterator()
         while (iterator.hasNext()) {
             val info = iterator.next()
-            if (info.gid == gid) {
+            if (downloadKey(info) == key) {
                 // Remove from wait list
                 iterator.remove()
                 // Update state
@@ -531,15 +590,16 @@ object DownloadManager : CoroutineScope {
 
     // Update in DB
     // Update mDownloadListener
-    private suspend fun stopRangeDownloadInternal(gidList: LongArray) {
-        // Two way
-        if (gidList.size < mWaitList.size) {
-            for (element in gidList) {
+    private suspend fun stopRangeDownloadInternal(keys: Set<String>) {
+        // Two way：要停的少就逐个找，多就把等待队列扫一遍
+        if (keys.size < mWaitList.size) {
+            for (element in keys) {
                 stopDownloadInternal(element)
             }
         } else {
             // Check current task
-            if (mCurrentTask != null && gidList.contains(mCurrentTask!!.gid)) {
+            val current = mCurrentTask
+            if (current != null && downloadKey(current) in keys) {
                 // Stop current
                 stopCurrentDownloadInternal()
             }
@@ -549,7 +609,7 @@ object DownloadManager : CoroutineScope {
             val iterator = mWaitList.iterator()
             while (iterator.hasNext()) {
                 val info = iterator.next()
-                if (gidList.contains(info.gid)) {
+                if (downloadKey(info) in keys) {
                     // Remove from wait list
                     iterator.remove()
                     // Update state

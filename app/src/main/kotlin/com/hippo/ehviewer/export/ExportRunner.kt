@@ -99,7 +99,7 @@ object ExportRunner {
             queue.markFailed(gid, ExportReason.NO_DIRNAME)
             return
         }
-        val info = DownloadManager.getDownloadInfo(gid)
+        val info = DownloadManager.getDownloadInfo(item.site, gid)
         if (info == null) {
             queue.markFailed(gid, ExportReason.NO_SOURCE)
             return
