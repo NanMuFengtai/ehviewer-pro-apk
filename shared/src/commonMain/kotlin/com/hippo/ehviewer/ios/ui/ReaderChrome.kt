@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -44,12 +46,63 @@ fun ReaderBottomBar(
     autoSupported: Boolean,
     onToggleAuto: () -> Unit,
     onOpenSettings: () -> Unit,
+    /** 多话本的章节名（按顺序）；单话本传空列表，不显示章节行。 */
+    chapterTitles: List<String> = emptyList(),
+    currentChapter: Int = 0,
+    onSelectChapter: ((Int) -> Unit)? = null,
+    /** 当前话还有下一话、且已经翻到本话最后一屏时给「下一話」入口。 */
+    hasNextChapter: Boolean = false,
+    onNextChapter: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     Surface(
         color = Color(0xFF1C1C1C).copy(alpha = 0.94f),
         modifier = modifier.fillMaxWidth(),
     ) {
+        Column {
+        if (chapterTitles.size > 1) {
+            // 章节行：共 N 話 + 每话一个 chip，当前话高亮；点 chip 直接跳话
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    "共 ${chapterTitles.size} 話",
+                    color = Color(0xFFB0B0B0),
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                )
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    itemsIndexed(chapterTitles) { index, name ->
+                        val selected = index == currentChapter
+                        Surface(
+                            color = if (selected) Color(0xFF3C6E8F) else Color(0xFF2A2A2A),
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .clickable(enabled = onSelectChapter != null) {
+                                    onSelectChapter?.invoke(index)
+                                },
+                        ) {
+                            Text(
+                                text = "${index + 1}. ${name.ifBlank { "第 ${index + 1} 話" }}",
+                                color = if (selected) Color.White else Color(0xFFCCCCCC),
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                }
+                if (hasNextChapter && onNextChapter != null) {
+                    TextButton(onClick = onNextChapter) { Text("下一話", color = Color(0xFF7FB3D5)) }
+                }
+            }
+        }
         Row(
             modifier = Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -88,6 +141,7 @@ fun ReaderBottomBar(
                     tint = Color(0xFFDDDDDD),
                 )
             }
+        }
         }
     }
 }

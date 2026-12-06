@@ -68,6 +68,7 @@ import com.ehviewer.core.source.SourceQuery
 import com.ehviewer.core.source.search.QueryMapping
 import com.ehviewer.core.source.search.ResearchSource
 import com.hippo.ehviewer.ios.download.CbzExporter
+import com.hippo.ehviewer.ios.download.ChapterFixture
 import com.hippo.ehviewer.ios.download.CbzShare
 import com.hippo.ehviewer.ios.download.DownloadState
 import com.hippo.ehviewer.ios.download.DownloadStore
@@ -110,6 +111,9 @@ sealed interface Screen {
         val id: Long,
         val title: String,
         val pages: List<PageRef>,
+        /** 多话本：当前第几话（0 基）与章节名；单话本留空。 */
+        val chapterIndex: Int = 0,
+        val chapterTitles: List<String> = emptyList(),
     ) : Screen
 
     data object Login : Screen
@@ -449,6 +453,41 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
         screen = Screen.Downloads(Site.HITOMI)
     }
 
+    // 多话章节跳转（M5）：iOS 没有 picacg 源，用构造目录验 —— 把已下载的 6 页拆成两话各 3 页。
+    // 四条路由分别验：章节行 / 末页「下一話」/ 切到第二话 / 双页按屏判末屏。
+    LaunchedEffect(route) {
+        if (route !in setOf("multi-chapter", "multi-chapter-end", "multi-chapter-2", "multi-chapter-2page")) {
+            return@LaunchedEffect
+        }
+        val chapters = ensureTwoChapterFixture() ?: return@LaunchedEffect
+        val index = if (route == "multi-chapter-2") 1 else 0
+        ReaderPrefs.horizontal = true
+        ReaderPrefs.autoPage = false
+        if (route == "multi-chapter-2page") {
+            // 双页 + 首页单独一屏：3 页 = 两屏（[1] / [2,3]），第 2 页落在末屏
+            ReaderPrefs.twoPage = true
+            ReaderPrefs.twoPageReversed = false
+            ReadProgress.write(Site.HITOMI, SMOKE_CHAPTER_ID.toLong(), 1, chapter = 0)
+        } else {
+            ReaderPrefs.twoPage = false
+            val page = when (route) {
+                // 末页：3 页本的最后一页
+                "multi-chapter-end" -> 2
+                else -> 0
+            }
+            ReadProgress.write(Site.HITOMI, SMOKE_CHAPTER_ID.toLong(), page, chapter = index)
+        }
+        val refs = chapterReaderPages(Site.HITOMI, SMOKE_CHAPTER_ID, index) ?: return@LaunchedEffect
+        screen = Screen.Reader(
+            site = Site.HITOMI,
+            id = SMOKE_CHAPTER_ID.toLong(),
+            title = "测试多话本",
+            pages = refs,
+            chapterIndex = index,
+            chapterTitles = chapters.map { it.title },
+        )
+    }
+
     // DSH_SMOKE_ROUTE=nh-related：取 nhentai 热门第一本进详情，验「相关推荐」那一行
     // （nhentai 不需要登录，runner 上能直接跑；E 站要能访问 e-hentai.org 才验得到）
     LaunchedEffect(route) {
@@ -580,6 +619,14 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
             pageRefs = s.pages,
             // 离线对照组：不许读本地文件，只能走网络（断了就该报错）
             allowLocalFiles = route != "hitomi-net-offline",
+            chapterIndex = s.chapterIndex,
+            chapterTitles = s.chapterTitles,
+            onSelectChapter = { index ->
+                val refs = chapterReaderPages(s.site, s.id.toString(), index)
+                if (refs != null) {
+                    screen = s.copy(pages = refs, chapterIndex = index)
+                }
+            },
             // 返回详情（进阅读器前记了父页面）；从冒烟直接进阅读器时回主列表
             onBack = {
                 screen = readerParent ?: Screen.Main
@@ -837,11 +884,41 @@ private var searchRequest by mutableStateOf("")
 /** 冒烟用的那本：ISH BARBARIA，6 页，直链，最适合验下载。 */
 private const val SMOKE_DOWNLOAD_ID = "4383139"
 
+/** 冒烟用的多话构造本 id（不是真站点 id，只在本机下载目录里）。 */
+private const val SMOKE_CHAPTER_ID = "999001"
+
+/** 冒烟：造两话各 3 页的下载目录，返回章节名（失败返回 null）。 */
+private suspend fun ensureTwoChapterFixture(): List<ChapterFixture.Chapter>? {
+    ensureSmokeDownload()
+    return ChapterFixture.createTwoChapters(
+        site = Site.HITOMI,
+        sourceGalleryId = SMOKE_DOWNLOAD_ID,
+        targetGalleryId = SMOKE_CHAPTER_ID,
+        title = "测试多话本",
+    )
+}
+
 /** 冒烟：确保那本已经下完（同一安装里前面路由可能已经下过，靠断点扫描跳过）。 */
 private suspend fun ensureSmokeDownload(): Boolean {
     if (DownloadStore.localPages(Site.HITOMI, SMOKE_DOWNLOAD_ID) != null) return true
     return IosDownloader.download(Site.HITOMI, SourceId.HITOMI, SMOKE_DOWNLOAD_ID) ==
         DownloadState.FINISHED
+}
+
+/** 某一话的页表（从下载目录的 pages.json 还原，不联网）。 */
+private fun chapterReaderPages(site: Site, galleryId: String, chapterIndex: Int): List<PageRef>? {
+    val chapters = DownloadStore.chapters(site, galleryId)
+    val chapter = chapters.getOrNull(chapterIndex) ?: return null
+    val localPaths = DownloadStore.chapterLocalPages(site, galleryId, chapterIndex)
+    return chapter.manifest.pages.mapIndexed { index, page ->
+        PageRef(
+            url = page.url,
+            width = 0,
+            height = 0,
+            headers = page.headers,
+            localPath = localPaths?.getOrNull(index),
+        )
+    }
 }
 
 /**

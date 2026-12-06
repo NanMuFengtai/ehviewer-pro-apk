@@ -164,6 +164,11 @@ jobs:
           shoot hitomi-dl-detail hitomi-dl-detail 55
           # M4：导出 CBZ + 系统分享面板
           shoot downloads-cbz downloads-cbz 90
+          # M5：多话章节跳转（构造两话各 3 页）：章节行 / 末页下一話 / 切第二话 / 双页末屏
+          shoot multi-chapter multi-chapter 60
+          shoot multi-chapter-end multi-chapter-end 55
+          shoot multi-chapter-2 multi-chapter-2 55
+          shoot multi-chapter-2page multi-chapter-2page 55
           # nhentai 详情 + 相关推荐（E 站在 runner 上不一定通，先只验 nhentai）
           shoot nh-related nh-related 45
           # hitomi 详情的相关推荐（core 的 relatedIds → 逐个取详情）
