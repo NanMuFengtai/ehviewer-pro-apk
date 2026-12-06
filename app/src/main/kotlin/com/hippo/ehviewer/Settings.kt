@@ -100,6 +100,9 @@ object Settings : DataStorePreferences(null) {
     val contentSource = intPref("content_source", 0)
 
     /** WebDAV 同步服务器地址（含路径，如 https://dav.example.com/remote.php/dav/files/user） */
+    // 批量导出时同名文件的处理方式：0 跳过、1 覆盖、2 改名（默认，对用户最安全）
+    val exportConflictPolicy = intPref("export_conflict_policy", 2)
+
     val webDavUrl = stringPref("webdav_url", "")
 
     /** 远端根目录名，默认 ehviewer-pro */

@@ -766,4 +766,13 @@
     <string name="logs_clear_confirm">Delete every log file kept inside the app? Files already synced to your folder stay.</string>
     <string name="logs_cleared">Logs cleared</string>
     <string name="logs_hint">Crash reports are written to the selected folder automatically. If the app closes by itself, open that folder and send the newest 很太之家-*.log or crash-*.log file.</string>
+
+    <string name="export_conflict_title">If the file already exists</string>
+    <string name="export_conflict_skip">Skip</string>
+    <string name="export_conflict_overwrite">Overwrite</string>
+    <string name="export_conflict_rename">Rename with (2), (3)…</string>
+    <string name="export_pick_dir_hint">Pick a sub-folder: the storage root and the Download root can\'t be used on Android 11+</string>
+    <string name="export_cancel">Cancel export</string>
+    <string name="export_retry">Retry the unfinished ones</string>
+
 </resources>
