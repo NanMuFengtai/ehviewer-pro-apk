@@ -67,6 +67,12 @@ fun ReaderScreen(
      * 用来证明断网时「能出图」确实是本地文件的功劳，而不是 Coil 缓存或别的兜底。
      */
     allowLocalFiles: Boolean = true,
+    /** 多话本：当前是第几话（0 基）。单话本传 0。 */
+    chapterIndex: Int = 0,
+    /** 多话本的章节名；单话本传空列表（底栏不显示章节行）。 */
+    chapterTitles: List<String> = emptyList(),
+    /** 点章节 chip / 「下一話」时回调；没传就是只读展示。 */
+    onSelectChapter: ((Int) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     // ---------- 设置（改了立刻写回 Prefs） ----------
@@ -86,8 +92,12 @@ fun ReaderScreen(
 
     val vertical = !horizontal
     // 本地优先：这本已经下载完就直接读盘（离线也能看），没下完的一页不改、照旧走网络
-    val pages = remember(pageRefs, site, galleryId, allowLocalFiles) {
-        val local = if (allowLocalFiles) DownloadStore.localPages(site, galleryId.toString()) else null
+    val pages = remember(pageRefs, site, galleryId, allowLocalFiles, chapterIndex) {
+        val local = if (allowLocalFiles) {
+            DownloadStore.chapterLocalPages(site, galleryId.toString(), chapterIndex)
+        } else {
+            null
+        }
         if (local == null || local.size != pageRefs.size) {
             pageRefs
         } else {
@@ -107,9 +117,11 @@ fun ReaderScreen(
 
     // ---------- 进度 ----------
     // key 和详情页的「續讀」共用 ReadProgress，别在两处各拼一遍字符串
-    val progressKey = ReadProgress.keyOf(site, galleryId)
+    // 多话本的进度按话分开：第 1 话读到第 3 页，不该让第 2 话也从第 3 页开始
+    val chapterKey = if (chapterTitles.size > 1) chapterIndex else null
+    val progressKey = ReadProgress.keyOf(site, galleryId, chapterKey)
     val startPage = remember(galleryId, pages.size) {
-        ReadProgress.resumePage(site, galleryId, pages.size) ?: 0
+        ReadProgress.resumePage(site, galleryId, pages.size, chapterKey) ?: 0
     }
     val pagerState = rememberPagerState(
         initialPage = pager?.pageToScreen(startPage) ?: startPage,
@@ -129,7 +141,7 @@ fun ReaderScreen(
         progressArmed = true
     }
     LaunchedEffect(shownPage, progressKey) {
-        if (progressArmed) ReadProgress.write(site, galleryId, shownPage)
+        if (progressArmed) ReadProgress.write(site, galleryId, shownPage, chapterKey)
     }
     // 退出时再落一次：LaunchedEffect 有可能赶不上销毁（用户直接点返回、或系统回收），
     // 所以这里用 rememberUpdatedState 抓最新页号，DisposableEffect 里补一刀。
@@ -138,7 +150,7 @@ fun ReaderScreen(
     DisposableEffect(Unit) {
         onDispose {
             // 还没 arm 就被关掉（刚进来就退出）时不要写，否则会把原进度覆盖成第 1 页
-            if (latestArmed) ReadProgress.write(site, galleryId, latestPage)
+            if (latestArmed) ReadProgress.write(site, galleryId, latestPage, chapterKey)
         }
     }
 
@@ -247,6 +259,17 @@ fun ReaderScreen(
         }
     }
 
+    // 「下一話」的边界按**屏**算（双页一屏两页，末屏不等于末页）：和 Android 的 lastPagerIndex 同口径
+    val lastScreenIndex = if (vertical) {
+        (pages.size - 1).coerceAtLeast(0)
+    } else {
+        (screenCount - 1).coerceAtLeast(0)
+    }
+    val currentScreenIndex = if (vertical) listState.firstVisibleItemIndex else pagerState.currentPage
+    val atLastScreen = currentScreenIndex >= lastScreenIndex
+    val hasNextChapter = atLastScreen && chapterIndex + 1 < chapterTitles.size && onSelectChapter != null
+    val chapterLabel = chapterTitles.getOrNull(chapterIndex)
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = Color(0xFF111111),
@@ -254,7 +277,12 @@ fun ReaderScreen(
             if (barsVisible) {
                 TopAppBar(
                     title = {
-                        Text("$title  (${pages.size})", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            if (chapterLabel != null) "$title · $chapterLabel  (${pages.size})"
+                            else "$title  (${pages.size})",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     },
                     navigationIcon = { TextButton(onClick = onBack) { Text("返回") } },
                 )
@@ -284,6 +312,14 @@ fun ReaderScreen(
                         if (autoPlaying) pauseAuto(showHint = true) else autoPlaying = true
                     },
                     onOpenSettings = { settingsOpen = true },
+                    chapterTitles = chapterTitles,
+                    currentChapter = chapterIndex,
+                    onSelectChapter = onSelectChapter,
+                    hasNextChapter = hasNextChapter,
+                    onNextChapter = {
+                        if (autoPlaying) pauseAuto(showHint = false)
+                        onSelectChapter?.invoke(chapterIndex + 1)
+                    },
                 )
             }
         },
