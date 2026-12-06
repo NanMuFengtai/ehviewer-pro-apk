@@ -222,6 +222,7 @@ CI 同款（`tools/verification` 那个 Kotlin 校验器，本地也能跑）：
 | `sdkmanager` 首次运行去下 `Android CLI` | 新 CLI 拆分 | 正常，等它下完；离线环境可忽略该提示 |
 | **脚本跑成功了但 `out\` 里没有 APK，也没有任何报错** | `.ps1` 存成 UTF-8 **无 BOM**，PowerShell 5.1 按 GBK 解码，中文注释会把后面的代码吃掉一段 | 脚本一律存 **UTF-8 with BOM**（`publish-release.ps1` 早就这么存了）。`dev-build.ps1` 已修 |
 | 找不到 APK 产物 | AGP 9 输出在 `app\build\outputs\apk\debug\`，老路径 `intermediates\apk\debug` 已不存在 | 脚本已改指新路径；优先拷 universal 包 |
+| **模拟器连本地 WebDAV 测试服务总回 502** | 模拟器配了全局代理（`settings get global http_proxy` 常见是 `10.0.2.2:7890`，指向宿主机的代理工具），连 `10.0.2.2:18080` 的请求也被代理转走 | 设备上真要连本地服务，先 `adb shell settings put global http_proxy :0`，用完再设回去。另一条路是 `adb reverse tcp:18080 tcp:18080` 然后用 `127.0.0.1:18080`，但代理同样会劫持，还是得关 |
 
 ## 7. CI 现状与待修（2026-12-05 核对）
 
