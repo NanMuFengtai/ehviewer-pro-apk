@@ -62,6 +62,7 @@ import coil3.network.ktor3.KtorNetworkFetcherFactory
 import coil3.request.crossfade
 import com.ehviewer.core.source.SourceId
 import com.hippo.ehviewer.ios.source.CoreSources
+import com.hippo.ehviewer.ios.source.NhentaiApi
 import com.hippo.ehviewer.ios.source.Site
 import com.hippo.ehviewer.ios.source.installPlatformSources
 import com.hippo.ehviewer.ios.source.smokeRoute
@@ -186,6 +187,18 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
         searchSeq += 1
     }
 
+    // DSH_SMOKE_ROUTE=nh-related：取 nhentai 热门第一本进详情，验「相关推荐」那一行
+    // （nhentai 不需要登录，runner 上能直接跑；E 站要能访问 e-hentai.org 才验得到）
+    LaunchedEffect(route) {
+        if (route != "nh-related") return@LaunchedEffect
+        runCatching { NhentaiApi.popular().firstOrNull() }
+            .onSuccess { gallery ->
+                if (gallery != null) {
+                    screen = Screen.Detail(Site.NHENTAI, gallery.id, "", gallery.title)
+                }
+            }
+    }
+
     // DSH_SMOKE_ROUTE=hitomi-read / -2page / -2page-rtl / -autoplay：直接拉详情再进阅读器
     LaunchedEffect(route) {
         if (route !in setOf("hitomi-read", "hitomi-read-2page", "hitomi-read-2page-rtl", "hitomi-autoplay")) {
@@ -268,6 +281,9 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                     navIndex = 0
                     searchRequest = tag
                     searchSeq += 1
+                },
+                onOpenRelated = { si, id, token, title ->
+                    screen = Screen.Detail(si, id, token, title)
                 },
                 modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
             )

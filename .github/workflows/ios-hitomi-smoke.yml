@@ -112,6 +112,8 @@ jobs:
           shoot hitomi-detail hitomi-detail 40
           shoot hitomi-read hitomi-reader 45
           shoot hitomi-search hitomi-search 45
+          # nhentai 详情 + 相关推荐（E 站在 runner 上不一定通，先只验 nhentai）
+          shoot nh-related nh-related 45
 
           # 双页：同一路由跑两次，第二次应停在同一屏（进度对齐）
           shoot hitomi-read-2page hitomi-2page 45

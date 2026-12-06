@@ -40,7 +40,9 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.hippo.ehviewer.ios.source.EhDetail
 import com.hippo.ehviewer.ios.source.EhSource
+import com.hippo.ehviewer.ios.source.IosRelated
 import com.hippo.ehviewer.ios.source.JmSource
+import com.hippo.ehviewer.ios.source.ListEntry
 import com.hippo.ehviewer.ios.source.NhentaiApi
 import com.hippo.ehviewer.ios.source.NhentaiCdn
 import com.hippo.ehviewer.ios.source.Site
@@ -74,6 +76,7 @@ fun DetailScreen(
     onBack: () -> Unit,
     onRead: (Site, Long, String, List<PageRef>) -> Unit,
     onTagClick: (String) -> Unit = {},
+    onOpenRelated: (Site, Long, String, String) -> Unit = { _, _, _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     var eh by remember { mutableStateOf<EhDetail?>(null) }
@@ -81,6 +84,8 @@ fun DetailScreen(
     var jm by remember { mutableStateOf<JmSource.Album?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
+    // 相关推荐：失败静默隐藏（不占位、不弹错），口径和 Android 一致
+    var related by remember { mutableStateOf<List<ListEntry>>(emptyList()) }
     val scope = rememberCoroutineScope()
     var favorited by remember { mutableStateOf(false) }
     var favBusy by remember { mutableStateOf(false) }
@@ -101,6 +106,15 @@ fun DetailScreen(
             }
         }.onFailure { error = it.message ?: it.toString() }
         loading = false
+    }
+
+    // 相关推荐：等详情就绪再拉，E 站用画师/首个标签，nhentai 用画师/最热 tag
+    LaunchedEffect(eh, nh, site, galleryId) {
+        related = when {
+            eh != null -> IosRelated.loadEh(eh!!)
+            nh != null -> IosRelated.loadNhentai(nh!!)
+            else -> emptyList()
+        }
     }
 
     val title = eh?.item?.title ?: nh?.displayTitle ?: jm?.name?.ifBlank { fallbackTitle } ?: fallbackTitle
@@ -294,6 +308,13 @@ fun DetailScreen(
                             },
                         ) { Text("开始阅读（$pageCount 页）") }
                     }
+
+                    RelatedRow(
+                        items = related,
+                        onClick = { item ->
+                            onOpenRelated(site, item.id, item.token, item.title)
+                        },
+                    )
                 }
             }
         }
