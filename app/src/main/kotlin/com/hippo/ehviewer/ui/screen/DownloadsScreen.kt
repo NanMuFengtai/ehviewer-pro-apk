@@ -294,11 +294,17 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
     }
     // DataStore 里的标签名可能已经不在库里（删标签、换库、清了应用数据却留着设置）：
     // 那个过滤条件会把整页写成空的，这里回落到「全部」并写回去，别让用户重启也看不到卡片。
-    LaunchedEffect(labelList, artistList, filterState.label, filterMode) {
-        // CUSTOM 比标签名，ARTIST 比画师名——用错一组会把用户的过滤条件误清掉
+    LaunchedEffect(DownloadManager.isInitialized, labelList, artistList, filterState.label, filterMode) {
+        if (!DownloadManager.isInitialized) return@LaunchedEffect
+        // CUSTOM 比标签名，ARTIST 比画师名——用错一组会把用户的过滤条件误清掉。
+        // 可选值取内存里的数据（DownloadManager 初始化时已同步从库里读好），
+        // 这样「空」只可能表示库里真没有，不是「还没读到」。
         val available = when (filterMode) {
-            DownloadsFilterMode.CUSTOM -> labelList.map { it.second }
-            DownloadsFilterMode.ARTIST -> artistList.map { it.second }
+            DownloadsFilterMode.CUSTOM -> DownloadManager.labelList.map { it.label }
+            DownloadsFilterMode.ARTIST ->
+                DownloadManager.downloadInfoList
+                    .flatMap { info -> info.artistInfoList.map { it.artist } }
+                    .toSet()
         }
         val resolved = sanitizeDownloadLabel(filterState.label, available)
         if (resolved != filterState.label) {
