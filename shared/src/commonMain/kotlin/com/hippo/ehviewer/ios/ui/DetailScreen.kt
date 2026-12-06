@@ -104,6 +104,7 @@ fun DetailScreen(
                 Site.JMCOMIC -> jm = JmSource.album(galleryId)
                 // hitomi 不走这个页面（App 里路由到 SourceDetailScreen），这里只保证 when 穷尽
                 Site.HITOMI -> Unit
+                Site.HTMANGA -> Unit
             }
         }.onFailure { error = it.message ?: it.toString() }
         loading = false
@@ -252,6 +253,8 @@ fun DetailScreen(
                                             Site.JMCOMIC -> JmSource.setFavorite(galleryId, !favorited)
                                             // hitomi 没有收藏（无账号体系），到这里说明路由错了
                                             Site.HITOMI -> false
+                                            // 绅士漫画没有网络收藏（无账号体系）
+                                            Site.HTMANGA -> false
                                         }
                                     }.onSuccess { ok ->
                                         if (ok) {

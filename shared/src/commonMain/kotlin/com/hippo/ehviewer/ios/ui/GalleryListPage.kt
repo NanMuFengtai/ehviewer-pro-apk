@@ -178,6 +178,8 @@ fun GalleryListPage(
                 // hitomi 走 SourceListScreen（core 契约那套），不经过这里；
                 // 这个分支只为让 when 穷尽，真走到说明 App 里路由漏了，给空列表而不是崩
                 Site.HITOMI -> emptyList<ListEntry>() to true
+                // 绅士漫画也走 SourceListScreen（core 契约），同样只为让 when 穷尽
+                Site.HTMANGA -> emptyList<ListEntry>() to true
             }
         }.onSuccess { (list, end) ->
             if (reset) entries.clear()

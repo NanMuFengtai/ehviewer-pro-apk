@@ -60,7 +60,9 @@ import coil3.ImageLoader
 import coil3.compose.setSingletonImageLoaderFactory
 import coil3.network.ktor3.KtorNetworkFetcherFactory
 import coil3.request.crossfade
+import com.ehviewer.core.source.QueryMode
 import com.ehviewer.core.source.SourceId
+import com.ehviewer.core.source.SourceQuery
 import com.hippo.ehviewer.ios.source.CoreSources
 import com.hippo.ehviewer.ios.source.NhentaiApi
 import com.hippo.ehviewer.ios.source.Site
@@ -129,6 +131,13 @@ private fun navItemsOf(site: Site): List<NavEntry> = when (site) {
         NavEntry("历史", Icons.Default.History),
         NavEntry("设置", Icons.Default.Settings),
     )
+
+    // 绅士漫画：没有账号/收藏，也没有热门榜，分类在列表页的 chips 里切
+    Site.HTMANGA -> listOf(
+        NavEntry("主页", Icons.Default.Home),
+        NavEntry("历史", Icons.Default.History),
+        NavEntry("设置", Icons.Default.Settings),
+    )
 }
 
 @Composable
@@ -171,11 +180,48 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
         )
     }
     var site by remember {
-        mutableStateOf(if (route?.startsWith("hitomi") == true) Site.HITOMI else Site.EHENTAI)
+        mutableStateOf(
+            when {
+                route?.startsWith("hitomi") == true -> Site.HITOMI
+                route?.startsWith("htmanga") == true -> Site.HTMANGA
+                else -> Site.EHENTAI
+            },
+        )
     }
     var navIndex by remember { mutableIntStateOf(0) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+
+    // DSH_SMOKE_ROUTE=htmanga / -detail / -read：绅士漫画的列表/详情/阅读器
+    LaunchedEffect(route) {
+        if (route == null || !route.startsWith("htmanga")) return@LaunchedEffect
+        if (route == "htmanga") {
+            screen = Screen.Main
+            return@LaunchedEffect
+        }
+        val page = runCatching {
+            CoreSources.list(
+                SourceId.HTMANGA,
+                SourceQuery(mode = QueryMode.LATEST, page = 0, pageSize = 20),
+            )
+        }.getOrNull() ?: return@LaunchedEffect
+        val first = page.galleries.firstOrNull() ?: return@LaunchedEffect
+        val id = first.id.toLongOrNull() ?: 0L
+        if (route == "htmanga-detail") {
+            screen = Screen.Detail(Site.HTMANGA, id, first.id, first.title)
+            return@LaunchedEffect
+        }
+        val detail = runCatching { CoreSources.detail(SourceId.HTMANGA, first.id) }.getOrNull()
+            ?: return@LaunchedEffect
+        val pages = detail.pages.map { img ->
+            PageRef(url = img.primaryUrl, width = img.width, height = img.height, headers = img.headers)
+        }
+        screen = if (pages.isEmpty()) {
+            Screen.Detail(Site.HTMANGA, id, first.id, detail.gallery.title)
+        } else {
+            Screen.Reader(Site.HTMANGA, id, detail.gallery.title, pages)
+        }
+    }
 
     // DSH_SMOKE_ROUTE=hitomi-search：带一个命名空间搜索词进 H 站列表，
     // 验 core 的 `female:xxx` 语法在 iOS 上也能走通（不是普通文本搜索）
@@ -251,10 +297,10 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
     }
 
     when (val s = screen) {
-        is Screen.Detail -> if (s.site == Site.HITOMI) {
-            // hitomi 走 core 契约的通用详情页（SourceGalleryDetail），和 E/N/禁 那套分开
+        is Screen.Detail -> if (s.site == Site.HITOMI || s.site == Site.HTMANGA) {
+            // core 契约的通用详情页（SourceGalleryDetail），和 E/N/禁 那套分开
             SourceDetailScreen(
-                sourceId = SourceId.HITOMI,
+                sourceId = if (s.site == Site.HITOMI) SourceId.HITOMI else SourceId.HTMANGA,
                 site = s.site,
                 galleryIdText = s.token.ifBlank { s.id.toString() },
                 fallbackTitle = s.title,
@@ -361,10 +407,10 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                     else -> ListMode.LATEST
                 }
                 val pageTitle = if (label == "主页") "很太之家" else label
-                if (site == Site.HITOMI) {
-                    // hitomi 走 core 契约那套列表，E/N/禁 保持原来的手写实现
+                if (site == Site.HITOMI || site == Site.HTMANGA) {
+                    // core 契约那套列表（hitomi / 绅士漫画），E/N/禁 保持原来的手写实现
                     SourceListScreen(
-                        sourceId = SourceId.HITOMI,
+                        sourceId = if (site == Site.HITOMI) SourceId.HITOMI else SourceId.HTMANGA,
                         site = site,
                         mode = mode,
                         title = pageTitle,
@@ -475,12 +521,7 @@ private fun SiteCapsule(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = when (s) {
-                            Site.EHENTAI -> "E"
-                            Site.NHENTAI -> "N"
-                            Site.HITOMI -> "H"
-                            Site.JMCOMIC -> "禁"
-                        },
+                        text = s.short,
                         fontWeight = if (index == selected) FontWeight.Bold else FontWeight.Normal,
                         color = if (index == selected) Color.White
                         else MaterialTheme.colorScheme.onSurfaceVariant,

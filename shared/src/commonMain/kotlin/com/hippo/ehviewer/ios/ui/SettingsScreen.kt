@@ -92,6 +92,11 @@ fun SettingsScreen(
 
             HorizontalDivider()
 
+            SectionTitle("绅士漫画")
+            HtmangaSettings()
+
+            HorizontalDivider()
+
             SectionTitle("阅读器")
             var horizontal by remember { mutableStateOf(Prefs.getString("reader.horizontal") == "1") }
             Row(
@@ -197,9 +202,38 @@ private fun HitomiSettings() {
     SmallLine("域名会轮换（以前是 hitomi.la，现在是 gold-usergeneratedcontent.net）。自动发现失败时用这里手填。")
 }
 
+/**
+ * 绅士漫画（wnacg）设置：只放域名。
+ * 站点常换备用镜像，core 的默认是 `https://www.wnacg.com`，改这里就会重建源。
+ */
 @Composable
-private fun SectionTitle(text: String) {
-    Text(
+private fun HtmangaSettings() {
+    var domain by remember { mutableStateOf(Prefs.getString("htmanga.domain") ?: "") }
+    SmallLine("默认 https://www.wnacg.com；主站挂了可以填备用镜像。")
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        OutlinedTextField(
+            value = domain,
+            onValueChange = { domain = it },
+            label = { Text("站点域名") },
+            placeholder = { Text("https://www.wnacg.com") },
+            singleLine = true,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(
+            onClick = {
+                Prefs.putString("htmanga.domain", domain.trim())
+                refreshPlatformSources()
+            },
+        ) { Text("保存") }
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String) {    Text(
         text = text,
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.primary,

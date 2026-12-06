@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -98,6 +100,9 @@ fun SourceListScreen(
     var searchOpen by remember { mutableStateOf(false) }
     var period by remember { mutableStateOf(Prefs.getString("hitomi.period") ?: "week") }
     val language = remember { Prefs.getString("hitomi.language")?.takeIf { it.isNotBlank() } ?: "all" }
+    // 绅士漫画：分类浏览走 core 的 TAGS 模式，name 传分类 id 或分类名
+    var category by remember { mutableStateOf<String?>(null) }
+    val isHtmanga = sourceId == SourceId.HTMANGA
     val gridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
 
@@ -109,10 +114,16 @@ fun SourceListScreen(
             val q = SourceQuery(
                 mode = when {
                     query.isNotBlank() -> com.ehviewer.core.source.QueryMode.SEARCH
+                    isHtmanga && category != null -> com.ehviewer.core.source.QueryMode.TAGS
                     mode == ListMode.POPULAR -> com.ehviewer.core.source.QueryMode.POPULAR
                     else -> com.ehviewer.core.source.QueryMode.LATEST
                 },
                 text = query,
+                tags = if (isHtmanga && category != null) {
+                    listOf(com.ehviewer.core.source.SourceTag("category", category!!))
+                } else {
+                    emptyList()
+                },
                 language = language,
                 period = when (period) {
                     "today" -> PopularPeriod.TODAY
@@ -143,7 +154,7 @@ fun SourceListScreen(
         }
     }
 
-    LaunchedEffect(sourceId, mode, query, period, wired) {
+    LaunchedEffect(sourceId, mode, query, period, category, wired) {
         entries.clear()
         pageIndex = 0
         endReached = false
@@ -188,7 +199,7 @@ fun SourceListScreen(
                         .background(site.accent),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("H", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text(site.short, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -220,8 +231,27 @@ fun SourceListScreen(
             }
         }
 
+        // 绅士漫画：分类浏览（core 的 TAGS 模式），「最新」等于不选分类
+        if (isHtmanga && query.isBlank()) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                item {
+                    PeriodChip("最新", selected = category == null) {
+                        category = null
+                    }
+                }
+                items(com.ehviewer.core.source.htmanga.HtmangaEndpoints.categories) { c ->
+                    PeriodChip(c.title, selected = category == c.title) {
+                        category = c.title
+                    }
+                }
+            }
+        }
+
         // 热门榜单的时间窗，最新/搜索时隐藏
-        if (mode == ListMode.POPULAR && query.isBlank()) {
+        if (!isHtmanga && mode == ListMode.POPULAR && query.isBlank()) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
