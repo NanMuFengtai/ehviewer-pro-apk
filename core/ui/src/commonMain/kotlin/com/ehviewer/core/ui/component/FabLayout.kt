@@ -44,6 +44,8 @@ import kotlin.time.Duration.Companion.microseconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
 @Stable
 enum class FabLayoutValue { Hidden, Primary, Expand }
@@ -93,6 +95,10 @@ class FabLayoutState(
 
 private val fabSyncSchedule = Schedule.linear<Throwable>(100.microseconds)
 
+/**
+ * FAB 点击回调的契约：回调在 **主线程** 上执行，可以安全地弹 Toast/Snackbar/Dialog、
+ * 启动 ActivityResult；耗时工作请自己 withContext(Dispatchers.IO)，不要阻塞主线程。
+ */
 fun interface FabBuilder {
     fun onClick(icon: ImageVector, autoClose: Boolean, that: suspend () -> Unit)
     fun onClick(icon: ImageVector, that: suspend () -> Unit) = onClick(icon, true, that)
@@ -173,8 +179,10 @@ fun FabLayout(
                     forEachIndexed { index, (imageVector, autoClose, onClick) ->
                         SmallFloatingActionButton(
                             onClick = {
-                                launch(Dispatchers.Default) {
-                                    onClick()
+                                // 回调必须在主线程：Toast/Dialog/ActivityResult 在无 Looper 线程上会直接抛异常。
+                                // FAB 收起会取消这个组合 scope，用 NonCancellable 保证 SAF / 对话框流程不被打断。
+                                launch(Dispatchers.Main) {
+                                    withContext(NonCancellable) { onClick() }
                                     if (autoClose) onExpandChanged(false)
                                 }
                             },

@@ -112,7 +112,6 @@ import com.ehviewer.core.util.mapToLongArray
 import com.ehviewer.core.util.onEachLatest
 import com.ehviewer.core.util.withNonCancellableContext
 import com.ehviewer.core.util.withUIContext
-import com.ehviewer.core.util.withUIContext
 import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.asMutableState
@@ -831,9 +830,11 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
                 com.hippo.ehviewer.util.AppLog.i("EXPORT_DIAG", "save fab onClick, selected=${checkedInfoMap.size} gids=${checkedInfoMap.keys}")
                 val infoList = checkedInfoMap.takeAndClear()
                 com.hippo.ehviewer.util.AppLog.i("EXPORT_DIAG", "after takeAndClear got=${infoList.size}")
-                if (infoList.isNotEmpty()) runCatching {
-                    exportSelected(infoList.toList())
-                }.onFailure { com.hippo.ehviewer.util.AppLog.e("EXPORT_DIAG", "exportSelected threw", it) }
+                if (infoList.isNotEmpty()) {
+                    runCatching {
+                        exportSelected(infoList.toList())
+                    }.onFailure { com.hippo.ehviewer.util.AppLog.e("EXPORT_DIAG", "exportSelected threw", it) }
+                }
             }
             onClick(Icons.AutoMirrored.Default.DriveFileMove) {
                 val infoList = checkedInfoMap.takeAndClear()
