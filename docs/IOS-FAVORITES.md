@@ -160,3 +160,65 @@ Android 的收藏/相似/压缩包/种子四个按钮原来在 `horizontalScroll
    但页面在自己可见时不会监听 store 变化（没有共享的 Flow）。
 4. **收藏页没有排序 / 搜索 / 多选导出**，清空只能整站清。
 5. **删除只能一条一条点**，没有多选批量删（等下载/导出那批的多选栏一起做）。
+
+---
+
+## 6. 网络收藏夹补齐（2026-12-07，`feat/picacg-download`）
+
+原来 E 站只有「加入默认夹」一个动作：没有 favcat 参数、不能移出、没有 10 个夹。
+这一轮把网络那一条轴补全，**本地收藏那段一行没动**。
+
+### 6.1 线上格式放在 core
+
+`core/common/.../source/eh/EhFavoritesApi.kt`，三个请求的字段拼法单拎成 `EhFavWire` 纯函数：
+
+| 动作 | 请求 | 关键字段 |
+|---|---|---|
+| 加入 / 换夹 | `POST gallerypopups.php?gid&t&act=addfav` | `favcat=<0..9>&favnote=…&apply=Apply+Changes&update=1` |
+| 移出 | `POST gallerypopups.php?gid&t&act=deletefav` | 空表单（不能再带 favcat，否则被当成「移到某个夹」） |
+| 批量移动/移出 | `POST favorites.php?favcat=<源夹>` | `ddact=favN` / `ddact=delete` + `modifygids[]=…` |
+| 查当前夹 | `GET gallerypopups.php?gid&t&act=addfav` | 解析 `<option value="3" selected>` |
+
+为什么要抽出来测：**字段写错不会报错**，服务端照样回一页「操作成功」，
+用户以为收藏了其实没有，真机也很难看出差别。`EhFavoritesApiTest` 14 条直接对着 URL / 表单体断言。
+
+两条容易踩的：
+
+- 单本是裸数字 `favcat=3`，批量是带前缀的 `ddact=fav3`，两边不一致是站点行为，不是笔误；
+- 未登录也是 HTTP 200，只能认正文里的 `You are not signed in` / `请先登录`，所以 core 里把它映射成 `Unauthorized`。
+
+批量加入**必须逐本、间隔 1 秒**（原版 issue #1190 就是并发打出来的重复项）。
+`addAll` 的 `sleep` 是构造参数，单测注入 0 免得等 3 秒；中途失败直接抛，已加的几本不回滚。
+
+### 6.2 iOS 接线
+
+`EhSource` 把 ktor 客户端包成 core 要的 `SourceHttp`（复用同一个客户端，cookie 由 `EhSource` 自己带）：
+
+```kotlin
+private val favorites by lazy { EhFavoritesApi(http = ktorAdapter, origin = host) }
+suspend fun favoriteSlot(gid, token): Int?          // 菜单里标当前夹
+suspend fun modifyFavorite(gid, token, dstCat, note) // 0..9 加入/换夹
+suspend fun removeFavorite(gid, token)               // dstCat = -1
+suspend fun addFavorites(items, dstCat): Int         // 批量加入，1 秒间隔
+```
+
+`addFavorite(gid, token)` 保留成 `modifyFavorite(.., 0)`，只留给老调用点。
+
+### 6.3 菜单
+
+`FavoriteMenu` 从「一个网络开关」变成：
+
+- 网络已登录 + 有 10 个夹 → 列出 `Favorites 0..9`，当前夹打 ✓，已收藏时多一行「移出网络收藏」；
+- 未登录 → 网络项禁用 + 一句「网络收藏夹需要登录，当前只切换本地收藏」；
+- nhentai（`categories` 为空）→ 退回单行开关，行为不变。
+
+当前夹在**打开菜单时**才查一次（`GET gallerypopups.php`），不是每次进详情都查；
+查失败就当没收藏，只影响有没有 ✓，不影响加入/换夹。
+
+### 6.4 已知限制
+
+- **夹名固定是 `Favorites 0..9`**：用户改过的名字在收藏夹页面上，要再解析一页 HTML 才有，这一版没拉；
+- **真机没验**：没有 E 站账号，三种请求的形状靠单测钉住；账号到位要验「加入夹 3 → 移出 → 换夹」；
+- **收藏夹容量前置判断没做**（10 个夹 × 容量上限），满的时候表现为服务端报错；
+- 批量移动的**返回列表没解析**（Android 那边 `FavoritesParser` 会回填被移动的条目）；
+  iOS 目前是操作成功后让 UI 自己刷新，够用但不省一次请求。

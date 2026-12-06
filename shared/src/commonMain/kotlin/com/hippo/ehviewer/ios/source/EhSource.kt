@@ -7,11 +7,15 @@ import com.hippo.ehviewer.ios.util.Html
 import com.hippo.ehviewer.ios.util.HtmlTag
 import io.ktor.client.request.get
 import io.ktor.client.request.header
-import io.ktor.client.request.parameter
 import io.ktor.client.request.request
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.isSuccess
+import com.ehviewer.core.source.SourceHttp
+import com.ehviewer.core.source.SourceResponse
+import com.ehviewer.core.source.eh.EhFavoritesApi
+import io.ktor.client.statement.readRawBytes
+import io.ktor.http.HttpMethod
 
 /** 列表页的一个条目。字段和原版 BaseGalleryInfo 对齐，但只保留 iOS 会用到的。 */
 data class EhGalleryItem(
@@ -374,21 +378,91 @@ object EhSource {
         return result.take(30)
     }
 
-    /** 加入默认收藏夹。需要登录。 */
-    suspend fun addFavorite(gid: Long, token: String): Boolean {
-        if (cookie.isBlank()) return false
-        val response = httpClient.request("$host/gallerypopups.php") {
-            method = io.ktor.http.HttpMethod.Post
-            parameter("gid", gid)
-            parameter("t", token)
-            parameter("act", "addfav")
-            header("User-Agent", IOS_USER_AGENT)
-            header("Cookie", cookie)
-            header("Content-Type", "application/x-www-form-urlencoded")
-            setBody("favcat=0&favnote=&apply=Add+to+Favorites")
-        }
-        return response.status.isSuccess()
+    // ---------- 网络收藏夹 ----------
+
+    /**
+     * 网络收藏夹的传输入口。
+     *
+     * 线上格式（`favcat` / `act=deletefav` / `ddact` / `modifygids[]`）在 core 的
+     * [com.ehviewer.core.source.eh.EhFavWire] 里，单测直接对着字符串断言——主题是
+     * 「字段写错不报错、服务端只回一页成功页」，所以那部分不能只靠真机试。
+     * 这里只负责把 ktor 客户端包成 core 要的 [SourceHttp]：复用同一个客户端
+     * （连接池/超时都一样），cookie 由 [EhSource] 自己带。
+     */
+    private val favorites by lazy {
+        EhFavoritesApi(
+            http = object : SourceHttp {
+                override suspend fun get(url: String, headers: Map<String, String>, range: LongRange?): SourceResponse =
+                    read(
+                        httpClient.request(url) {
+                            method = HttpMethod.Get
+                            ehFavHeaders(headers)
+                        },
+                    )
+
+                override suspend fun post(url: String, headers: Map<String, String>, body: ByteArray): SourceResponse =
+                    read(
+                        httpClient.request(url) {
+                            method = HttpMethod.Post
+                            ehFavHeaders(headers)
+                            setBody(body)
+                        },
+                    )
+            },
+            // 表站/里站的域名跟着当前设置走；里站没 cookie 时会回 403，由 core 映射成 Http
+            origin = host,
+        )
     }
+
+    private fun io.ktor.client.request.HttpRequestBuilder.ehFavHeaders(extra: Map<String, String>) {
+        header("User-Agent", IOS_USER_AGENT)
+        if (cookie.isNotBlank()) header("Cookie", cookie)
+        extra.forEach { (name, value) -> header(name, value) }
+    }
+
+    private suspend fun read(response: io.ktor.client.statement.HttpResponse): SourceResponse =
+        SourceResponse(
+            status = response.status.value,
+            body = response.readRawBytes(),
+        )
+
+    /**
+     * 10 个网络夹的显示名。
+     *
+     * E 站默认就叫 Favorites 0..9；用户自己改过的名字在收藏夹页面上，要解析一页 HTML 才有，
+     * 这一版先不拉（菜单里能选对夹、能移出就够了）。写进文档的已知限制。
+     */
+    val favCategoryNames: List<String> get() = (0..9).map { "Favorites $it" }
+
+    /** 现在在哪个网络夹（0..9）；没收藏或没登录返回 null。 */
+    suspend fun favoriteSlot(gid: Long, token: String): Int? {
+        if (cookie.isBlank()) return null
+        return favorites.favoriteSlot(gid, token)
+    }
+
+    /**
+     * 加入 / 换夹 / 移出。
+     *
+     * [dstCat] 0..9 是目标夹，`-1` 是移出。E 站「换夹」就是再 addfav 一次到新夹，
+     * 不需要先移出。没登录直接返回 false（不冒充成功）。
+     */
+    suspend fun modifyFavorite(gid: Long, token: String, dstCat: Int, note: String = ""): Boolean {
+        if (cookie.isBlank()) return false
+        return favorites.modifyFavorites(gid, token, dstCat, note).success
+    }
+
+    suspend fun removeFavorite(gid: Long, token: String): Boolean = modifyFavorite(gid, token, -1)
+
+    /**
+     * 批量加入同一个夹。逐本、间隔 1 秒（core 里做），中途失败抛异常、已加的几本不回滚。
+     */
+    suspend fun addFavorites(items: List<Pair<Long, String>>, dstCat: Int): Int {
+        if (cookie.isBlank()) return 0
+        return favorites.addFavorites(items, dstCat).movedCount
+    }
+
+    /** 旧入口：加入默认夹。菜单现在是 10 个夹，这个只留给老调用点。 */
+    suspend fun addFavorite(gid: Long, token: String): Boolean = modifyFavorite(gid, token, 0)
 
     // ---------- 阅读器 ----------
 
