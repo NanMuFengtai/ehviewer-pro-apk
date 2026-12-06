@@ -251,15 +251,25 @@ PicaComic 里是两个独立的源，别混：
   实际限流阈值、`app-channel` 分流差异、章节页表规模。
 - 确认之前能做的：签名/分页/错误码这套纯逻辑 + 夹具单测（用本地拼的 JSON），不碰网络。
 
-## 10. 落点与工作量（粗估，未开工）
+## 10. 落点与进度（2026-12-06）
 
-| 项 | 落点 | 估时 |
+| 项 | 落点 | 状态 |
 | --- | --- | --- |
-| 签名 + 请求层（commonMain，okio 有 `hmacSha256`） | `core/common/.../source/picacg/` | 0.5 人日 |
-| 列表/详情/章节/页表 + 错误映射 | 同上 | 1.5 人日 |
-| 登录（app 侧存密码 + 自动重登） | `app/.../picacg/PicacgSession.kt` | 0.5 人日 |
-| Android 列表/详情/设置页/阅读器参数 | `ui/screen/picacg/` | 1.5 人日 |
-| 单测（签名黄金样本、分页、错误码、章节拼接） | 两侧 | 1 人日 |
-| 设备实测（登录、列表、详情、阅读） | — | 0.5 人日 |
+| 章节契约 | `SourceGalleryDetail.chapters` / `SourceChapter` / `Source.detail(id, chapter)` | **已完成**（码匠批的 A 方案，单独 commit） |
+| `SourceHttp.post` | 默认实现抛 `Unsupported`，只有 picacg 用 | **已完成**（加法，老传输层不受影响） |
+| `SourceId.PICACG` | — | **已完成** |
+| 签名 + 请求层 | `core/common/.../source/picacg/PicacgSigner.kt`、`PicacgApi.kt` | **已完成**，黄金向量单测 |
+| 错误码映射 | `PicacgErrors.kt`（401/1005、400/1004、400/1029、签名错 200 无 data） | **已完成** |
+| DTO + 分页 + 章节映射 | `PicacgModels.kt`、`PicacgMapper.kt` | **已完成**，夹具单测 |
+| 列表/详情/推荐/随机/排行/分类 | `PicacgSource.kt` | **已完成**（用假传输层跑通） |
+| 图片 URL + 缓存 key | `PicacgMapper.staticUrl`、`imageCacheKey` | **已完成** |
+| 单测 | `core/common/src/commonTest/.../picacg/`（4 个文件） | **40 条全绿** |
+| Android POST 传输 | `HitomiHttp` 那层要加 `post`（Ktor） | 待做（要账号才能验） |
+| 登录 + token 刷新 | app 侧 `PicacgSession`（密码进密钥库，401 自动重登） | 待账号 |
+| Android UI（列表/详情/章节/设置/阅读器） | `ui/screen/picacg/` | 待账号 |
+| 设备实测 | 登录、列表、详情、阅读 | 待账号 |
 
-前提：章节契约按 §3.3 A 走；如果不动 core（B 方案），app 侧要多花约 1 人日，iOS 再各写一遍。
+**不联网部分的完成度**：签名、错误码、分页、DTO、章节、图片 URL 全部落地并有单测；
+`PicacgSource` 用假 `SourceHttp` + 假 `SourceSession` 跑通了 14 条端到端用例（含「没登录不发请求」「200 无 data 当错误」）。
+
+剩下要账号才能做的：真实响应录制（换掉手写夹具）、JWT 有效期、图片是否要头、限流阈值、Android 传输层 POST、UI。
