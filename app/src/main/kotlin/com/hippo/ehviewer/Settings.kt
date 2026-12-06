@@ -137,6 +137,23 @@ object Settings : DataStorePreferences(null) {
     val nhentaiRefreshToken = stringPref("nhentai_refresh_token", "")
     val nhentaiUsername = stringPref("nhentai_username", "")
 
+    // picacg account
+
+    /** 登录用的邮箱，只用来显示和自动重登，不是秘密（密码才加密）。 */
+    val picacgEmail = stringPref("picacg_email", "")
+
+    /** 密码密文（base64），明文只在 AndroidKeyStore 里，见 PicacgCredentialStore */
+    val picacgPasswordCipher = stringOrNullPref("picacg_password_cipher")
+
+    /** 排序：dd 新到旧 / da 旧到新 / ld 最多喜欢 / vd 最多指名 */
+    val picacgSort = stringPref("picacg_sort", "dd")
+
+    /** 分流 1/2/3，默认 3 */
+    val picacgChannel = stringPref("picacg_channel", "3")
+
+    /** 图片质量：low / middle / high / original */
+    val picacgImageQuality = stringPref("picacg_image_quality", "original")
+
     // Download
     val mediaScan = boolPref("media_scan", false).observed(::updateWhenKeepMediaStatusChanges)
     val multiThreadDownload = intPref("download_thread_2", 3)

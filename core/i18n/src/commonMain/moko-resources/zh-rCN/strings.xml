@@ -698,6 +698,7 @@
     <string name="nhentai_info_category">分类</string>
     <string name="nhentai_info_tags">标签</string>
     <string name="settings_nhentai_account">nhentai 账号</string>
+    <string name="settings_picacg_account">哔咔账号</string>
     <string name="nhentai_login">登录</string>
     <string name="nhentai_logout">退出登录</string>
     <string name="nhentai_favorites">收藏</string>

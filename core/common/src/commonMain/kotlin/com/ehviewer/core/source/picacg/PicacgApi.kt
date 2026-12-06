@@ -30,8 +30,13 @@ internal class PicacgApi(
     }
 
     /** 发一个请求并返回信封里的 `data`。 */
-    suspend fun data(path: String, method: String = "GET", body: String? = null): JsonElement {
-        val token = session.authHeaders()["authorization"].orEmpty()
+    suspend fun data(
+        path: String,
+        method: String = "GET",
+        body: String? = null,
+        sendAuth: Boolean = true,
+    ): JsonElement {
+        val token = if (sendAuth) session.authHeaders()["authorization"].orEmpty() else ""
         val time = (clock() / 1000).toString()
         val nonce = PicacgSigner.nonce()
         val headers = PicacgSigner.headers(
@@ -140,6 +145,24 @@ internal class PicacgApi(
     suspend fun categories(): List<PicacgCategory> {
         val path = PicacgEndpoints.CATEGORIES
         return decode<PicacgCategoriesData>(data(path), path).categories
+    }
+
+    /**
+     * 邮箱 + 密码换 token。
+     *
+     * 登录请求**不带** `authorization`（本来就没有有效 token）；
+     * 密码错是 400/1004，被 [PicacgErrors] 映射成 Unauthorized。
+     */
+    suspend fun signIn(email: String, password: String): String {
+        val path = PicacgEndpoints.SIGN_IN
+        val body = buildJsonObject {
+            put("email", email)
+            put("password", password)
+        }.toString()
+        val element = data(path, method = "POST", body = body, sendAuth = false)
+        val token = decode<PicacgSignInData>(element, path).token
+        if (token.isBlank()) throw SourceException.Parse("哔咔登录成功但没有拿到 token")
+        return token
     }
 
     private companion object {

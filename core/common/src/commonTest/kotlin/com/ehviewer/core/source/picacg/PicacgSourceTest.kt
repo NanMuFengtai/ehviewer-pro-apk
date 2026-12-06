@@ -279,4 +279,37 @@ class PicacgSourceTest {
         }
         assertTrue(error.message!!.contains("签名"))
     }
+
+    // 登录：不带 authorization，body 带邮箱密码，成功拿 token
+    @Test
+    fun signInReturnsTokenWithoutAuthHeader() = runPicacgTest {
+        val http = FakeHttp { url, method, headers, body ->
+            assertEquals("POST", method)
+            assertTrue(url.endsWith("/auth/sign-in"))
+            assertTrue(!headers.containsKey("authorization"), "登录请求不该带旧 token")
+            assertTrue(body.contains("\"email\":\"a@b.c\""))
+            response("""{"code":200,"message":"success","data":{"token":"jwt-abc"}}""")
+        }
+        val token = source(http).signIn("a@b.c", "secret")
+        assertEquals("jwt-abc", token)
+    }
+
+    // 密码错是 1004 → Unauthorized（不是笼统的 HTTP 400）
+    @Test
+    fun signInWithWrongPasswordIsUnauthorized() = runPicacgTest {
+        val http = FakeHttp { _, _, _, _ ->
+            response("""{"code":400,"error":"1004","message":"invalid email or password"}""", status = 400)
+        }
+        assertFailsWith<SourceException.Unauthorized> { source(http).signIn("a@b.c", "bad") }
+    }
+
+    // 时钟偏差：登录也会 1029，要能原样冒给 UI 提示校准
+    @Test
+    fun signInSurfacesClockSkew() = runPicacgTest {
+        val http = FakeHttp { _, _, _, _ ->
+            response("""{"code":400,"error":"1029","message":"time is not sync"}""", status = 400)
+        }
+        val error = assertFailsWith<SourceException.Http> { source(http).signIn("a@b.c", "x") }
+        assertTrue(error.message!!.contains("1029"))
+    }
 }

@@ -129,6 +129,14 @@ class PicacgSource(
         PicacgMapper.detail(comic, pages, chapters).copy(relatedIds = related.map { it.id })
     }
 
+    /**
+     * 邮箱 + 密码登录，返回 token。
+     *
+     * 不在 [Source] 契约里（契约没有登录），但登录本身要走同一个签名与错误映射，
+     * 所以放在这里给 app 的会话层调；token 由调用方保管，源自己不做登录态。
+     */
+    suspend fun signIn(email: String, password: String): String = guard { api.signIn(email, password) }
+
     private fun requireSignedIn() {
         if (!session.signedIn) {
             throw SourceException.Unauthorized("哔咔需要登录后才能浏览，先去设置里登录账号")
