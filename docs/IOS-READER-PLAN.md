@@ -1,7 +1,38 @@
 # iOS 阅读器第二批对齐方案
 
-状态：**方案稿**（2026-12-06，分支 `docs/ios-reader-plan`，基于 main `b42ea28`）。
-这轮只出文档，不动代码。要看码匠点头的是 §7 的三个决策。
+状态：**已实施**（2026-12-06，分支 `feat/ios-reader`，基于 main `cd55664`）。
+§2 的五个能力全部落地，§7 的三个决策码匠已经拍了（见下面的「实施记录」）。
+
+---
+
+## 0. 实施记录（本轮做完的）
+
+| 步骤 | 落地位置 | 说明 |
+|---|---|---|
+| 底栏骨架 | `ui/ReaderChrome.kt` | 可隐藏底栏：页码、滑块、自动翻页、设置；点中间区域切换显隐 |
+| 亮度 | `ui/ScreenBrightness.kt` + `iosMain/.../ScreenBrightness.ios.kt` | `UIScreen.mainScreen.brightness`（Kotlin 侧是 Double），进阅读器设、`onDispose` 还原，下限 0.01 不黑屏 |
+| 双页 | `ui/TwoPageReader.kt` + core 的 `TwoPagePager` | pager 单位换成「屏」；封面单独、末屏单张；进度存逻辑页号（`screenToFirstPage` / `pageToScreen` 换算） |
+| 自动翻页 | core 的 `AutoPageController` + `ui/ReaderScreen.kt` | `playing` 是普通 var，UI 自己持 Compose state；手动翻页立即暂停、不自动恢复（和 Android 一致）；纵向模式禁用并提示 |
+| 点按区域 | `ui/TapZone.kt` | 归一化坐标 → `PREV/NEXT/MENU/NONE` 纯函数，5 个预设（自动/L 形/Kindlish/边缘/左右/关闭）对齐 Android |
+| 设置项 | `ui/ReaderPrefs.kt` | 横向、双页、自动翻页（开关/间隔/循环）、亮度、点按预设；沿用了原有的 `reader.horizontal` 键 |
+
+**决策 A/B 的答案**（码匠 2026-12-06 拍板）：两个类都挪到 `core/common` 的 `com.ehviewer.core.reader`，
+`AutoPageController.playing` 改成普通 `var`，Android/iOS 各自持 Compose state。已合入 main 的 `cd55664`。
+
+**决策 C（预取下一屏）**：暂不做，记入下面的待办。
+
+**冒烟可验的部分**（`ios-hitomi-smoke.yml` 的路由）：
+- `hitomi-read`：单页 + 底栏
+- `hitomi-read-2page`：预置进度到第 3 页 → 落在第 2 屏 → 一屏两页；再跑一次验进度恢复
+- `hitomi-autoplay`：间隔 3 秒，8s / 18s 各截一张，页码递增即通过
+
+**待办**
+1. 双页预取下一屏 2 页（约 +1 人日，只对直链源生效）——码匠决定等功能稳定再补。
+2. 双页反向（RTL，Android 的 `TWO_PAGE_REVERSED`）：iOS 这批只有从左到右，设置里不出现。
+3. 点按区域的反向模式（Android 的 4 种 `TappingInvertMode`）：iOS 这批只做预设，不做反转。
+4. 双击缩放：两端都没有，不在这批。
+5. 点按区域、亮度、手势冲突只能手测（runner 无点击注入、截图不含屏幕背光），手测清单见 §5。
+6. 音量键：iOS 明确不做（§2.3）。
 
 ---
 
