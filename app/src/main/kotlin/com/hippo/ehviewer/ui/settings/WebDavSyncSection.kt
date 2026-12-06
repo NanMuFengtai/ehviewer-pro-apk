@@ -210,7 +210,12 @@ fun WebDavSyncSection(modifier: Modifier = Modifier) {
                             SyncConflictAction.keepRemote(conflict)
                             toast("已恢复远端版本")
                         }
-                        Settings.withMutableSnapshot { it[Settings.webDavConflicts] = null }
+                        // A+C：记下已解决（同一赢家 seq 不再提示），本地列表只移除这一条
+                        SyncConflictAction.markResolved(conflict)
+                        conflicts = conflicts.filterNot {
+                            it.entity == conflict.entity && it.key == conflict.key &&
+                                it.winner.seq == conflict.winner.seq
+                        }
                         reloadSummary()
                     }
                 }
