@@ -8,6 +8,7 @@ import com.ehviewer.core.source.picacg.PicacgFakeSession
 import com.ehviewer.core.source.picacg.PicacgSession
 import com.ehviewer.core.source.picacg.PicacgSource
 import com.hippo.ehviewer.ios.store.Prefs
+import kotlin.concurrent.Volatile
 
 /**
  * iOS 的 picacg 装配点：传输层 + 会话 + 源。
@@ -23,6 +24,22 @@ import com.hippo.ehviewer.ios.store.Prefs
  */
 object IosPicacg {
 
+    /**
+     * 传输层由平台注入（`IosSources` 在 iosMain 里建 Darwin 客户端）。
+     *
+     * 这个对象在 commonMain（设置页要用会话），不能直接引用 iosMain 的 `IosSources`，
+     * 所以启动时先 [bind] 再取源。
+     */
+    @Volatile
+    private var httpRef: SourceHttp? = null
+
+    fun bind(http: SourceHttp) {
+        httpRef = http
+    }
+
+    private val http: SourceHttp
+        get() = httpRef ?: error("IosPicacg.bind(http) 没有调用")
+
     private val store = IosPicacgCredentialStore
 
     /** 登录/刷新用的会话；`signIn` 走裸源，避免 401 装饰器在自己身上重试。 */
@@ -31,10 +48,10 @@ object IosPicacg {
     }
 
     private val rawSource: PicacgSource by lazy {
-        PicacgSource(http = IosSources.http, session = session)
+        PicacgSource(http = http, session = session)
     }
 
-    private val authedHttp: SourceHttp by lazy { AuthedPicacgHttp(IosSources.http, session) }
+    private val authedHttp: SourceHttp by lazy { AuthedPicacgHttp(http, session) }
 
     private val realSource: PicacgSource by lazy {
         PicacgSource(http = authedHttp, session = session)

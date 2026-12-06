@@ -47,6 +47,8 @@ object IosSources {
         // 幂等：App() 每次重组都可能调，已经装过就不再重建（重建会丢掉 core 里的缓存）
         if (allInstalled()) return
         DiagLog.append("[app] start core source install")
+        // picacg 的传输层由这里注入（IosPicacg 在 commonMain，拿不到 iosMain 的单例）
+        IosPicacg.bind(http)
         // 冒烟路由以 picacg 开头时切假数据（不需要账号）；正式包恒为关
         IosPicacg.fakeMode = smokePicacgFake()
         installHitomi()

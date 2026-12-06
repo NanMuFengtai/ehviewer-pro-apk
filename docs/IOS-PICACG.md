@@ -82,11 +82,21 @@ picacg 的 comic id 是 24 位十六进制，装不进 `Long`。所以：
 
 | 路由 | 验什么 |
 | --- | --- |
-| `picacg-list` | 登录闸门（未登录）→ 假数据登录 → 列表 6 本 |
+| `picacg-gate` | 真源 + 未登录 → 列表页显示「哔咔需要登录后才能浏览」 |
+| `picacg-list` | 假数据 → 列表 6 本 |
 | `picacg-detail` | 详情 + 「共 2 話」章节行 |
 | `picacg-read` | 点第 1 话进阅读器，1/12，不串话 |
 | `picacg-chapter` | 点第 2 话 → 1/12，第二话第一页 |
-| `picacg-download` | 多话下载 → 目录 `01`/`02` + `pages.json` 带 chapterId |
+| `picacg-download` | 多话下载 → 目录 `01`/`02` + `pages.json` 带 chapterId，下完直接读本地第一话（章节行「共 2 話」） |
+
+假图：core 的 `PicacgFake` 只出 `fake-image:` 地址，iOS 端由 `IosFakeImage`（内嵌 96×96 PNG）
+供字节，`FakeImageFetcher` 让 Coil 认这个 scheme，`IosDownloader` 下载时直接写这段字节、不走网络。
+
+### 8.4 core 侧的一处修补
+
+`core/common/.../picacg/PicacgSession.kt` 的 `@Volatile` 在 K/N 上解析不到
+（JVM 上是 `kotlin.jvm.Volatile`），已补 `import kotlin.concurrent.Volatile`。
+**这一行要并进渔夫的分支**，否则 iOS 每次 rebase 都会在这一行编译失败。
 
 ### 8.3 回归
 

@@ -1,8 +1,8 @@
 package com.hippo.ehviewer.ios.ui
 
 import coil3.ImageLoader
-import coil3.ImageSource
 import coil3.decode.DataSource
+import coil3.decode.ImageSource
 import coil3.fetch.FetchResult
 import coil3.fetch.Fetcher
 import coil3.fetch.SourceFetchResult
@@ -18,6 +18,10 @@ import okio.FileSystem
  * core 的 `PicacgFake` 会把封面和正文页的地址写成 `fake-image:<path>`，这不是能联网的
  * scheme。不加这一层的话，假数据模式下卡片没封面、在线阅读器整页空白——看起来像坏了，
  * 其实只是图片地址没人接。它只在地址以 `fake-image:` 开头时命中，真实图片一律不碰。
+ *
+ * Coil 3 的 `ImageSource` 是 `coil3.decode` 里的**接口**，构造要用同名的顶层工厂函数
+ * （`ImageSource(source = BufferedSource, fileSystem = FileSystem)`）；
+ * `Fetcher.Factory` 是泛型接口，数据类型写 `String`。
  */
 class FakeImageFetcher(private val url: String) : Fetcher {
 
@@ -30,10 +34,8 @@ class FakeImageFetcher(private val url: String) : Fetcher {
         dataSource = DataSource.MEMORY,
     )
 
-    class Factory : Fetcher.Factory {
-        override fun create(data: Any, options: Options, imageLoader: ImageLoader): Fetcher? {
-            val url = data as? String ?: return null
-            return if (PicacgFake.isFakeImage(url)) FakeImageFetcher(url) else null
-        }
+    class Factory : Fetcher.Factory<String> {
+        override fun create(data: String, options: Options, imageLoader: ImageLoader): Fetcher? =
+            if (PicacgFake.isFakeImage(data)) FakeImageFetcher(data) else null
     }
 }
