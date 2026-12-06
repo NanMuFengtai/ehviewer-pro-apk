@@ -88,6 +88,26 @@ class SyncConflictFilterTest {
         assertEquals(c.winner.slot, SyncConflictFilter.slotOf(c))
     }
 
+    @Test
+    fun `slotOf 与 snapshot 的 key 同一套拼法`() {
+        // snapshot 用 syncSlot(entity, site, gid) 做 key，冲突用 slotOf 查它，两者必须一致
+        val c = conflict("eh:900001", 10)
+        assertEquals(syncSlot("gallery", "eh", 900001), SyncConflictFilter.slotOf(c))
+    }
+
+    @Test
+    fun `localValueOf 按槽位取值 拿 conflict key 取不到`() {
+        val c = conflict("eh:900001", 10)
+        val value = mapOf("title" to "本地标题")
+        val snapshot = mapOf(SyncConflictFilter.slotOf(c) to value)
+
+        assertEquals(value, SyncConflictFilter.localValueOf(snapshot, c))
+        // 用 conflict.key 直接查会拿到 null（当成「本地已删」→ 推 del），这正是修掉的 bug
+        assertEquals(null, snapshot[c.key])
+        // 本地确实没有这条时返回 null
+        assertEquals(null, SyncConflictFilter.localValueOf(emptyMap(), c))
+    }
+
     // ---- 收口 seq 的语义：处理完再同步不重现（2026-12-06 修的 bug） ----
 
     @Test

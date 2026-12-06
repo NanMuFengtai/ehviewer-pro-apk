@@ -51,8 +51,9 @@ object SyncConflictAction {
         val deviceId = Settings.webDavDeviceId.value ?: error("还没有本机设备 ID，先同步一次")
         val store = EhSyncStore(Settings.webDavHistoryLimit.value)
 
-        // 本地这边当前的值（如果本地已经删了，就推一条 del）
-        val local = store.snapshot(conflict.entity)[conflict.key]
+        // 本地这边当前的值（如果本地已经删了，就推一条 del）。
+        // 必须按**槽位**查：snapshot 的 key 是 `gallery|eh:900001`，不是 `eh:900001`。
+        val local = SyncConflictFilter.localValueOf(store.snapshot(conflict.entity), conflict)
         val nextSeq = Settings.webDavMaxSeq.value + 1
         val op = if (local == null) {
             SyncOp(
@@ -109,8 +110,17 @@ object SyncConflictAction {
         Settings.withMutableSnapshot { it[Settings.webDavResolvedConflicts] = json.encodeToString(updated) }
     }
 
-    /** 读本机 ops.jsonl → 追加一条 → 写回去。 */
+    /**
+     * 本机 ops.jsonl 追加一条：本地文件和远端那份都要加。
+     *
+     * 只写远端会丢：下一次同步只要检测到本地变更，`SyncEngine` 就拿本地日志整体覆盖
+     * 远端本机文件，这条 op 会被抹掉，冲突又回到处理前的样子。先写本地再写远端，
+     * 远端失败时这条至少还在本地，下一轮同步会把它推上去。
+     */
     private suspend fun appendToOwnLog(deviceId: String, op: SyncOp) {
+        val logStore = FileSyncLogStore()
+        logStore.saveOps(deviceId, logStore.loadOps(deviceId) + op)
+
         val url = Settings.webDavUrl.value.trim()
         if (url.isEmpty()) error("请先填写 WebDAV 服务器地址")
         val user = Settings.webDavUser.value.trim()

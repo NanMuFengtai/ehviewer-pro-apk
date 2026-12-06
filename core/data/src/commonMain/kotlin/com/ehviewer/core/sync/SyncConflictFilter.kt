@@ -43,6 +43,21 @@ object SyncConflictFilter {
     }
 
     /**
+     * 从 snapshot 里取这条冲突的本地当前值。
+     *
+     * 只能用 [slotOf] 当 key：`SyncSource.snapshot` 返回的 map 是**槽位**做 key
+     * （`gallery|eh:900001`），不是 `conflict.key`（`eh:900001`）。2026-12-06 的
+     * 「保留本地」就把 `conflict.key` 拿去查，查不到当成本地已删，推了一条 del，
+     * 差点把用户的书从所有设备上删掉。
+     *
+     * @return 本地值；本地确实没有这条（已删除）时返回 null
+     */
+    fun localValueOf(
+        snapshot: Map<String, Map<String, Any?>>,
+        conflict: SyncConflict,
+    ): Map<String, Any?>? = snapshot[slotOf(conflict)]
+
+    /**
      * 用户处理了一条冲突后，把新的已解决记录并进去（同一 slot 覆盖旧值）。
      *
      * @param seq 处理动作**结束后**该 slot 在合并里的赢家 seq。`keepLocal` 推了新 op

@@ -1,5 +1,6 @@
 package com.ehviewer.core.sync
 
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -106,18 +107,33 @@ class SyncLocalLog(private val store: SyncLogStore = InMemorySyncLogStore()) {
         return newOps
     }
 
-    /** 合并结果落库之后调用：本地状态就是合并后的 live 集合。 */
-    suspend fun remember(deviceId: String, merged: MergeResult) {
-        val state = merged.live.mapValues { (_, op) -> canonicalPayload(op.d) }
+    /**
+     * 合并结果落库之后调用：把**库里实际的状态**记成快照。
+     *
+     * 不能拿合并结果里的 live 拼。线上 JSON 会丢掉 null 字段（`toJsonObject` 跳过 null），
+     * 而库里快照还带着 `titleJpn=null` 这种键，两边 canonical 永远不相等，于是每一轮
+     * 同步都把同一批记录重推一遍：seq 一路涨，冲突刚处理完就被新 seq 顶掉，收口永远不中。
+     * 2026-12-06 在设备上抓到「每轮固定推 53 条、同一本 seq 1372→1425→1479」就是这个。
+     */
+    suspend fun remember(deviceId: String, source: SyncSource, options: SyncOptions) {
+        val state = LinkedHashMap<String, String>()
+        options.entities.forEach { entity ->
+            source.snapshot(entity).forEach { (slot, payload) -> state[slot] = canonicalPayload(payload) }
+        }
         lastSynced[deviceId] = state
         store.saveState(deviceId, state)
     }
 
     companion object {
-        /** 只比内容，不比格式：键排序后拼起来，用来判断「这条真的变了没」。 */
+        /**
+         * 只比内容，不比格式：键排序后拼起来，用来判断「这条真的变了没」。
+         *
+         * null 值两边都跳过：JSON 侧本来就不带 null 键，map 侧要是留着就永远对不上。
+         */
         fun canonicalPayload(payload: Map<String, Any?>?): String {
             if (payload == null) return ""
             return payload.entries
+                .filter { it.value != null }
                 .sortedBy { it.key }
                 .joinToString("&") { "${it.key}=${it.value}" }
         }
@@ -125,6 +141,7 @@ class SyncLocalLog(private val store: SyncLogStore = InMemorySyncLogStore()) {
         fun canonicalPayload(json: JsonObject?): String {
             if (json == null) return ""
             return json.entries
+                .filter { it.value !is JsonNull }
                 .sortedBy { it.key }
                 .joinToString("&") { "${it.key}=${it.value}" }
         }
