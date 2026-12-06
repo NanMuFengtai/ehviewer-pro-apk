@@ -24,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
@@ -66,6 +67,7 @@ import com.ehviewer.core.source.SourceId
 import com.ehviewer.core.source.SourceQuery
 import com.ehviewer.core.source.search.QueryMapping
 import com.ehviewer.core.source.search.ResearchSource
+import com.hippo.ehviewer.ios.download.DownloadState
 import com.hippo.ehviewer.ios.download.DownloadStore
 import com.hippo.ehviewer.ios.download.IosDownloader
 import com.hippo.ehviewer.ios.download.PagesManifest
@@ -82,6 +84,7 @@ import com.hippo.ehviewer.ios.store.Account
 import com.hippo.ehviewer.ios.store.LocalFavoritesStore
 import com.hippo.ehviewer.ios.store.Prefs
 import com.hippo.ehviewer.ios.ui.DetailScreen
+import com.hippo.ehviewer.ios.ui.DownloadsScreen
 import com.hippo.ehviewer.ios.ui.GalleryListPage
 import com.hippo.ehviewer.ios.ui.HistoryScreen
 import com.hippo.ehviewer.ios.ui.ListMode
@@ -113,6 +116,9 @@ sealed interface Screen {
 
     /** 本地收藏。按当前站点隔离，和 Android 的本地收藏一致。 */
     data class LocalFavorites(val site: Site) : Screen
+
+    /** 下载页。五站共用、按当前站点隔离。 */
+    data class Downloads(val site: Site) : Screen
 }
 
 private data class NavEntry(val label: String, val icon: ImageVector)
@@ -123,6 +129,7 @@ private fun navItemsOf(site: Site): List<NavEntry> = when (site) {
         NavEntry("主页", Icons.Default.Home),
         NavEntry("收藏", Icons.Default.Favorite),
         NavEntry("本地收藏", Icons.Default.FavoriteBorder),
+        NavEntry("下载", Icons.Default.Download),
         NavEntry("历史", Icons.Default.History),
         NavEntry("设置", Icons.Default.Settings),
     )
@@ -132,6 +139,7 @@ private fun navItemsOf(site: Site): List<NavEntry> = when (site) {
         NavEntry("热门", Icons.Default.Whatshot),
         NavEntry("收藏", Icons.Default.Favorite),
         NavEntry("本地收藏", Icons.Default.FavoriteBorder),
+        NavEntry("下载", Icons.Default.Download),
         NavEntry("历史", Icons.Default.History),
         NavEntry("设置", Icons.Default.Settings),
     )
@@ -141,6 +149,7 @@ private fun navItemsOf(site: Site): List<NavEntry> = when (site) {
         NavEntry("主页", Icons.Default.Home),
         NavEntry("热门", Icons.Default.Whatshot),
         NavEntry("本地收藏", Icons.Default.FavoriteBorder),
+        NavEntry("下载", Icons.Default.Download),
         NavEntry("历史", Icons.Default.History),
         NavEntry("设置", Icons.Default.Settings),
     )
@@ -149,6 +158,7 @@ private fun navItemsOf(site: Site): List<NavEntry> = when (site) {
         NavEntry("主页", Icons.Default.Home),
         NavEntry("收藏", Icons.Default.Favorite),
         NavEntry("本地收藏", Icons.Default.FavoriteBorder),
+        NavEntry("下载", Icons.Default.Download),
         NavEntry("历史", Icons.Default.History),
         NavEntry("设置", Icons.Default.Settings),
     )
@@ -157,6 +167,7 @@ private fun navItemsOf(site: Site): List<NavEntry> = when (site) {
     Site.HTMANGA -> listOf(
         NavEntry("主页", Icons.Default.Home),
         NavEntry("本地收藏", Icons.Default.FavoriteBorder),
+        NavEntry("下载", Icons.Default.Download),
         NavEntry("历史", Icons.Default.History),
         NavEntry("设置", Icons.Default.Settings),
     )
@@ -393,6 +404,29 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
         screen = Screen.Reader(Site.HITOMI, 4383139L, DownloadStore.titleOf(Site.HITOMI, "4383139"), refs)
     }
 
+    // M2：下载页 / 详情页下载区。三条都先确保 4383139 已下载（同一安装里前面路由可能已经下过）。
+    LaunchedEffect(route) {
+        if (route != "downloads-page" && route != "downloads-paused" && route != "hitomi-dl-detail") {
+            return@LaunchedEffect
+        }
+        ensureSmokeDownload()
+        if (route == "downloads-paused") {
+            // 只截图用：把状态摆成「暂停在第 3/6 页」，验暂停态的按钮和进度条
+            DownloadStore.setState(Site.HITOMI, SMOKE_DOWNLOAD_ID, DownloadState.PAUSED)
+            DownloadStore.setProgress(Site.HITOMI, SMOKE_DOWNLOAD_ID, 3, 6)
+        }
+        screen = if (route == "hitomi-dl-detail") {
+            Screen.Detail(
+                Site.HITOMI,
+                SMOKE_DOWNLOAD_ID.toLong(),
+                SMOKE_DOWNLOAD_ID,
+                DownloadStore.titleOf(Site.HITOMI, SMOKE_DOWNLOAD_ID),
+            )
+        } else {
+            Screen.Downloads(Site.HITOMI)
+        }
+    }
+
     // DSH_SMOKE_ROUTE=nh-related：取 nhentai 热门第一本进详情，验「相关推荐」那一行
     // （nhentai 不需要登录，runner 上能直接跑；E 站要能访问 e-hentai.org 才验得到）
     LaunchedEffect(route) {
@@ -481,7 +515,8 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                     screen = Screen.Detail(si, id, token, title)
                 },
                 autoScrollToRelated = route == "hitomi-related" || route == "htmanga-related" ||
-                    route == "hitomi-resume" || route == "hitomi-fav" || route == "hitomi-unfav",
+                    route == "hitomi-resume" || route == "hitomi-fav" || route == "hitomi-unfav" ||
+                    route == "hitomi-dl-detail",
                 modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
             )
         } else {
@@ -555,6 +590,17 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
             modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
         )
 
+        is Screen.Downloads -> DownloadsScreen(
+            site = s.site,
+            onBack = { screen = Screen.Main },
+            onOpen = { si, id, token, title ->
+                // 从下载页进详情：返回回下载页（和收藏页同一套 detailParent）
+                detailParent = s
+                screen = Screen.Detail(si, id, token, title)
+            },
+            modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
+        )
+
         is Screen.Settings -> SettingsScreen(
             darkTheme = darkTheme,
             onDarkThemeChange = onDarkThemeChange,
@@ -587,6 +633,7 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                                     "历史" -> screen = Screen.History
                                     "设置" -> screen = Screen.Settings
                                     "本地收藏" -> screen = Screen.LocalFavorites(site)
+                                    "下载" -> screen = Screen.Downloads(site)
                                     else -> navIndex = index
                                 }
                             },
@@ -764,6 +811,16 @@ private fun SiteCapsule(
 // 搜索请求通过这两个全局状态从详情页传回列表页
 private var searchSeq by mutableStateOf(0)
 private var searchRequest by mutableStateOf("")
+
+/** 冒烟用的那本：ISH BARBARIA，6 页，直链，最适合验下载。 */
+private const val SMOKE_DOWNLOAD_ID = "4383139"
+
+/** 冒烟：确保那本已经下完（同一安装里前面路由可能已经下过，靠断点扫描跳过）。 */
+private suspend fun ensureSmokeDownload(): Boolean {
+    if (DownloadStore.localPages(Site.HITOMI, SMOKE_DOWNLOAD_ID) != null) return true
+    return IosDownloader.download(Site.HITOMI, SourceId.HITOMI, SMOKE_DOWNLOAD_ID) ==
+        DownloadState.FINISHED
+}
 
 /**
  * 冒烟用：不联网，从下载目录里的 `pages.json` 还原阅读器页表。

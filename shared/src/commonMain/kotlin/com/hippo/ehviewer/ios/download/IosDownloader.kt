@@ -103,6 +103,8 @@ object IosDownloader {
         currentId = galleryId
         DownloadStore.setState(site, galleryId, DownloadState.DOWNLOADING)
         IosLog.append("[download] start ${site.name}:$galleryId")
+        // 争取几十秒宽限期：切出去的瞬间不至于写一半；真正挂起后回前台会自己续
+        val backgroundToken = BackgroundTask.begin()
         return try {
             runDownload(site, sourceId, galleryId, onProgress)
         } catch (e: CancellationException) {
@@ -112,6 +114,8 @@ object IosDownloader {
             IosLog.append("[download] failed ${site.name}:$galleryId ${t::class.simpleName}: ${t.message}")
             DownloadStore.setState(site, galleryId, DownloadState.ERROR)
             DownloadState.ERROR
+        } finally {
+            BackgroundTask.end(backgroundToken)
         }
     }
 

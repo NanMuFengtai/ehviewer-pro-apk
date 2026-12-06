@@ -158,6 +158,10 @@ jobs:
           shoot local-favs-empty local-favs-empty 45
           # 多源下载 M1：把 4383139（6 页）下到 Application Support，然后进阅读器
           shoot download-hitomi download-hitomi 80
+          # M2：下载页（已完成态）、下载页（暂停态）、详情页下载区
+          shoot downloads-page downloads-page 60
+          shoot downloads-paused downloads-paused 50
+          shoot hitomi-dl-detail hitomi-dl-detail 55
           # nhentai 详情 + 相关推荐（E 站在 runner 上不一定通，先只验 nhentai）
           shoot nh-related nh-related 45
           # hitomi 详情的相关推荐（core 的 relatedIds → 逐个取详情）

@@ -164,6 +164,18 @@ object DownloadStore {
     }
 
     /**
+     * 打开下载页时调用：状态写着「下载中」但引擎没有在跑（比如退后台被挂起后再回来），
+     * 就改成「已暂停」，让用户看到「继续」而不是一个永远不动的进度条。
+     */
+    fun reconcileRunning(isRunning: Boolean) {
+        for (entry in all()) {
+            if (entry.state == DownloadState.DOWNLOADING && !isRunning) {
+                setState(entry.site, entry.galleryId, DownloadState.PAUSED)
+            }
+        }
+    }
+
+    /**
      * 阅读器用：这本下完了吗？下完了返回每页的本地绝对路径（顺序同页表），否则 null。
      *
      * 判断依据是 `pages.json` + 文件是否都在，不看状态位：状态可能是「已完成」但用户删了半本文件，
