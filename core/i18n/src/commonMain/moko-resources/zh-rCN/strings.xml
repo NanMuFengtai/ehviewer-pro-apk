@@ -541,6 +541,9 @@
     <string name="pref_show_reader_seekbar">显示跳页拖动条</string>
     <string name="pref_double_tap_to_zoom">双击缩放</string>
     <string name="pref_custom_brightness">自定义亮度</string>
+    <string name="reader_brightness_follow_system">跟随系统</string>
+    <string name="reader_brightness_gesture_hint">左边缘上下滑动也能调亮度</string>
+    <string name="reader_brightness_hud">亮度 %1$d%%</string>
     <string name="pref_custom_color_filter">自定义滤镜</string>
     <string name="pref_keep_screen_on">保持屏幕常亮</string>
     <string name="pref_reader_theme">背景颜色</string>

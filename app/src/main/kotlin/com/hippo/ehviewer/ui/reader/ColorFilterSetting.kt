@@ -3,11 +3,13 @@ package com.hippo.ehviewer.ui.reader
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Brightness5
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -17,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.core.graphics.alpha
 import androidx.core.graphics.blue
 import androidx.core.graphics.green
@@ -28,19 +31,33 @@ import com.hippo.ehviewer.asMutableState
 
 @Composable
 fun ColorFilterSetting() = Column(modifier = Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()) {
-    val customBrightness = Settings.customBrightness.asMutableState()
+    val customBrightness = Settings.readerCustomBrightness.asMutableState()
     SwitchChoice(
         title = stringResource(id = R.string.pref_custom_brightness),
         field = customBrightness,
     )
     AnimatedVisibility(visible = customBrightness.value) {
-        val brightness = Settings.customBrightnessValue.asMutableState()
-        SliderChoice(
-            startSlot = { Icon(imageVector = Icons.Default.Brightness5, contentDescription = null) },
-            endSlot = { RollingNumber(number = brightness.value, length = 3) },
-            range = -75..100,
-            field = brightness,
-        )
+        val brightness = Settings.readerBrightness.asMutableState()
+        Column {
+            SliderChoice(
+                startSlot = { Icon(imageVector = Icons.Default.Brightness5, contentDescription = null) },
+                endSlot = {
+                    if (brightness.value == READER_BRIGHTNESS_FOLLOW_SYSTEM) {
+                        Text(text = stringResource(id = R.string.reader_brightness_follow_system))
+                    } else {
+                        RollingNumber(number = brightness.value, length = 3)
+                    }
+                },
+                // 0 = 跟随系统；1..100 是窗口亮度百分比。落下时就生效（见 ReaderScreen 的窗口亮度 effect）
+                range = READER_BRIGHTNESS_FOLLOW_SYSTEM..100,
+                field = brightness,
+            )
+            Text(
+                text = stringResource(id = R.string.reader_brightness_gesture_hint),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+        }
     }
     val colorFilter = Settings.colorFilter.asMutableState()
     SwitchChoice(

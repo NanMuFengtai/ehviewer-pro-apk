@@ -70,6 +70,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -286,6 +287,19 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
     val fullscreen by Settings.fullscreen.collectAsState()
     val cutoutShort by Settings.cutoutShort.collectAsState()
     val keepScreenOn by Settings.keepScreenOn.collectAsState()
+    // 阅读器亮度：只改本窗口的亮度覆盖值，0 表示跟随系统
+    val brightnessEnabled by Settings.readerCustomBrightness.collectAsState()
+    val brightnessPercent by Settings.readerBrightness.collectAsState()
+    // 竖滑过程中的临时值（松手才落盘，避免每帧写 DataStore）
+    var brightnessDrag by remember { mutableStateOf<Int?>(null) }
+    var brightnessDragStart by remember { mutableStateOf(50) }
+    val brightness = readerBrightnessOverride(brightnessEnabled, brightnessDrag ?: brightnessPercent)
+    // 旧版「自定义亮度」搬到新设置，只跑一次
+    LaunchedEffect(Unit) { migrateLegacyReaderBrightness() }
+    LaunchedEffect(brightness) { activity.setWindowBrightness(brightness) }
+    DisposableEffect(Unit) {
+        onDispose { activity.setWindowBrightness(null) }
+    }
     val uiController = rememberSystemUiController()
     DisposableEffect(uiController) {
         uiController.showTransientSystemBarsBySwipe = true
@@ -403,11 +417,18 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
         }
     }
     // 熄屏 / 切后台自动暂停：ON_PAUSE 同时覆盖这两种情况
+    // 亮度同理：切后台先还回系统亮度，回到前台再盖上阅读器亮度，别的界面不受影响
+    val currentBrightness = rememberUpdatedState(brightness)
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE && isAutoPagePlaying) {
-                stopAutoPage("已切到后台，自动翻页暂停")
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> {
+                    if (isAutoPagePlaying) stopAutoPage("已切到后台，自动翻页暂停")
+                    activity.setWindowBrightness(null)
+                }
+                Lifecycle.Event.ON_RESUME -> activity.setWindowBrightness(currentBrightness.value)
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -491,29 +512,49 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
             } else {
                 WindowInsets.systemBars
             }
-            GalleryPager(
-                type = effectiveReadingMode,
-                twoPage = twoPage,
-                pagerState = pagerState,
-                lazyListState = lazyListState,
-                pageLoader = pageLoader,
-                showNavigationOverlay = showNavigationOverlay,
-                onNavigationModeChange = { showNavigationOverlay = true },
-                onSelectPage = onSelectPage,
-                onMenuRegionClick = { appbarVisible = !appbarVisible },
-                modifier = Modifier.background(bgColor).pointerInput(syncState) {
-                    awaitEachGesture {
-                        waitForUpOrCancellation()
-                        syncState.reset()
-                        showNavigationOverlay = false
-                        // 用户一碰屏幕就暂停自动翻页，别和手动翻页打架
-                        if (isAutoPagePlaying) stopAutoPage("自动翻页已暂停")
-                    }
-                }.fillMaxSize().windowInsetsPadding(insets),
-            )
+            Box(
+                Modifier.background(bgColor).fillMaxSize().thenIf(!appbarVisible) {
+                    // 左边缘竖滑调亮度：只在「明显竖着划」时吞事件，点按和横滑照旧
+                    Modifier.readerBrightnessGesture(
+                        onStart = {
+                            brightnessDragStart = if (brightnessPercent == 0) 50 else brightnessPercent
+                        },
+                        onDrag = { totalDy, heightPx ->
+                            brightnessDrag = readerBrightnessAfterDrag(brightnessDragStart, totalDy, heightPx)
+                        },
+                        onEnd = {
+                            brightnessDrag?.let {
+                                Settings.readerBrightness.value = it
+                                // 手动滑过就算打开了自定义亮度，不用先去设置页开开关
+                                Settings.readerCustomBrightness.value = true
+                            }
+                            brightnessDrag = null
+                        },
+                    )
+                },
+            ) {
+                GalleryPager(
+                    type = effectiveReadingMode,
+                    twoPage = twoPage,
+                    pagerState = pagerState,
+                    lazyListState = lazyListState,
+                    pageLoader = pageLoader,
+                    showNavigationOverlay = showNavigationOverlay,
+                    onNavigationModeChange = { showNavigationOverlay = true },
+                    onSelectPage = onSelectPage,
+                    onMenuRegionClick = { appbarVisible = !appbarVisible },
+                    modifier = Modifier.pointerInput(syncState) {
+                        awaitEachGesture {
+                            waitForUpOrCancellation()
+                            syncState.reset()
+                            showNavigationOverlay = false
+                            // 用户一碰屏幕就暂停自动翻页，别和手动翻页打架
+                            if (isAutoPagePlaying) stopAutoPage("自动翻页已暂停")
+                        }
+                    }.fillMaxSize().windowInsetsPadding(insets),
+                )
+            }
         }
-        val brightness by Settings.customBrightness.collectAsState()
-        val brightnessValue by Settings.customBrightnessValue.collectAsState()
         val colorOverlayEnabled by Settings.colorFilter.collectAsState()
         val colorOverlay by Settings.colorFilterValue.collectAsState()
         val colorOverlayMode by Settings.colorFilterMode.collectAsState {
@@ -541,18 +582,24 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
                 Text(text = hint, color = Color.White, style = MaterialTheme.typography.labelLarge)
             }
         }
+        // 竖滑调亮度时中间浮一个百分比，松手就消失
+        brightnessDrag?.let { percent ->
+            Box(
+                Modifier.align(Alignment.Center)
+                    .background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(20.dp))
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.reader_brightness_hud, percent),
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            }
+        }
         ReaderContentOverlay(
-            brightness = { brightnessValue }.takeIf { brightness && brightnessValue < 0 },
             color = { colorOverlay }.takeIf { colorOverlayEnabled },
             colorBlendMode = colorOverlayMode,
         )
-        if (brightness) {
-            LaunchedEffect(Unit) {
-                Settings.customBrightnessValue.valueFlow().sample(100)
-                    .onCompletion { activity.setCustomBrightnessValue(0) }
-                    .collect { activity.setCustomBrightnessValue(it) }
-            }
-        }
         val showPageNumber by Settings.showPageNumber.collectAsState()
         if (showPageNumber && !appbarVisible) {
             CompositionLocalProvider(LocalTextStyle provides MaterialTheme.typography.bodySmall) {

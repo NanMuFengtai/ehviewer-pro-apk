@@ -420,6 +420,9 @@
     <string name="pref_fullscreen">全螢幕</string>
     <string name="pref_show_page_number">顯示頁碼</string>
     <string name="pref_custom_brightness">自訂亮度</string>
+    <string name="reader_brightness_follow_system">跟隨系統</string>
+    <string name="reader_brightness_gesture_hint">左側邊緣上下滑動也能調亮度</string>
+    <string name="reader_brightness_hud">亮度 %1$d%%</string>
     <string name="pref_custom_color_filter">色彩濾鏡</string>
     <string name="pref_keep_screen_on">保持螢幕恆亮</string>
     <string name="pref_rotation_type">預設螢幕方向</string>
