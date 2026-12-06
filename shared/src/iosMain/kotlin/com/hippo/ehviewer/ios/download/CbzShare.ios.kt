@@ -5,7 +5,6 @@ package com.hippo.ehviewer.ios.download
 import com.hippo.ehviewer.ios.net.IosLog
 import kotlinx.cinterop.useContents
 import platform.CoreGraphics.CGRectMake
-import platform.Foundation.NSObject
 import platform.Foundation.NSURL
 import platform.Foundation.NSValue
 import platform.UIKit.UIActivityViewController
@@ -13,6 +12,8 @@ import platform.UIKit.UIApplication
 import platform.UIKit.UIView
 import platform.UIKit.UIViewController
 import platform.UIKit.UIWindow
+import platform.UIKit.valueWithCGRect
+import platform.darwin.NSObject
 
 /**
  * iOS 的分享面板实现（`UIActivityViewController`）。
