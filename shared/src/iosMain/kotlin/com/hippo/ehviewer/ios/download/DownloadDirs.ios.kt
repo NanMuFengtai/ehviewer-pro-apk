@@ -51,11 +51,8 @@ actual object DownloadDirs {
             val url = NSURL.fileURLWithPath(path)
             memScoped {
                 val error = alloc<ObjCObjectVar<NSError?>>()
-                url.setResourceValue(
-                    value = true,
-                    forKey = NSURLIsExcludedFromBackupKey,
-                    error = error.ptr,
-                )
+                // 位置参数：绑定里的形参名叫 value/forKey/error，但不同 Kotlin 版本的名字不稳
+                url.setResourceValue(true, NSURLIsExcludedFromBackupKey, error.ptr)
             }
         }
     }

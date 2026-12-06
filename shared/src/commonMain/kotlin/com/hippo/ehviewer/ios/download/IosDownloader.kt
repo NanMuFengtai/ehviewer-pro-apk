@@ -4,7 +4,7 @@ import com.ehviewer.core.source.SourceId
 import com.ehviewer.core.source.SourceImage
 import com.hippo.ehviewer.ios.net.IosLog
 import com.hippo.ehviewer.ios.source.CoreSources
-import com.hippo.ehviewer.ios.source.IosSources
+import com.hippo.ehviewer.ios.net.AppHttp
 import com.hippo.ehviewer.ios.source.Site
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -222,7 +222,7 @@ object IosDownloader {
         var lastError: String? = null
         for (attempt in 0 until 3) {
             try {
-                val response = IosSources.http.get(url, page.headers)
+                val response = AppHttp.client.get(url, page.headers)
                 if (response.status in 200..299 && response.body.isNotEmpty()) {
                     val fs = FileSystem.SYSTEM
                     val tmp = (target.parent ?: target) / (target.name + ".part")

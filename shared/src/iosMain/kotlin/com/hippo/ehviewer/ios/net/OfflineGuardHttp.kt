@@ -1,3 +1,5 @@
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+
 package com.hippo.ehviewer.ios.net
 
 import com.ehviewer.core.source.SourceException

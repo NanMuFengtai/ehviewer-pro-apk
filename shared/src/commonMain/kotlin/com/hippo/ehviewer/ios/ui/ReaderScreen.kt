@@ -80,7 +80,7 @@ fun ReaderScreen(
     val vertical = !horizontal
     // 本地优先：这本已经下载完就直接读盘（离线也能看），没下完的一页不改、照旧走网络
     val pages = remember(pageRefs, site, galleryId) {
-        val local = DownloadStore.localPages(site, galleryId)
+        val local = DownloadStore.localPages(site, galleryId.toString())
         if (local == null || local.size != pageRefs.size) {
             pageRefs
         } else {
