@@ -2,6 +2,7 @@ package com.ehviewer.core.source.picacg
 
 import com.ehviewer.core.source.SourceException
 import com.ehviewer.core.source.SourceSession
+import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
