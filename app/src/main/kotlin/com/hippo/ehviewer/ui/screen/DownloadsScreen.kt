@@ -322,7 +322,6 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
                                 }
                             }
                         },
-                        shapes = IconButtonDefaults.shapes(),
                     ) {
                         Icon(
                             imageVector = Icons.Default.Save,
@@ -344,7 +343,6 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
                                 DownloadManager.addLabel(text)
                             }
                         },
-                        shapes = IconButtonDefaults.shapes(),
                     ) {
                         Icon(imageVector = Icons.Default.NewLabel, contentDescription = null)
                     }
@@ -374,7 +372,6 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
                                 }()
                             }
                         },
-                        shapes = IconButtonDefaults.shapes(),
                     ) {
                         Icon(imageVector = Icons.Default.Download, contentDescription = null)
                     }
@@ -395,7 +392,6 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
                             }()
                         }
                     },
-                    shapes = IconButtonDefaults.shapes(),
                 ) {
                     Icon(imageVector = Icons.Default.Settings, contentDescription = null)
                 }
@@ -514,13 +510,11 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
                                                 }
                                             }
                                         },
-                                        shapes = IconButtonDefaults.shapes(),
                                     ) {
                                         Icon(imageVector = Icons.Default.Edit, contentDescription = null)
                                     }
                                     IconButton(
                                         onClick = {},
-                                        shapes = IconButtonDefaults.shapes(),
                                         modifier = Modifier.draggableHandle(
                                             onDragStarted = {
                                                 hapticFeedback.performHapticFeedback(HapticFeedbackType.START)
@@ -593,7 +587,6 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
                             launch { runCatching { exportSelected(infoList.toList()) } }
                         }
                     },
-                    shapes = IconButtonDefaults.shapes(),
                 ) {
                     Icon(
                         imageVector = Icons.Default.Save,
@@ -601,11 +594,11 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
                     )
                 }
             }
-            IconButton(onClick = { gridView = !gridView }, shapes = IconButtonDefaults.shapes()) {
+            IconButton(onClick = { gridView = !gridView }) {
                 val icon = if (gridView) Icons.AutoMirrored.Default.ViewList else Icons.Default.GridView
                 Icon(imageVector = icon, contentDescription = null)
             }
-            IconButton(onClick = { expanded = !expanded }, shapes = IconButtonDefaults.shapes()) {
+            IconButton(onClick = { expanded = !expanded }) {
                 Icon(imageVector = Icons.Default.MoreVert, contentDescription = null)
             }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {

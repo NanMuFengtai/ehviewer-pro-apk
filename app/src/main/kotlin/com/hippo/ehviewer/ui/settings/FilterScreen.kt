@@ -202,7 +202,6 @@ fun AnimatedVisibilityScope.FilterScreen(navigator: DestinationsNavigator) = Scr
                                 }
                             }
                         },
-                        shapes = IconButtonDefaults.shapes(),
                     ) {
                         Icon(imageVector = Icons.AutoMirrored.Default.Help, contentDescription = null)
                     }
@@ -262,7 +261,6 @@ fun AnimatedVisibilityScope.FilterScreen(navigator: DestinationsNavigator) = Scr
                                             }
                                         }
                                     },
-                                    shapes = IconButtonDefaults.shapes(),
                                 ) {
                                     Icon(imageVector = Icons.Default.Delete, contentDescription = null)
                                 }

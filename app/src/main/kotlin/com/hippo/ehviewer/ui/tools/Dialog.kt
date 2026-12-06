@@ -257,7 +257,6 @@ suspend fun awaitSelectTags(): List<String> = dialog { cont ->
                                         state.clearText()
                                     }
                                 },
-                                shapes = IconButtonDefaults.shapes(),
                                 content = {
                                     Icon(
                                         imageVector = Icons.Default.Add,
@@ -715,7 +714,7 @@ suspend fun awaitSelectItemWithIconAndTextField(
                 label = { Text(text = stringResource(id = hint)) },
                 trailingIcon = {
                     if (note.text.isNotEmpty()) {
-                        IconButton(onClick = { note.clearText() }, shapes = IconButtonDefaults.shapes()) {
+                        IconButton(onClick = { note.clearText() }) {
                             Icon(imageVector = Icons.Default.Close, contentDescription = null)
                         }
                     }

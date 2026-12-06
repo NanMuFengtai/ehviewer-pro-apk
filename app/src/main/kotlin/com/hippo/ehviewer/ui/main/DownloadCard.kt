@@ -182,7 +182,7 @@ fun DownloadCard(
                         Icon(imageVector = icon, contentDescription = null)
                     }
                 } else {
-                    IconButton(onClick = if (running) onStop else onStart, shapes = IconButtonDefaults.shapes(), modifier = Modifier.offset(4.dp)) {
+                    IconButton(onClick = if (running) onStop else onStart, modifier = Modifier.offset(4.dp)) {
                         Icon(imageVector = icon, contentDescription = null)
                     }
                 }

@@ -116,7 +116,6 @@ fun AnimatedVisibilityScope.JmListScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
                     onClick = { vm.reload() },
-                    shapes = IconButtonDefaults.shapes(),
                 ) {
                     Icon(imageVector = Icons.Default.Refresh, contentDescription = null)
                 }
@@ -128,7 +127,6 @@ fun AnimatedVisibilityScope.JmListScreen(
                             navigator.navigate(JmLoginScreenDestination)
                         }
                     },
-                    shapes = IconButtonDefaults.shapes(),
                 ) {
                     Icon(
                         imageVector = if (JmAuth.loggedIn) Icons.Default.AccountCircle else Icons.Outlined.Login,
