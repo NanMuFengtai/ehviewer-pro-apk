@@ -11,4 +11,5 @@ enum class SourceId(val key: String) {
     NHENTAI("nhentai"),
     HITOMI("hitomi"),
     JM("jm"),
+    PICACG("picacg"),
 }

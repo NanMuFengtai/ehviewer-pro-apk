@@ -1,0 +1,153 @@
+package com.ehviewer.core.source.picacg
+
+import com.ehviewer.core.source.PopularPeriod
+import com.ehviewer.core.source.QueryMode
+import com.ehviewer.core.source.Source
+import com.ehviewer.core.source.SourceCapability
+import com.ehviewer.core.source.SourceException
+import com.ehviewer.core.source.SourceGalleryDetail
+import com.ehviewer.core.source.SourceHttp
+import com.ehviewer.core.source.SourceId
+import com.ehviewer.core.source.SourcePage
+import com.ehviewer.core.source.SourceQuery
+import com.ehviewer.core.source.SourceSession
+import kotlin.time.Clock
+import kotlinx.coroutines.CancellationException
+
+/**
+ * picacg（哔咔）内容源。
+ *
+ * 三件事和别的源不一样，接 UI 时要知道：
+ * 1. **必须登录**：没登录时所有接口 401，这里会先抛 [SourceException.Unauthorized]，
+ *    别让用户以为是网络问题；
+ * 2. **一本书多话**：`detail` 会返回 `chapters`（阅读顺序），`pages` 是 `chapter` 指定那一话的；
+ *    `chapter` 为空取第一话；
+ * 3. 站点只提供 24 小时 / 7 天 / 30 天排行，**没有全年**，`PopularPeriod.YEAR` 抛 Unsupported。
+ */
+class PicacgSource(
+    http: SourceHttp,
+    private val session: SourceSession,
+    /** 排序：dd 新到旧（默认）/ da 旧到新 / ld 最多喜欢 / vd 最多指名。 */
+    private val sort: String = PicacgEndpoints.DEFAULT_SORT,
+    channel: String = PicacgEndpoints.DEFAULT_CHANNEL,
+    imageQuality: String = PicacgEndpoints.DEFAULT_IMAGE_QUALITY,
+    uuid: String = PicacgEndpoints.APP_UUID,
+    clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+) : Source {
+
+    internal val api = PicacgApi(
+        http = http,
+        session = session,
+        clock = clock,
+        channel = channel,
+        imageQuality = imageQuality,
+        uuid = uuid,
+    )
+
+    override val id: SourceId = SourceId.PICACG
+
+    override val capabilities: Set<SourceCapability> = setOf(
+        SourceCapability.LATEST,
+        SourceCapability.POPULAR,
+        SourceCapability.SEARCH,
+        SourceCapability.TAG_BROWSE,
+        SourceCapability.RELATED,
+        SourceCapability.RANDOM,
+        SourceCapability.LOGIN,
+    )
+
+    override suspend fun list(query: SourceQuery): SourcePage = guard {
+        requireSignedIn()
+        when (query.mode) {
+            QueryMode.LATEST -> {
+                val comics = api.comics(page = query.page + 1, sort = sort, category = null)
+                pageOf(comics, query.page)
+            }
+            QueryMode.POPULAR -> {
+                if (query.page > 0) {
+                    SourcePage(emptyList(), query.page, hasMore = false)
+                } else {
+                    val tt = when (query.period) {
+                        PopularPeriod.TODAY -> "H24"
+                        PopularPeriod.WEEK -> "D7"
+                        PopularPeriod.MONTH -> "D30"
+                        // 站点只有 30 天，别把「全年」静默当 30 天
+                        PopularPeriod.YEAR -> throw SourceException.Unsupported(SourceCapability.POPULAR)
+                    }
+                    SourcePage(api.leaderboard(tt).map(PicacgMapper::gallery), 0, hasMore = false)
+                }
+            }
+            QueryMode.SEARCH -> {
+                if (query.text.isBlank()) {
+                    SourcePage(emptyList(), query.page, hasMore = false)
+                } else {
+                    val comics = api.advancedSearch(page = query.page + 1, keyword = query.text, sort = sort)
+                    pageOf(comics, query.page)
+                }
+            }
+            QueryMode.TAGS -> {
+                // picacg 的「标签浏览」就是按分类列（服务端 /categories），
+                // 没有独立标签页；namespace 是 tag 的也按分类名试一次。
+                val category = query.tags.firstOrNull()?.name.orEmpty()
+                if (category.isBlank()) {
+                    SourcePage(emptyList(), query.page, hasMore = false)
+                } else {
+                    val comics = api.comics(page = query.page + 1, sort = sort, category = category)
+                    pageOf(comics, query.page)
+                }
+            }
+            QueryMode.RELATED -> {
+                val relatedTo = query.relatedTo
+                    ?: throw SourceException.Parse("picacg 相关推荐缺少源 id")
+                if (query.page > 0) {
+                    SourcePage(emptyList(), query.page, hasMore = false)
+                } else {
+                    SourcePage(api.recommendation(relatedTo).map(PicacgMapper::gallery), 0, hasMore = false)
+                }
+            }
+            QueryMode.RANDOM -> {
+                if (query.page > 0) {
+                    SourcePage(emptyList(), query.page, hasMore = false)
+                } else {
+                    SourcePage(api.random().map(PicacgMapper::gallery), 0, hasMore = false)
+                }
+            }
+        }
+    }
+
+    override suspend fun detail(id: String, chapter: String?): SourceGalleryDetail = guard {
+        requireSignedIn()
+        val comic = api.comic(id)
+        val chapters = PicacgMapper.episodes(api.episodeTitles(id))
+        val order = PicacgMapper.chapterOrder(chapter)
+        if (chapters.isNotEmpty() && order > chapters.size) {
+            throw SourceException.Parse("picacg 没有第 $order 话（共 ${chapters.size} 话）")
+        }
+        val pages = api.episodePages(id, order)
+        // 相关推荐失败不该让整个详情页挂掉
+        val related = runCatching { api.recommendation(id) }.getOrElse { emptyList() }
+        PicacgMapper.detail(comic, pages, chapters).copy(relatedIds = related.map { it.id })
+    }
+
+    private fun requireSignedIn() {
+        if (!session.signedIn) {
+            throw SourceException.Unauthorized("哔咔需要登录后才能浏览，先去设置里登录账号")
+        }
+    }
+
+    private fun pageOf(comics: PicacgComicsPage, page: Int): SourcePage = SourcePage(
+        galleries = comics.docs.map(PicacgMapper::gallery),
+        page = page,
+        hasMore = comics.pages > 0 && page + 1 < comics.pages,
+    )
+
+    private suspend fun <T> guard(block: suspend () -> T): T = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: SourceException) {
+        throw e
+    } catch (e: Throwable) {
+        throw SourceException.Network(e.message ?: "picacg 请求失败", e)
+    }
+}

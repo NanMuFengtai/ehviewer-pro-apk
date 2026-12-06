@@ -25,6 +25,12 @@ hitomi 已把静态资源域名从 `ltn.hitomi.la` 换成 **`ltn.gold-usergenera
 契约文件（已存在，按它实现，不要改签名；要改先跟我说）：
 - `SourceId.kt`、`SourceModels.kt`、`Source.kt`、`SourceHttp.kt`、`SourceSession.kt`、`SourceException.kt`
 
+**章节（2026-12-06 契约变更，为 picacg 加）**：
+- `SourceGalleryDetail.chapters: List<SourceChapter>`（`id` / `title` / `index` / `pageCount` 可空）；
+- `Source.detail(id: String, chapter: String? = null)`。
+- hitomi / nhentai / E 站没有「话」的概念：`chapters` 留空、`chapter` 参数忽略，`pages` 就是全部页；只传 id 的老调用行为不变。
+- 有章节的源（picacg、禁漫）传 `chapter = SourceChapter.id` 取那一话的页，传 null 取默认话。
+
 ## 2. 模型映射（hitomi JSON → 契约）
 
 `GET https://ltn.{domain}/galleries/{id}.js` 返回 `var galleryinfo = {...}`，**从第一个 `{` 开始截取**再按 JSON 解析。

@@ -13,6 +13,18 @@ interface SourceHttp {
         headers: Map<String, String> = emptyMap(),
         range: LongRange? = null,
     ): SourceResponse
+
+    /**
+     * POST 一个 JSON body（picacg 的搜索、登录都要 POST）。
+     *
+     * 只有 picacg 这么用，所以给默认实现：还没接 POST 的传输层会在调用处拿到
+     * [SourceException.Unsupported]，而不是链接错误。
+     */
+    suspend fun post(
+        url: String,
+        headers: Map<String, String> = emptyMap(),
+        body: ByteArray,
+    ): SourceResponse = throw SourceException.Unsupported(SourceCapability.SEARCH)
 }
 
 /**

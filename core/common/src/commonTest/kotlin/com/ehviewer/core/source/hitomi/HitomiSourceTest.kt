@@ -247,6 +247,9 @@ class HitomiSourceTest {
         assertEquals("https://hitomi.la/", detail.pages.first().headers["referer"])
         assertTrue(detail.pages.first().primaryUrl.startsWith("https://w1.$DOMAIN/"))
         assertEquals(5, detail.relatedIds.size)
+        // 章节契约是给 picacg/禁漫加的；hitomi 没有「话」，传 chapter 也要被忽略
+        assertTrue(detail.chapters.isEmpty())
+        assertEquals(18, source.detail("4380650", chapter = "1").pages.size)
     }
 
     // 搜索框的命名空间语法：`female:sole female` 的空格属于标签，不拆成两个词
