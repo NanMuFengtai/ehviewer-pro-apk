@@ -231,8 +231,37 @@ launch 顺序：列表 → 列表（新进程）→ 详情 → 阅读器 → 搜
 
 ---
 
-## 7. 已知限制（会写进交付说明，不藏）
+## 7. 相关推荐（E 站 / nhentai）
 
+对齐书虫 Android 版（commit `0c07f58`）。E 站和 nhentai 都没有官方 related 接口，两边都用现有列表能力近似。
+
+| | iOS 实现 | 说明 |
+|---|---|---|
+| 选词 | `source/RelatedSources.kt` 的纯函数 | E 站：画师/社团优先，其次第一个普通标签组，跳过 `language/temp/reclass/other/mixed`；nhentai：画师标签优先，其次收藏数最高的普通 tag |
+| 取数 | `IosRelated.loadEh` / `loadNhentai` | E 站走现有 `EhSource.list(query = "namespace:tag")`（`f_search`），nhentai 走 `NhentaiApi.tagged`（**分页 1-based**，传 0 会拿到空列表——踩过） |
+| 合并 | `selectRelatedCandidates` | 排除当前本、按 id 去重、取前 8（`RELATED_LIMIT`） |
+| 缓存 | `RelatedCache` | 同本 10 分钟内不重复请求；失败只记 30 秒 |
+| 失败 | 静默 | 返回空列表 → 整行不渲染，不占位、不弹错（书虫的取舍，iOS 照做） |
+| UI | `ui/RelatedRow.kt` | 详情页最底部横向 8 张卡（封面 + 两行标题），点击进同站详情（`DetailScreen` 的 `onOpenRelated` → `Screen.Detail`） |
+
+**已验证**：nhentai 用冒烟路由 `nh-related`（取热门第一本 → 详情 → 自动滚到底）跑通了，
+截图里「相关推荐」8 张卡都出图，标题是同作者作品（`run 47609090666`，
+`out/related3/nh-related.png`）。
+
+**只能手测的部分**（冒烟覆盖不到）：
+1. **E 站**：runner 上不一定能访问 e-hentai.org（可能要 cookie/被 CF 拦），`eh-related` 路由没加；
+   E 站相关推荐需要真机或模拟器手动打开一本详情看底部那一行。
+2. **点击跳转**：截图能证明渲染，但「点一张进到那本的详情」要人手点。
+3. **10 分钟缓存**：需要退出重进并观察不再发请求，冒烟看不出来。
+4. **失败降级**：断网后进详情，应看不到这一行且主内容正常（要人手验）。
+
+**已知差异**：hitomi 的详情页（`SourceDetailScreen`）还没有相关推荐——core 的
+`SourceGalleryDetail.relatedIds` 有数据但 iOS 没渲染。这批只做了 E 站与 nhentai（码匠的范围），
+hitomi 那条留到「细节」批次。
+
+---
+
+## 8. 已知限制（会写进交付说明，不藏）
 1. **必须挂 VPN/代理**，iOS 没有系统代理设置；国内直连 hitomi 与资源域名 TLS 失败。
 2. 历史记录只存封面 URL，不带 Referer，重开历史条目封面大概率 404（数据层批次补 `thumbHeaders` 持久化）。
 3. 阅读器没有手势增强（点按区域/音量键/缩放），属第二批。当前只有纵向滚动/横向翻页和最基础的进度记忆。
