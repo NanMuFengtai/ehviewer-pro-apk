@@ -330,4 +330,16 @@
         <item>14</item>
         <item>30</item>
     </integer-array>
+
+    <string-array name="export_conflict_entries">
+        <item>@string/export_conflict_skip</item>
+        <item>@string/export_conflict_overwrite</item>
+        <item>@string/export_conflict_rename</item>
+    </string-array>
+    <string-array name="export_conflict_entry_values">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+    </string-array>
+
 </resources>

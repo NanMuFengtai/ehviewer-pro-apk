@@ -166,6 +166,11 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
 
     // 批量导出：选目录 → 建任务 → 交给 WorkManager 跑，页面退出也不会断
     suspend fun exportSelected(infoList: List<DownloadInfo>) {
+        android.widget.Toast.makeText(
+            exportContext,
+            exportContext.getString(com.ehviewer.core.i18n.R.string.export_pick_dir_hint),
+            android.widget.Toast.LENGTH_LONG,
+        ).show()
         val uri = with(exportContext) {
             awaitActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree(), null)
         } ?: return
@@ -187,7 +192,7 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
         val jobId = com.hippo.ehviewer.export.ExportRunner.createJob(
             items,
             uri,
-            com.ehviewer.core.export.ConflictPolicy.RENAME,
+            com.ehviewer.core.export.ConflictPolicy.fromValue(Settings.exportConflictPolicy.value),
         )
         com.hippo.ehviewer.export.ExportWorker.enqueue(exportContext, jobId)
         android.widget.Toast.makeText(

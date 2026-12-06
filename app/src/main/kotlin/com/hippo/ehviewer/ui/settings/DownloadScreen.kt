@@ -59,6 +59,7 @@ import com.hippo.ehviewer.client.EhEngine.fillGalleryListByApi
 import com.hippo.ehviewer.client.EhUrl
 import com.hippo.ehviewer.client.parser.GalleryDetailUrlParser
 import com.hippo.ehviewer.client.parser.ParserUtils
+import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.download.DownloadManager
 import com.hippo.ehviewer.download.downloadDir
 import com.hippo.ehviewer.download.downloadLocation
@@ -361,6 +362,20 @@ fun AnimatedVisibilityScope.DownloadScreen(navigator: DestinationsNavigator) = S
                 val cnt = list.count { runCatching { it.delete() }.getOrNull() != null }
                 launchSnackbar(FINAL_CLEAR_REDUNDANCY_MSG(cnt))
             }
+            val conflictPolicy by Settings.exportConflictPolicy.collectAsState()
+            SimpleMenuPreferenceInt(
+                title = stringResource(id = R.string.export_conflict_title),
+                summary = stringResource(
+                    id = when (conflictPolicy) {
+                        0 -> R.string.export_conflict_skip
+                        1 -> R.string.export_conflict_overwrite
+                        else -> R.string.export_conflict_rename
+                    },
+                ),
+                entry = com.hippo.ehviewer.R.array.export_conflict_entries,
+                entryValueRes = com.hippo.ehviewer.R.array.export_conflict_entry_values,
+                state = Settings.exportConflictPolicy.asMutableState(),
+            )
             ExportHistorySection()
         }
     }
