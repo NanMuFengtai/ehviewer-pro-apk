@@ -67,7 +67,7 @@ actual object CbzShare {
         // 0 = UIPopoverArrowDirectionUnknown：不限方向，分屏/横竖屏都能落在屏幕内
         popover.performSelector(
             NSSelectorFromString("setPermittedArrowDirections:"),
-            withObject = NSNumber.numberWithInt(0),
+            withObject = NSNumber(int = 0),
         )
         IosLog.append("[cbz] ipad anchor set")
     }
