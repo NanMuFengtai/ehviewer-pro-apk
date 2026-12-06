@@ -163,12 +163,15 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
     val checkedInfoMap = remember { mutableStateMapOf<Long, DownloadInfo>() }
     val selectMode by rememberUpdatedState(checkedInfoMap.isNotEmpty())
     val exportContext = LocalContext.current
+    // 在组合期就把文案取出来：在 composable 作用域里通过 LocalContext 读资源会被
+    // lint（LocalContextGetResourceValueCall）判为配置变化时可能过期。
+    val exportPickDirHint = stringResource(com.ehviewer.core.i18n.R.string.export_pick_dir_hint)
 
     // 批量导出：选目录 → 建任务 → 交给 WorkManager 跑，页面退出也不会断
     suspend fun exportSelected(infoList: List<DownloadInfo>) {
         android.widget.Toast.makeText(
             exportContext,
-            exportContext.getString(com.ehviewer.core.i18n.R.string.export_pick_dir_hint),
+            exportPickDirHint,
             android.widget.Toast.LENGTH_LONG,
         ).show()
         val uri = with(exportContext) {
