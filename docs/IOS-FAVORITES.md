@@ -85,6 +85,11 @@ Android 的收藏/相似/压缩包/种子四个按钮原来在 `horizontalScroll
   `LazyRow` 的子项点击是它自带的正常路径，不会吞 tap
 - 所以**不需要改**，这条只作记录
 
+**后续（Android 侧）**：质检后来发现根因不在横滚容器——是 Material3 1.9 的
+`FilledIconButton(shapes = ...)` / `FilledTonalIconToggleButton(shapes = ...)` 在 180320 上
+点不动（同页普通 `FilledTonalButton` 正常），码匠已把 Android 那排换成标准 `IconButton` +
+背景色。iOS 这边用的是标准 `Button` / `OutlinedButton` / `TextButton`，**不受影响，无需改动**。
+
 ---
 
 ## 5. 冒烟
