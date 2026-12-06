@@ -21,7 +21,8 @@ import org.junit.Test
  */
 class PicacgDownloaderTest {
 
-    private val galleryId = "fake-1-0"
+    /** 列表第 1 页第 1 本：假数据的 id 现在也是合法的 24 位十六进制（PicacgId 能过）。 */
+    private val galleryId = PicacgFake.idOf(100)
 
     @Test
     fun planWalksChaptersInOrder() = runBlocking {
@@ -29,7 +30,8 @@ class PicacgDownloaderTest {
         val plan = PicacgDownloader { source(http) }.plan(galleryId)
 
         assertEquals(galleryId, plan.galleryId)
-        assertEquals("测试本·巨乳學姐", plan.title)
+        // 编号 100 的种子 → 100 % 6 = 4，对到「図書館の静寂」那张卡
+        assertEquals("测试本·図書館の静寂", plan.title)
         assertEquals(listOf(1, 2), plan.chapters.map { it.order })
         assertEquals(listOf("1", "2"), plan.chapters.map { it.id })
         assertEquals(listOf("第 1 话 前編", "第 2 话 後編"), plan.chapters.map { it.title })

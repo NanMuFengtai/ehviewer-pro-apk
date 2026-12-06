@@ -30,6 +30,21 @@ object PicacgFake {
 
     fun isFakeImage(url: String): Boolean = url.startsWith(IMAGE_SCHEME)
 
+    /** 相关推荐的编号起点，避开列表页（页码 × 100 + 序号）用掉的那段。 */
+    private const val RECOMMEND_BASE = 900_000
+
+    /**
+     * 假数据的 comic id：**24 位十六进制**，和真实 picacg 一致。
+     *
+     * 以前是 `fake-1-0` 这种，`PicacgId.toLongGid` 一校验就抛 Parse，
+     * 假数据下点下载会直接失败、GID_TEXT 那条链路离线验不了。
+     * 编号规则：列表 `页码 × 100 + 序号`，推荐 `900000 + 序号`，转十六进制左补零到 24 位。
+     */
+    fun idOf(n: Int): String = n.toString(16).padStart(24, '0')
+
+    /** 从假 id 反解编号（详情/推荐按它算种子，标题才能和列表里看到的一致）。 */
+    fun numberOf(id: String): Int = id.trim().lowercase().toIntOrNull(16) ?: 0
+
     private data class FakeComic(val id: String, val title: String, val author: String)
 
     private val comics = listOf(
@@ -67,25 +82,23 @@ object PicacgFake {
     }
 
     /**
-     * 列表：id 带页码（`fake-2-1`），否则翻到第 2 页会和第 1 页 id 撞，
+     * 列表：编号带页码（`页码 × 100 + 序号`），否则翻到第 2 页会和第 1 页 id 撞，
      * Compose 的 LazyGrid 直接抛「Key was already used」。
      */
     private fun comicsBody(count: Int, pages: Int, page: Int = 1): String {
         val docs = (0 until count).joinToString(",") { index ->
-            comicJson("fake-$page-$index", page * 100 + index)
+            val n = page * 100 + index
+            comicJson(idOf(n), n)
         }
         return "{\"code\":200,\"message\":\"success\",\"data\":{\"comics\":{\"docs\":[$docs]," +
             "\"total\":$count,\"limit\":20,\"page\":$page,\"pages\":$pages}}}"
     }
 
     /**
-     * `fake-2-1` → 第二页第二本；`fake-recommend-3` → 相关推荐第 4 条。
-     * 用 id 里最后一段数字当种子，标题才能和列表/推荐里看到的一致。
+     * id 里编了号（`页码 × 100 + 序号`，推荐是 `900000 + 序号`），反解出来当种子，
+     * 标题/页数才能和列表里看到的那张卡完全一致。
      */
-    private fun comicById(id: String): String {
-        val seed = id.split("-").lastOrNull()?.toIntOrNull() ?: 0
-        return comicJson(id, seed)
-    }
+    private fun comicById(id: String): String = comicJson(id, numberOf(id))
 
     private fun epsBody(): String = "{\"code\":200,\"message\":\"success\",\"data\":{\"eps\":{\"docs\":[" +
         "{\"title\":\"第 2 话 後編\"},{\"title\":\"第 1 话 前編\"}" +
@@ -104,7 +117,9 @@ object PicacgFake {
      * 不是 `comics?page=` 那种分页对象（`{docs,pages,...}`），拼错会解析失败。
      */
     private fun listBody(count: Int): String {
-        val docs = (0 until count).joinToString(",") { index -> comicJson("fake-recommend-$index", index) }
+        val docs = (0 until count).joinToString(",") { index ->
+            comicJson(idOf(RECOMMEND_BASE + index), RECOMMEND_BASE + index)
+        }
         return "{\"code\":200,\"message\":\"success\",\"data\":{\"comics\":[$docs]}}"
     }
 
@@ -124,7 +139,7 @@ object PicacgFake {
                 pagesBody(order)
             }
             path.contains("/recommendation") -> listBody(4)
-            Regex("comics/fake-[a-z0-9-]+$").matches(path) ->
+            Regex("comics/[0-9a-f]{24}$").matches(path) ->
                 "{\"code\":200,\"message\":\"success\",\"data\":{\"comic\":${comicById(path.substringAfter("comics/"))}}}"
             Regex("comics\\?page=\\d+").containsMatchIn(path) -> {
                 val page = Regex("page=(\\d+)").find(path)?.groupValues?.get(1)?.toIntOrNull() ?: 1

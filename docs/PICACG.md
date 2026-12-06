@@ -320,7 +320,10 @@ PICACG_EMAIL=... PICACG_PASSWORD=... python tools/picacg-record/record.py
 
 - 源换成 `PicacgFakeHttp`，按真实响应形状返回列表/详情/章节/页表/分类/相关推荐；
 - 图片是本地生成的位图（封面 `fake-image:` + 本地画，正文页本地生成 PNG），**完全不联网**；
-- 列表翻页 id 带页码（`fake-2-1`），避免重复 key 崩 Compose；
+- 列表翻页 id 带页码（编号 = `页码 × 100 + 序号`），避免重复 key 崩 Compose；
+- **id 是合法的 24 位十六进制**（`"%024x"` 补零，第 1 页第 1 本是 `…0064`），
+  所以 `PicacgId.toLongGid` 能过、GID_TEXT 那条链路可以离线验，不再是 `fake-1-0` 那种非法串；
+- 详情/推荐的种子从 id 编号反解（`PicacgFake.numberOf`），列表卡片页数和详情页数不再对不上；
 - 真机走通：登录闸门 → 假数据列表 → 详情（章节 2 话）→ 阅读器（p1-\*/p2-\* 分话图）→ 退出后章节行显示各自进度。
 - 证据：`D:\dev\EhViewerPro-qa\qa-evidence\picacg-ui\`。
 
