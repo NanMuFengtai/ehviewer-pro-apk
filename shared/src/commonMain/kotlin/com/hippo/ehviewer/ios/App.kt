@@ -67,6 +67,8 @@ import com.ehviewer.core.source.SourceId
 import com.ehviewer.core.source.SourceQuery
 import com.ehviewer.core.source.search.QueryMapping
 import com.ehviewer.core.source.search.ResearchSource
+import com.hippo.ehviewer.ios.download.CbzExporter
+import com.hippo.ehviewer.ios.download.CbzShare
 import com.hippo.ehviewer.ios.download.DownloadState
 import com.hippo.ehviewer.ios.download.DownloadStore
 import com.hippo.ehviewer.ios.download.IosDownloader
@@ -425,6 +427,24 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
         } else {
             Screen.Downloads(Site.HITOMI)
         }
+    }
+
+    // DSH_SMOKE_ROUTE=downloads-cbz：下载 → 导出 CBZ → 弹系统分享面板（M4）
+    LaunchedEffect(route) {
+        if (route != "downloads-cbz") return@LaunchedEffect
+        ensureSmokeDownload()
+        runCatching { CbzExporter.export(Site.HITOMI, SMOKE_DOWNLOAD_ID, SourceId.HITOMI) }
+            .onSuccess { result ->
+                IosLog.append(
+                    "[cbz] smoke export files=${result.files.size} pages=${result.totalPages} bytes=${result.totalBytes}",
+                )
+                result.files.forEach { file ->
+                    IosLog.append("[cbz] file ${file.path.substringAfterLast('/')} ${file.bytes}B entries=${file.entries.size}")
+                }
+                result.firstPath()?.let { CbzShare.present(it) }
+            }
+            .onFailure { IosLog.append("[cbz] smoke export failed: ${it.message}") }
+        screen = Screen.Downloads(Site.HITOMI)
     }
 
     // DSH_SMOKE_ROUTE=nh-related：取 nhentai 热门第一本进详情，验「相关推荐」那一行
