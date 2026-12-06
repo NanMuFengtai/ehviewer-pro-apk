@@ -98,6 +98,8 @@ fun DetailScreen(
     var related by remember { mutableStateOf<List<ListEntry>>(emptyList()) }
     val scope = rememberCoroutineScope()
     var favorited by remember { mutableStateOf(false) }
+    // E 站当前在哪个网络夹（0..9），null = 没在网络收藏里。nhentai 只有开关，不用这个。
+    var favSlot by remember { mutableStateOf<Int?>(null) }
     // 本地收藏：趋势和网络收藏无关，详情一进来就从本地读（退出重进仍是「已收藏」）
     var localFav by remember(site, galleryId) { mutableStateOf(LocalFavoritesStore.isFavorite(site, galleryId)) }
     var favMenuOpen by remember { mutableStateOf(false) }
@@ -278,7 +280,7 @@ fun DetailScreen(
                                     )
                                 }
                             },
-                        ) { Text(if (localFav || favorited) "已收藏" else "收藏") }
+                        ) { Text(if (localFav || favorited || favSlot != null) "已收藏" else "收藏") }
                         val resumeLabel = ReadProgress.resumeLabel(site, progressId, pageCount)
                         Button(
                             onClick = {
@@ -359,13 +361,26 @@ fun DetailScreen(
                 Site.NHENTAI -> Account.isNhentaiLoggedIn()
                 else -> false
             }
+            // 打开菜单时拉一次「现在在哪个夹」。失败就当成没收藏，菜单照样能选
+            // （读不到只影响有没有 ✓ 和要不要显示「移出」，不影响加入/换夹）。
+            LaunchedEffect(favMenuOpen, site, galleryId) {
+                if (site == Site.EHENTAI && networkLoggedIn) {
+                    runCatching { EhSource.favoriteSlot(galleryId, token) }
+                        .onSuccess { favSlot = it }
+                }
+            }
             FavoriteMenu(
                 localFavorited = localFav,
                 networkSupported = site == Site.EHENTAI || site == Site.NHENTAI,
                 networkLoggedIn = networkLoggedIn,
-                networkFavorited = favorited,
-                // E 站的 addFavorite 只有「加入默认夹」，没有移出接口；nhentai 可以切回来
-                networkRemovable = site == Site.NHENTAI,
+                // E 站 10 个夹；nhentai 传空列表，退回单行开关
+                networkSlot = when (site) {
+                    Site.EHENTAI -> favSlot
+                    Site.NHENTAI -> if (favorited) 0 else null
+                    else -> null
+                },
+                categories = if (site == Site.EHENTAI) EhSource.favCategoryNames else emptyList(),
+                networkBusy = favBusy,
                 onDismiss = { favMenuOpen = false },
                 onToggleLocal = {
                     favMenuOpen = false
@@ -377,26 +392,66 @@ fun DetailScreen(
                         thumb = cover,
                     )
                 },
-                onToggleNetwork = {
+                // E 站点某个夹：加入或换夹都是同一次 addfav
+                onSelectNetworkCategory = { slot ->
+                    favMenuOpen = false
+                    favBusy = true
+                    scope.launch {
+                        runCatching { EhSource.modifyFavorite(galleryId, token, slot) }
+                            .onSuccess { ok ->
+                                if (ok) {
+                                    favSlot = slot
+                                    error = null
+                                } else {
+                                    error = "网络收藏失败，先登录"
+                                }
+                            }
+                            .onFailure { error = it.message ?: it.toString() }
+                        favBusy = false
+                    }
+                },
+                onRemoveNetwork = {
                     favMenuOpen = false
                     favBusy = true
                     scope.launch {
                         runCatching {
                             when (site) {
-                                Site.EHENTAI -> EhSource.addFavorite(galleryId, token)
-                                Site.NHENTAI -> NhentaiApi.setFavorite(galleryId, !favorited)
+                                Site.EHENTAI -> EhSource.removeFavorite(galleryId, token)
+                                Site.NHENTAI -> NhentaiApi.setFavorite(galleryId, false)
                                 else -> false
                             }
                         }.onSuccess { ok ->
                             if (ok) {
-                                favorited = !favorited
+                                if (site == Site.EHENTAI) favSlot = null else favorited = false
                                 error = null
                             } else {
-                                error = "网络收藏失败，先登录"
+                                error = "移出失败，先登录"
                             }
                         }.onFailure { error = it.message ?: it.toString() }
                         favBusy = false
                     }
+                },
+                // nhentai 没有夹，走这个开关
+                onToggleNetwork = if (site == Site.NHENTAI) {
+                    {
+                        favMenuOpen = false
+                        favBusy = true
+                        scope.launch {
+                            runCatching { NhentaiApi.setFavorite(galleryId, !favorited) }
+                                .onSuccess { ok ->
+                                    if (ok) {
+                                        favorited = !favorited
+                                        error = null
+                                    } else {
+                                        error = "网络收藏失败，先登录"
+                                    }
+                                }
+                                .onFailure { error = it.message ?: it.toString() }
+                            favBusy = false
+                        }
+                    }
+                } else {
+                    null
                 },
             )
         }
