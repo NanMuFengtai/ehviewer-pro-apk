@@ -25,6 +25,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,8 +36,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ehviewer.core.reader.AutoPageController
 import com.ehviewer.core.reader.TwoPagePager
+import com.hippo.ehviewer.ios.source.ReadProgress
 import com.hippo.ehviewer.ios.source.Site
-import com.hippo.ehviewer.ios.store.Prefs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -88,10 +89,10 @@ fun ReaderScreen(
     val screenCount = pager?.screenCount ?: pages.size
 
     // ---------- 进度 ----------
-    val progressKey = "progress.${site.name}.$galleryId"
-    val startPage = remember(galleryId) {
-        Prefs.getString(progressKey)?.toIntOrNull()
-            ?.coerceIn(0, (pages.size - 1).coerceAtLeast(0)) ?: 0
+    // key 和详情页的「續讀」共用 ReadProgress，别在两处各拼一遍字符串
+    val progressKey = ReadProgress.keyOf(site, galleryId)
+    val startPage = remember(galleryId, pages.size) {
+        ReadProgress.resumePage(site, galleryId, pages.size) ?: 0
     }
     val pagerState = rememberPagerState(
         initialPage = pager?.pageToScreen(startPage) ?: startPage,
@@ -111,7 +112,17 @@ fun ReaderScreen(
         progressArmed = true
     }
     LaunchedEffect(shownPage, progressKey) {
-        if (progressArmed) Prefs.putString(progressKey, shownPage.toString())
+        if (progressArmed) ReadProgress.write(site, galleryId, shownPage)
+    }
+    // 退出时再落一次：LaunchedEffect 有可能赶不上销毁（用户直接点返回、或系统回收），
+    // 所以这里用 rememberUpdatedState 抓最新页号，DisposableEffect 里补一刀。
+    val latestPage by rememberUpdatedState(shownPage)
+    val latestArmed by rememberUpdatedState(progressArmed)
+    DisposableEffect(Unit) {
+        onDispose {
+            // 还没 arm 就被关掉（刚进来就退出）时不要写，否则会把原进度覆盖成第 1 页
+            if (latestArmed) ReadProgress.write(site, galleryId, latestPage)
+        }
     }
 
     // 切模式时对齐到当前页（单页 ↔ 双页屏号换算）

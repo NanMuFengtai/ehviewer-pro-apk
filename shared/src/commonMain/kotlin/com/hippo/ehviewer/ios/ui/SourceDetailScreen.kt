@@ -43,9 +43,11 @@ import com.ehviewer.core.source.SourceTag
 import com.hippo.ehviewer.ios.source.CoreSources
 import com.hippo.ehviewer.ios.source.IosRelated
 import com.hippo.ehviewer.ios.source.ListEntry
+import com.hippo.ehviewer.ios.source.ReadProgress
 import com.hippo.ehviewer.ios.source.Site
 import com.hippo.ehviewer.ios.source.groupByNamespace
 import com.hippo.ehviewer.ios.source.userMessage
+import kotlinx.coroutines.delay
 
 /**
  * core 源的详情页。
@@ -130,9 +132,15 @@ fun SourceDetailScreen(
                     }
 
                     val scrollState = rememberScrollState()
-                    // 冒烟用：相关推荐在页面最底部，截图拿不到，加载完自动滚到底
-                    LaunchedEffect(related, autoScrollToRelated) {
-                        if (autoScrollToRelated && related.isNotEmpty()) {
+                    // 冒烟用：底部内容（相关推荐、「續讀」按钮）截图拿不到，所以自动滚到底。
+                    // 不能只等 related：相关推荐是 8 次详情请求，慢的时候截图早就拍了；
+                    // 详情一渲染先滚一次，related 到了再由 key 变化滚第二次。
+                    LaunchedEffect(detail, related, autoScrollToRelated) {
+                        if (!autoScrollToRelated) return@LaunchedEffect
+                        delay(600)
+                        scrollState.animateScrollTo(scrollState.maxValue)
+                        if (related.isNotEmpty()) {
+                            delay(300)
                             scrollState.animateScrollTo(scrollState.maxValue)
                         }
                     }
@@ -186,19 +194,31 @@ fun SourceDetailScreen(
                             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                             horizontalArrangement = Arrangement.End,
                         ) {
+                            // 有进度就显示「續讀 N」——key 和阅读器共用 ReadProgress，
+                            // 点下去阅读器自己按同一个 key 落位，这里只负责文案
+                            val resumeId = galleryIdText.toLongOrNull() ?: 0L
+                            val resumeLabel = ReadProgress.resumeLabel(site, resumeId, pageCount)
                             Button(
                                 enabled = pageRefs.isNotEmpty(),
                                 onClick = {
                                     if (pageRefs.isNotEmpty()) {
                                         onRead(
                                             site,
-                                            galleryIdText.toLongOrNull() ?: 0L,
+                                            resumeId,
                                             title,
                                             pageRefs,
                                         )
                                     }
                                 },
-                            ) { Text("开始阅读（$pageCount 页）") }
+                            ) {
+                                Text(
+                                    if (resumeLabel != null) {
+                                        "$resumeLabel（共 $pageCount 页）"
+                                    } else {
+                                        "开始阅读（$pageCount 页）"
+                                    },
+                                )
+                            }
                         }
 
                         RelatedRow(

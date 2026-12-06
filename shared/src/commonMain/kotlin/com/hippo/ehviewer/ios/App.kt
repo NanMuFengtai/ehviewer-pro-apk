@@ -67,6 +67,7 @@ import com.ehviewer.core.source.search.QueryMapping
 import com.ehviewer.core.source.search.ResearchSource
 import com.hippo.ehviewer.ios.source.CoreSources
 import com.hippo.ehviewer.ios.source.NhentaiApi
+import com.hippo.ehviewer.ios.source.ReadProgress
 import com.hippo.ehviewer.ios.source.Site
 import com.hippo.ehviewer.ios.source.installPlatformSources
 import com.hippo.ehviewer.ios.source.smokeRoute
@@ -194,6 +195,9 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
         )
     }
     var navIndex by remember { mutableIntStateOf(0) }
+    // 从详情进阅读器时记住来源：阅读器返回应该回详情（Android 也是这样），
+    // 从冒烟路由直接进阅读器时是 null，返回照旧回主列表
+    var readerParent by remember { mutableStateOf<Screen?>(null) }
     // 换源重搜：非 null 时弹出源选择框；notice 是被切过去那页顶部的降级提示
     var researchQuery by remember { mutableStateOf<String?>(null) }
     var researchNotice by remember { mutableStateOf<String?>(null) }
@@ -269,6 +273,27 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
         searchSeq += 1
     }
 
+    // DSH_SMOKE_ROUTE=hitomi-resume / -resume-read：预置第 6 页进度（0-based 5）
+    // 详情页应显示「續讀 6」，阅读器应直接落 6/18
+    LaunchedEffect(route) {
+        if (route != "hitomi-resume" && route != "hitomi-resume-read") return@LaunchedEffect
+        ReadProgress.write(Site.HITOMI, 4380650L, 5)
+        // 前面的路由会把阅读器切到双页/自动翻页，这里显式改回单页再截图
+        ReaderPrefs.horizontal = true
+        ReaderPrefs.twoPage = false
+        ReaderPrefs.autoPage = false
+        val detail = runCatching { CoreSources.detail(SourceId.HITOMI, "4380650") }.getOrNull()
+            ?: return@LaunchedEffect
+        if (route == "hitomi-resume") {
+            screen = Screen.Detail(Site.HITOMI, 4380650L, "4380650", detail.gallery.title)
+        } else {
+            val pages = detail.pages.map { img ->
+                PageRef(url = img.primaryUrl, width = img.width, height = img.height, headers = img.headers)
+            }
+            screen = Screen.Reader(Site.HITOMI, 4380650L, detail.gallery.title, pages)
+        }
+    }
+
     // DSH_SMOKE_ROUTE=nh-related：取 nhentai 热门第一本进详情，验「相关推荐」那一行
     // （nhentai 不需要登录，runner 上能直接跑；E 站要能访问 e-hentai.org 才验得到）
     LaunchedEffect(route) {
@@ -341,7 +366,10 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                 galleryIdText = s.token.ifBlank { s.id.toString() },
                 fallbackTitle = s.title,
                 onBack = { goMain() },
-                onRead = { si, id, title, pages -> screen = Screen.Reader(si, id, title, pages) },
+                onRead = { si, id, title, pages ->
+                    readerParent = s
+                    screen = Screen.Reader(si, id, title, pages)
+                },
                 onTagClick = { tag ->
                     screen = Screen.Main
                     navIndex = 0
@@ -351,7 +379,8 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                 onOpenRelated = { si, id, token, title ->
                     screen = Screen.Detail(si, id, token, title)
                 },
-                autoScrollToRelated = route == "hitomi-related" || route == "htmanga-related",
+                autoScrollToRelated = route == "hitomi-related" || route == "htmanga-related" ||
+                    route == "hitomi-resume",
                 modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
             )
         } else {
@@ -361,7 +390,10 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                 token = s.token,
                 fallbackTitle = s.title,
                 onBack = { goMain() },
-                onRead = { si, id, title, pages -> screen = Screen.Reader(si, id, title, pages) },
+                onRead = { si, id, title, pages ->
+                    readerParent = s
+                    screen = Screen.Reader(si, id, title, pages)
+                },
                 onTagClick = { tag ->
                     screen = Screen.Main
                     navIndex = 0
@@ -382,7 +414,11 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
             galleryId = s.id,
             title = s.title,
             pages = s.pages,
-            onBack = { screen = Screen.Main },
+            // 返回详情（进阅读器前记了父页面）；从冒烟直接进阅读器时回主列表
+            onBack = {
+                screen = readerParent ?: Screen.Main
+                readerParent = null
+            },
             modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
         )
 
