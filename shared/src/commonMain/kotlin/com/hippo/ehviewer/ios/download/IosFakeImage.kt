@@ -1,28 +1,49 @@
 package com.hippo.ehviewer.ios.download
 
-import kotlin.io.encoding.Base64
-import kotlin.io.encoding.ExperimentalEncodingApi
-
 /**
  * picacg 假数据的图片字节（iOS 侧）。
  *
  * core 的 `PicacgFake` 只给 JSON 和 `fake-image:` 地址约定，图片字节按设计留给各端生成：
- * Android 用 `PicacgFakeImages`（`android.graphics`）现画，iOS 不引 UIKit 是为了让这段代码
- * 留在 commonMain、单测也能跑——这里内嵌一张 96×96 的 PNG（362 字节），所有假页共用。
+ * Android 用 `PicacgFakeImages`（`android.graphics`）现画，iOS 这里内嵌一张 96×96 的 PNG
+ * （362 字节），所有假页共用。
  *
+ * 为什么不用 `kotlin.io.encoding.Base64`：那套 API 在不同 Kotlin 版本上 opt-in 状态不稳，
+ * 这里直接存十六进制字符串、自己解，commonMain 里零依赖、JVM/Native 都一样。
  * 为什么不做「按页画页码」：那要 UIKit 渲染 + PNG 编码，收益只是截图里能看到页码，
  * 而页码阅读器底栏本来就有。冒烟要证明的是「页表→下载→能显示」，同一张图足够。
  */
-@OptIn(ExperimentalEncodingApi::class)
 object IosFakeImage {
 
     /** 96×96 纯色 + 对角亮带，一眼能看出是图不是空白。 */
-    private const val PNG_B64: String =
-        "iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAIAAABt+uBvAAABMUlEQVR42u3bwQ3CMBREwe2IkrhTEidKoiQ6WEvEiZJ4pBSwmhPI/+X5/g6/x+tz2He2PaHT94RO3xM6fU/o9D2h0/eETt8TOn1P6PQ9odP3hE5fEjoDIDpnAbrov+LQ6XtCp+8Jnb4ndPqe0Ol7QqfvCZ2+J3T6ntAZvGrQOQjoru9robM70L3fZkNnR6AV3vVDZxegdW5CQmcy0Gr3RKEzDWjNW7TQmQC08h1j6GwCcgMbOn8C0WlAdBoQnQZEpwHRaUB0GhCdBkRnUw6lF6OjF9OL6cX0YnoxvZheTC9GRy+mF9OL6cX0YnoxvZhejI5eTC+mF9OL6cX0YnoxvZhejI5eTC+mF9OL6cX0YnoxvRgdvZheTC+mF9OL6cX0YnoxOnoxvZheTC+mF7vCL4wfI+gW4LnxhugAAAAASUVORK5CYII="
+    private const val PNG_HEX: String =
+        "89504e470d0a1a0a0000000d49484452000000600000006008020000006dfae06f" +
+            "000001314944415478daeddbc10dc2301444c1ed8892b85312274aa2243a584bc4" +
+            "89278a414b09a13c8ffe5f9fe0ebfc7eb73d877b63da1d3f7844edf133a7d4fe8" +
+            "f43da1d3f7844edf133a7d4fe8f43da1d3f7844e5f123a03203a6701bae8bfe2d0" +
+            "e97b42a7ef099dbe2774fa9ed0e97b42a7ef099dbe2774fa9ed019bc6ad03908e8ae" +
+            "ef6ba1b33bd0bddf66436747a015def5436717a0756e42426732d06af744a1330d68" +
+            "cd5bb4d09900b4f21d63e86c0272031b3a7f02d16940741a109d0644a701d1694074" +
+            "1a109d064467530ea517a3a317d38be9c5f4627a31bd985e4c2f46472fa617d38be9" +
+            "c5f4627a31bd985e8c8e5e4c2fa617d38be9c5f4627a31bd985e8c8e5e4c2fa617d3" +
+            "8be9c5f4627a31bd985e8c8e5e4c2fa617d38be9c5f4627a31bd181dbd985e4c2fa6" +
+            "17d38be9c5f4627a313a7a31bd985e4c2fa617bbc22f8c1f23e816e0b9f186e80000" +
+            "000049454e44ae426082"
 
-    private val bytes: ByteArray by lazy { Base64.decode(PNG_B64) }
+    private val bytes: ByteArray by lazy { decodeHex(PNG_HEX) }
 
     /** 假页/假封面的字节。参数只用于日志/调试，内容不随它变。 */
     @Suppress("UNUSED_PARAMETER")
     fun png(path: String): ByteArray = bytes
+
+    private fun decodeHex(text: String): ByteArray {
+        val out = ByteArray(text.length / 2)
+        for (i in out.indices) {
+            // digitToIntOrNull 是 common 的稳定 API；Character.digit 是 JVM 的，K/N 上不存在
+            val hi = text[i * 2].digitToIntOrNull(16)
+            val lo = text[i * 2 + 1].digitToIntOrNull(16)
+            require(hi != null && lo != null) { "PNG_HEX 里有非十六进制字符：index ${i * 2}" }
+            out[i] = ((hi shl 4) or lo).toByte()
+        }
+        return out
+    }
 }
