@@ -231,7 +231,7 @@ launch 顺序：列表 → 列表（新进程）→ 详情 → 阅读器 → 搜
 
 ---
 
-## 7. 相关推荐（E 站 / nhentai）
+## 7. 相关推荐（E 站 / nhentai / hitomi）
 
 对齐书虫 Android 版（commit `0c07f58`）。E 站和 nhentai 都没有官方 related 接口，两边都用现有列表能力近似。
 
@@ -255,13 +255,30 @@ launch 顺序：列表 → 列表（新进程）→ 详情 → 阅读器 → 搜
 3. **10 分钟缓存**：需要退出重进并观察不再发请求，冒烟看不出来。
 4. **失败降级**：断网后进详情，应看不到这一行且主内容正常（要人手验）。
 
-**已知差异**：hitomi 的详情页（`SourceDetailScreen`）还没有相关推荐——core 的
-`SourceGalleryDetail.relatedIds` 有数据但 iOS 没渲染。这批只做了 E 站与 nhentai（码匠的范围），
-hitomi 那条留到「细节」批次。
+**hitomi（本轮补上）**：core 的 `SourceGalleryDetail.relatedIds` 本来就有数据（`galleries/{id}.js`
+的 `related` 字段），iOS 之前只是没渲染。现在 `IosRelated.loadHitomi` 去重、排除当前本、取前 8，
+逐个 `galleries/{id}.js` 取封面和标题——**单条失败就跳过**，不让一条拖垮整行；同样 10 分钟缓存、
+失败静默隐藏。冒烟路由 `hitomi-related` 打开 4380650 并自动滚到底截图。
+
+**已知差异**：E 站的 related 只能手测（见下）；JM（禁漫）没有相关推荐，Android 也没有。
 
 ---
 
-## 8. 已知限制（会写进交付说明，不藏）
+## 8. 踩坑记录（接 iOS 侧接口前先看这里）
+
+| 坑 | 现象 | 结论 |
+|---|---|---|
+| Range + gzip | nozomi 只回 5 字节 / `NSURLError -1015` | Darwin 对带 Range 的请求也协商压缩；固定 `Accept-Encoding: identity` |
+| **nhentai 分页 1-based** | `NhentaiApi.tagged(page = 0)` 返回空列表，看起来像「没有相关推荐」 | v2 接口分页从 **1** 开始（列表页那边传的是 `target + 1`）；传 0 不报错，只是空 |
+| `UIScreen.brightness` 是 Double | 赋值报类型不匹配 | Kotlin/Native 里 CGFloat 映射成 Double，要 `.toDouble()` / `.toFloat()` |
+| Darwin 的 `stat` 没有 `st_mtime` | `Unresolved reference: st_mtime` | Darwin 用 `st_mtimespec.tv_sec` |
+| pager 首帧页号 | 退出重进进度退回第 1 页 | 首帧 `currentPage` 还没按 `initialPage` 落位，等 400ms 再写进度 |
+| 双页反向被反转两次 | LTR/RTL 截图逐像素相同 | `TwoPagePager.pagesAt(reversed)` 已经是阅读顺序，别再视觉反转一次 |
+| 冒烟看不到页面底部 | 相关推荐/底部内容截不到 | 用 `DSH_SMOKE_ROUTE` + `autoScrollToRelated` 自动滚到底（只在冒烟生效） |
+
+---
+
+## 9. 已知限制（会写进交付说明，不藏）
 1. **必须挂 VPN/代理**，iOS 没有系统代理设置；国内直连 hitomi 与资源域名 TLS 失败。
 2. 历史记录只存封面 URL，不带 Referer，重开历史条目封面大概率 404（数据层批次补 `thumbHeaders` 持久化）。
 3. 阅读器没有手势增强（点按区域/音量键/缩放），属第二批。当前只有纵向滚动/横向翻页和最基础的进度记忆。

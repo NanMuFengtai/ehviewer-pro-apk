@@ -1,5 +1,7 @@
 package com.hippo.ehviewer.ios.source
 
+import com.ehviewer.core.source.SourceGalleryDetail
+import com.ehviewer.core.source.SourceId
 import kotlinx.coroutines.CancellationException
 import kotlin.time.Clock
 
@@ -116,6 +118,41 @@ class RelatedCache(
  */
 object IosRelated {
     private val cache = RelatedCache()
+
+    /**
+     * hitomi：core 的详情里已经带 `relatedIds`（`galleries/{id}.js` 的 `related` 字段），
+     * 逐个取详情拿封面和标题；单个取不到就跳过，不因为一条失败丢掉整行。
+     *
+     * 8 条详情是 8 次 `galleries/{id}.js`（单条 2–30KB），顺序取、单条失败即跳过；
+     * 结果按本缓存 10 分钟，和 E 站/nhentai 共用同一套 [RelatedCache]。
+     */
+    suspend fun loadHitomi(detail: SourceGalleryDetail): List<ListEntry> {
+        val key = "hitomi:${detail.gallery.id}"
+        cache.get(key)?.let { return it }
+        return try {
+            val ids = detail.relatedIds
+                .distinct()
+                .filter { it != detail.gallery.id }
+                .take(RELATED_LIMIT)
+            if (ids.isEmpty()) {
+                cache.putSuccess(key, emptyList())
+                return emptyList()
+            }
+            val items = ArrayList<ListEntry>(ids.size)
+            for (id in ids) {
+                val one = runCatching { CoreSources.detail(SourceId.HITOMI, id) }.getOrNull() ?: continue
+                items += one.gallery.toListEntry()
+            }
+            val picked = selectRelatedCandidates(detail.gallery.id.toLongOrNull() ?: -1L, listOf(items))
+            cache.putSuccess(key, picked)
+            picked
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            cache.putFailure(key)
+            emptyList()
+        }
+    }
 
     suspend fun loadEh(detail: EhDetail): List<ListEntry> {
         val key = "eh:${detail.item.gid}"
