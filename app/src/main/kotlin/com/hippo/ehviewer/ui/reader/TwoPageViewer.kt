@@ -1,9 +1,12 @@
 package com.hippo.ehviewer.ui.reader
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.Composable
@@ -17,14 +20,19 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.toSize
 import arrow.core.partially1
+import com.ehviewer.core.reader.TwoPageGlue
+import com.ehviewer.core.reader.TwoPageGlueLayout
 import com.ehviewer.core.reader.TwoPagePager
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.gallery.Page
 import com.hippo.ehviewer.gallery.PageLoader
+import com.hippo.ehviewer.gallery.PageStatus
+import com.hippo.ehviewer.gallery.statusObserved
 import eu.kanade.tachiyomi.ui.reader.viewer.NavigationRegions
 import eu.kanade.tachiyomi.ui.reader.viewer.ViewerNavigation.NavigationRegion
 import eu.kanade.tachiyomi.ui.reader.viewer.getAction
@@ -166,13 +174,65 @@ private fun TwoPageContainer(
         when (screenPages.size) {
             0 -> Unit
             1 -> PageSlot(screenPages[0], pageLoader, Modifier.fillMaxSize())
-            else -> Row(Modifier.fillMaxSize()) {
+            else -> TwoPageSpread(screenPages[0], screenPages[1], pageLoader)
+        }
+    }
+}
+
+/**
+ * 一屏两页的摆法：优先「贴中线」，两种情况回退到各自半屏。
+ *
+ * 贴中线（[TwoPageGlue]）：两页等高、按各自宽高比横向拼起来整块居中；
+ * 回退：拿不到图片尺寸（还没加载完）、屏幕太窄、两页比例差太多导致一页成细条。
+ */
+@Composable
+private fun TwoPageSpread(first: Page, second: Page, pageLoader: PageLoader) {
+    val density = LocalDensity.current
+    val firstAspect = first.loadedAspectRatio()
+    val secondAspect = second.loadedAspectRatio()
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val widthPx = constraints.maxWidth.toFloat()
+        val heightPx = constraints.maxHeight.toFloat()
+        val layout = remember(widthPx, heightPx, firstAspect, secondAspect) {
+            TwoPageGlue.compute(widthPx, heightPx, listOf(firstAspect, secondAspect))
+        }
+        when (layout) {
+            is TwoPageGlueLayout.HalfAndHalf -> Row(Modifier.fillMaxSize()) {
                 // 顺序由 TwoPagePager.pagesAt 决定：LTR 是 [前, 后]，反向模式是 [后, 前]
-                PageSlot(screenPages[0], pageLoader, Modifier.weight(1f).fillMaxHeight())
-                PageSlot(screenPages[1], pageLoader, Modifier.weight(1f).fillMaxHeight())
+                PageSlot(first, pageLoader, Modifier.weight(1f).fillMaxHeight())
+                PageSlot(second, pageLoader, Modifier.weight(1f).fillMaxHeight())
+            }
+            is TwoPageGlueLayout.Glued -> Row(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .width(with(density) { layout.width.toDp() })
+                    .height(with(density) { layout.height.toDp() }),
+            ) {
+                layout.slots.forEachIndexed { index, slot ->
+                    val page = if (index == 0) first else second
+                    PagerItem(
+                        page = page,
+                        pageLoader = pageLoader,
+                        // 槽的宽高比就是这张图的比例，铺满不裁不缩
+                        contentScale = ContentScale.FillBounds,
+                        fillPageHeight = true,
+                        modifier = Modifier
+                            .width(with(density) { slot.width.toDp() })
+                            .fillMaxHeight(),
+                    )
+                }
             }
         }
     }
+}
+
+/** 已经解码出来的图的宽高比；还没加载完返回 null（此时走回退布局）。 */
+@Composable
+private fun Page.loadedAspectRatio(): Float? {
+    val status = statusObserved
+    val size = (status as? PageStatus.Ready)?.image?.intrinsicSize ?: return null
+    if (size.width <= 0 || size.height <= 0) return null
+    return size.width.toFloat() / size.height.toFloat()
 }
 
 @Composable
