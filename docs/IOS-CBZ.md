@@ -40,7 +40,21 @@ iOS 没有 Android 的 Room 元数据，导出时尽力从 core 拉一次详情�
    ——「存储到文件」或发到别的 App；文件留在下载目录里，**没有塞 Caches**
 3. 失败显示具体原因（缺页、清单坏了、写盘失败）
 
-## 4. 冒烟
+## 4. 实跑证据（`run 47674072233` SUCCESS，产物 `out/m4/`）
+
+| 证明项 | 证据 |
+|---|---|
+| **生成** | 下载目录里出现 `hitomi/4383139-ISH BARBARIA/4383139.cbz`，**344 419 字节**，页文件仍在 |
+| **条目数校验** | 诊断日志 `[cbz] file 4383139.cbz 344419B entries=7`（6 页 + `ComicInfo.xml`）；导出时 `StoredZip.readEntries` 读回中央目录逐条比对名字/顺序/method，任一不符直接报错不留包 |
+| **能打开 / 无坏块** | 把产物拖回本机用 Python `zipfile` 复核：`entries: 7`、六页顺序 `00000001..6.webp`、`ComicInfo.xml` 最后一条、**全部 `method=0`（STORED）**、`testzip() → None`（无坏块），`ComicInfo.xml` 能正常解出 XML |
+| **系统分享** | 截图 `downloads-cbz.png`：分享面板显示 `4383139 / 344 KB` + 「Save to Files」/「拷贝」 |
+
+`StoredZip.Input` 的 CRC 与 `python zipfile` 报的一致（同一条目 `crc=711bb9f7` 等），说明自算 CRC32 是对的。
+
+顺带修了一个冒烟暴露出来的真问题：**文件完整、状态却停在「已暂停」**时下载页显示「继续」、导出按钮也不出现。
+新增 `DownloadStore.repairCompleted()`（启动时和打开下载页时各跑一次），按「清单 + 文件齐全」把状态校正成「已完成」。
+
+## 5. 冒烟
 
 | 路由 | 做什么 | 看什么 |
 |---|---|---|
@@ -54,7 +68,7 @@ workflow 会把 `Application Support/downloads` 整份拷进产物，并单列 *
 - 能打开：`StoredZip.readEntries` 读回中央目录成功（CRC/大小逐条校验通过才算导出成功）；
   另外 CBZ 结构与 Android 一致，可以把产物拖到任何漫画阅读器里打开
 
-## 5. 已知限制
+## 6. 已知限制
 
 1. **多话本每话一个包**（Android 的定法），没有"整本一个包"的选项。
 2. **没有「保存到哪个目录」的选择**：走系统分享面板，由用户决定存哪。

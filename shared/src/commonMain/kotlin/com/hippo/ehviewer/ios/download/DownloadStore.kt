@@ -1,6 +1,7 @@
 package com.hippo.ehviewer.ios.download
 
 import com.hippo.ehviewer.ios.net.AppJson
+import com.hippo.ehviewer.ios.net.IosLog
 import com.hippo.ehviewer.ios.source.Site
 import com.hippo.ehviewer.ios.store.Prefs
 import kotlinx.serialization.decodeFromString
@@ -162,6 +163,20 @@ object DownloadStore {
             if (entry.state == DownloadState.DOWNLOADING || entry.state == DownloadState.WAIT) {
                 setState(entry.site, entry.galleryId, DownloadState.PAUSED)
             }
+        }
+    }
+
+    /**
+     * 状态自愈：文件其实都在、状态却停在「已暂停/失败」的（比如续传时被系统杀过），
+     * 校正成「已完成」。不然下载页会显示「继续」、导出按钮也不出现，用户以为没下完。
+     */
+    fun repairCompleted() {
+        for (entry in all()) {
+            if (entry.state == DownloadState.FINISHED) continue
+            val pages = localPages(entry.site, entry.galleryId) ?: continue
+            setProgress(entry.site, entry.galleryId, pages.size, pages.size)
+            setState(entry.site, entry.galleryId, DownloadState.FINISHED)
+            IosLog.append("[download] repaired ${entry.site.name}:${entry.galleryId} -> FINISHED (${pages.size})")
         }
     }
 

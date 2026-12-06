@@ -68,6 +68,7 @@ fun DownloadsScreen(
     }
     // 打开页面先校正一次：显示「下载中」但引擎没在跑（被系统挂起/杀过）→ 改「已暂停」
     LaunchedEffect(Unit) {
+        DownloadStore.repairCompleted()
         DownloadStore.reconcileRunning(IosDownloader.isRunning())
     }
     val entries = remember(tick, site) { DownloadStore.all(site) }

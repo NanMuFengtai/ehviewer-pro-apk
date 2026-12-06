@@ -182,6 +182,8 @@ fun App() {
     installPlatformSources()
     // 上次被系统杀掉时状态会停在「下载中」，开 App 先统一改成「已暂停」
     DownloadStore.markInterruptedAsPaused()
+    // 文件其实完整、状态却停在暂停/失败的（续传时被系统杀过），校正成「已完成」
+    DownloadStore.repairCompleted()
     // 冒烟排查用：把开关状态写进诊断日志（正式包 DSH_DIAG 不开，不留痕迹）
     IosLog.append("[smoke] offline=${smokeOffline()}")
 
