@@ -202,16 +202,16 @@ fun WebDavSyncSection(modifier: Modifier = Modifier) {
                     summary = "合并时保留了「${conflict.winner.dev}」的版本；「${conflict.loser.dev}」的修改被盖掉",
                 ) {
                     scope.launch {
-                        val keepLocal = SyncConflictAction.isLocalSide(conflict)
-                        if (keepLocal) {
-                            SyncConflictAction.keepLocal(conflict)
-                            toast("已把本地版本标记为最新，下次同步推送")
-                        } else {
-                            SyncConflictAction.keepRemote(conflict)
-                            toast("已恢复远端版本")
+                        val localWins = SyncConflictAction.isLocalSide(conflict)
+                        runCatching {
+                            // 处理 + 记收口 seq 绑在一起：本地赢时收口 seq 是新推 op 的 seq
+                            SyncConflictAction.apply(conflict, localWins)
+                        }.onFailure {
+                            toast("处理失败：${it.message ?: it::class.simpleName}")
+                            return@launch
                         }
-                        // A+C：记下已解决（同一赢家 seq 不再提示），本地列表只移除这一条
-                        SyncConflictAction.markResolved(conflict)
+                        toast(if (localWins) "已把本地版本标记为最新，下次同步推送" else "已恢复远端版本")
+                        // A+C：只移除被处理的这一条
                         conflicts = conflicts.filterNot {
                             it.entity == conflict.entity && it.key == conflict.key &&
                                 it.winner.seq == conflict.winner.seq

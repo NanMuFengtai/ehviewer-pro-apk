@@ -8,9 +8,15 @@ package com.ehviewer.core.sync
  * 一模一样的提示，没完没了。
  *
  * 约定：
- * - 记住的是 `slot -> 赢家的 seq`。赢家 seq 没变，说明分歧还是那一份，不再提示；
- * - 赢家 seq 变了，说明远端又有新修改，算新冲突，重新出现；
+ * - 记住的是 `slot -> 收口时的 seq`。一场分歧被处理掉之后，只要那个位置的 seq
+ *   还是处理时算出来的那个，就不该再提示用户；
+ * - seq 又变了，说明有新的写入（远端改了，或本地又推了新版本），算新冲突，重新出现；
  * - slot 删了/重建了，记录自然失效（seq 对不上）。
+ *
+ * **收口的 seq 必须是「处理动作结束后，这个 slot 在合并里的赢家 seq」**，
+ * 不是「用户点处理时看到的那个 seq」。两者在 `keepLocal` 下一定不同：
+ * 它会把本地值打成一条 `maxSeq + 1` 的新 op 推上去，下次同步的赢家就是这条新 op。
+ * 记旧 seq 的话，下次同步赢家从 N 变成 N+1，冲突原样再来一遍（做过一次，用户会骂）。
  *
  * 不采用「写别人设备日志」来消冲突：那会破坏「每台设备只写自己文件」的约定。
  */
@@ -20,7 +26,7 @@ object SyncConflictFilter {
 
     /**
      * @param conflicts 本次合并产生的冲突
-     * @param resolved slot -> 已处理时的赢家 seq
+     * @param resolved slot -> 收口时的赢家 seq
      * @return 还需要用户处理的冲突
      */
     fun pending(conflicts: List<SyncConflict>, resolved: Map<String, Long>): List<SyncConflict> {
@@ -36,8 +42,15 @@ object SyncConflictFilter {
         return conflicts.count { resolved[slotOf(it)] == it.winner.seq }
     }
 
-    /** 用户处理了一条冲突后，把新的已解决记录并进去（同一 slot 覆盖旧值）。 */
-    fun markResolved(resolved: Map<String, Long>, conflict: SyncConflict): Map<String, Long> = resolved + (slotOf(conflict) to conflict.winner.seq)
+    /**
+     * 用户处理了一条冲突后，把新的已解决记录并进去（同一 slot 覆盖旧值）。
+     *
+     * @param seq 处理动作**结束后**该 slot 在合并里的赢家 seq。`keepLocal` 推了新 op
+     *   就传新 op 的 seq；保留远端（或者本地本来就是赢家、不重推）就传当前赢家的 seq。
+     *   故意不给默认值：默认成「当前赢家」正是上一版的 bug，让调用点必须显式想一次。
+     */
+    fun markResolved(resolved: Map<String, Long>, conflict: SyncConflict, seq: Long): Map<String, Long> =
+        resolved + (slotOf(conflict) to seq)
 
     /**
      * 清理已经不可能再出现的记录：只保留当前冲突集里还存在的 slot。

@@ -34,20 +34,29 @@ object SyncConflictAction {
 
     fun isLocalSide(conflict: SyncConflict): Boolean = isLocalSide(conflict, Settings.webDavDeviceId.value)
 
-    suspend fun keepRemote(conflict: SyncConflict) = withContext(Dispatchers.IO) {
+    suspend fun keepRemote(conflict: SyncConflict): Long = withContext(Dispatchers.IO) {
         val store = EhSyncStore(Settings.webDavHistoryLimit.value)
         store.apply(conflict.entity, mapOf(conflict.key to conflict.winner), emptyMap())
+        // 没推新 op，这个 slot 的赢家还是远端那条，直接用它收口
+        conflict.winner.seq
     }
 
-    suspend fun keepLocal(conflict: SyncConflict) = withContext(Dispatchers.IO) {
+    /**
+     * 保留本地：把本地当前值打成一条**新的** op 推上去，seq 比见过的都大，下次同步它成为赢家。
+     *
+     * @return 新推 op 的 seq。调用方必须拿它去 [markResolved]——用冲突里的旧 seq 收口，
+     *   下次同步赢家就变成这条新 op，冲突会原样再来一次。
+     */
+    suspend fun keepLocal(conflict: SyncConflict): Long = withContext(Dispatchers.IO) {
         val deviceId = Settings.webDavDeviceId.value ?: error("还没有本机设备 ID，先同步一次")
         val store = EhSyncStore(Settings.webDavHistoryLimit.value)
 
         // 本地这边当前的值（如果本地已经删了，就推一条 del）
         val local = store.snapshot(conflict.entity)[conflict.key]
+        val nextSeq = Settings.webDavMaxSeq.value + 1
         val op = if (local == null) {
             SyncOp(
-                seq = Settings.webDavMaxSeq.value + 1,
+                seq = nextSeq,
                 dev = deviceId,
                 ts = Clock.System.now().toEpochMilliseconds(),
                 e = conflict.entity,
@@ -56,7 +65,7 @@ object SyncConflictAction {
             )
         } else {
             SyncOp(
-                seq = Settings.webDavMaxSeq.value + 1,
+                seq = nextSeq,
                 dev = deviceId,
                 ts = Clock.System.now().toEpochMilliseconds(),
                 e = conflict.entity,
@@ -67,20 +76,36 @@ object SyncConflictAction {
         }
         appendToOwnLog(deviceId, op)
         Settings.withMutableSnapshot { it[Settings.webDavMaxSeq] = op.seq }
+        op.seq
     }
 
     /**
-     * 记下「这条冲突已经处理过」。同一 slot、同一个赢家 seq 之后不再提示；
-     * 远端又有新修改（赢家 seq 变了）会重新出现。
+     * 处理一条冲突并记下收口 seq，两件事绑在一起做。
+     *
+     * 分开调用过一次，就是在那次漏掉了「本地赢时该记新 op 的 seq」。
+     *
+     * @return 收口用的 seq
      */
-    suspend fun markResolved(conflict: SyncConflict) = withContext(Dispatchers.IO) {
+    suspend fun apply(conflict: SyncConflict, keepLocalSide: Boolean): Long {
+        val seq = if (keepLocalSide) keepLocal(conflict) else keepRemote(conflict)
+        markResolved(conflict, seq)
+        return seq
+    }
+
+    /**
+     * 记下「这条冲突已经处理过」。同一 slot、同一个 seq 之后不再提示；
+     * 这个位置又有新写入（seq 变了）会重新出现。
+     *
+     * @param seq [apply] 返回的收口 seq
+     */
+    suspend fun markResolved(conflict: SyncConflict, seq: Long) = withContext(Dispatchers.IO) {
         val raw = Settings.webDavResolvedConflicts.value
         val resolved = if (raw.isNullOrBlank()) {
             emptyMap()
         } else {
             runCatching { json.decodeFromString<Map<String, Long>>(raw) }.getOrDefault(emptyMap())
         }
-        val updated = SyncConflictFilter.markResolved(resolved, conflict)
+        val updated = SyncConflictFilter.markResolved(resolved, conflict, seq)
         Settings.withMutableSnapshot { it[Settings.webDavResolvedConflicts] = json.encodeToString(updated) }
     }
 
