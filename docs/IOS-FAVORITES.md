@@ -74,6 +74,13 @@ index key  local_fav.index         →  ["HITOMI|4380650", ...]
 两条在**同一个模拟器安装**里前后跑：`hitomi-fav` 先写、`local-favs` 后读，
 所以也顺带证明「退出重进仍是已收藏」（Prefs 落盘、跨进程存活）。
 
+**实拍**（`run 47631425220` SUCCESS，产物 `out/fav/`）：
+
+- `hitomi-fav.png`：4380650 详情底部「**已收藏**」+「續讀 6（共 18 页）」（同一安装里前一条路由留下了进度）
+- `local-favs.png`：本地收藏页标题「**本地收藏（1）**」，网格里这一本封面出图、标题两行截断
+  —— 封面能出来就说明条目里存的 `Referer` 头生效了（不带头 hitomi 缩略图会 404）
+- 两条路由 `PROCESS_ALIVE_AFTER`，`crash.log` 无异常
+
 ---
 
 ## 6. 双端差异
