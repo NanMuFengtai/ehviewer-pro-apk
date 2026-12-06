@@ -63,11 +63,14 @@ import coil3.request.crossfade
 import com.ehviewer.core.source.QueryMode
 import com.ehviewer.core.source.SourceId
 import com.ehviewer.core.source.SourceQuery
+import com.ehviewer.core.source.search.QueryMapping
+import com.ehviewer.core.source.search.ResearchSource
 import com.hippo.ehviewer.ios.source.CoreSources
 import com.hippo.ehviewer.ios.source.NhentaiApi
 import com.hippo.ehviewer.ios.source.Site
 import com.hippo.ehviewer.ios.source.installPlatformSources
 import com.hippo.ehviewer.ios.source.smokeRoute
+import com.hippo.ehviewer.ios.source.toResearchSource
 import com.hippo.ehviewer.ios.store.Account
 import com.hippo.ehviewer.ios.store.Prefs
 import com.hippo.ehviewer.ios.ui.DetailScreen
@@ -78,6 +81,8 @@ import com.hippo.ehviewer.ios.ui.LoginScreen
 import com.hippo.ehviewer.ios.ui.PageRef
 import com.hippo.ehviewer.ios.ui.ReaderPrefs
 import com.hippo.ehviewer.ios.ui.ReaderScreen
+import com.hippo.ehviewer.ios.ui.ResearchNoticeBar
+import com.hippo.ehviewer.ios.ui.ResearchSheet
 import com.hippo.ehviewer.ios.ui.SettingsScreen
 import com.hippo.ehviewer.ios.ui.SourceDetailScreen
 import com.hippo.ehviewer.ios.ui.SourceListScreen
@@ -189,6 +194,9 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
         )
     }
     var navIndex by remember { mutableIntStateOf(0) }
+    // 换源重搜：非 null 时弹出源选择框；notice 是被切过去那页顶部的降级提示
+    var researchQuery by remember { mutableStateOf<String?>(null) }
+    var researchNotice by remember { mutableStateOf<String?>(null) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
 
@@ -207,7 +215,7 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
         }.getOrNull() ?: return@LaunchedEffect
         val first = page.galleries.firstOrNull() ?: return@LaunchedEffect
         val id = first.id.toLongOrNull() ?: 0L
-        if (route == "htmanga-detail") {
+        if (route == "htmanga-detail" || route == "htmanga-related") {
             screen = Screen.Detail(Site.HTMANGA, id, first.id, first.title)
             return@LaunchedEffect
         }
@@ -230,6 +238,34 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
         navIndex = 0
         screen = Screen.Main
         searchRequest = "female:sole female"
+        searchSeq += 1
+    }
+
+    // DSH_SMOKE_ROUTE=research-sheet：H 站搜一个命名空间词后弹出「换源」选择框
+    LaunchedEffect(route) {
+        if (route != "research-sheet") return@LaunchedEffect
+        site = Site.HITOMI
+        navIndex = 0
+        screen = Screen.Main
+        searchRequest = "female:sole female"
+        searchSeq += 1
+        researchQuery = "female:sole female"
+    }
+
+    // DSH_SMOKE_ROUTE=research-htmanga：同一个词切到绅士漫画
+    // （走 core 的映射：`female:x` 降级成裸词，顶部显示降级提示）
+    LaunchedEffect(route) {
+        if (route != "research-htmanga") return@LaunchedEffect
+        val mapped = QueryMapping.map(
+            raw = "female:sole female",
+            target = ResearchSource.HTMANGA,
+            origin = ResearchSource.HITOMI,
+        )
+        site = Site.HTMANGA
+        navIndex = 0
+        screen = Screen.Main
+        researchNotice = mapped.notices.firstOrNull()
+        searchRequest = mapped.text
         searchSeq += 1
     }
 
@@ -315,7 +351,7 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                 onOpenRelated = { si, id, token, title ->
                     screen = Screen.Detail(si, id, token, title)
                 },
-                autoScrollToRelated = route == "hitomi-related",
+                autoScrollToRelated = route == "hitomi-related" || route == "htmanga-related",
                 modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
             )
         } else {
@@ -407,33 +443,65 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                     else -> ListMode.LATEST
                 }
                 val pageTitle = if (label == "主页") "很太之家" else label
-                if (site == Site.HITOMI || site == Site.HTMANGA) {
-                    // core 契约那套列表（hitomi / 绅士漫画），E/N/禁 保持原来的手写实现
-                    SourceListScreen(
-                        sourceId = if (site == Site.HITOMI) SourceId.HITOMI else SourceId.HTMANGA,
-                        site = site,
-                        mode = mode,
-                        title = pageTitle,
-                        onMenu = { scope.launch { drawerState.open() } },
-                        onOpenDetail = { si, id, token, title ->
-                            screen = Screen.Detail(si, id, token, title)
-                        },
-                        searchText = searchRequest,
-                        searchSeq = searchSeq,
-                        modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
-                    )
+                // 禁漫没进换源映射，给 null 就不出现「换源」按钮
+                val onResearch: ((String) -> Unit)? = if (site.toResearchSource() != null) {
+                    { q -> researchQuery = q }
                 } else {
-                    GalleryListPage(
-                        site = site,
-                        mode = mode,
-                        title = pageTitle,
-                        onMenu = { scope.launch { drawerState.open() } },
-                        onOpenDetail = { si, id, token, title ->
-                            screen = Screen.Detail(si, id, token, title)
+                    null
+                }
+                Column(
+                    modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
+                ) {
+                    // 换源降级提示（比如「female:x → 裸关键词」），贴在列表页顶部
+                    researchNotice?.let { notice ->
+                        ResearchNoticeBar(notice) { researchNotice = null }
+                    }
+                    Box(modifier = Modifier.weight(1f)) {
+                        if (site == Site.HITOMI || site == Site.HTMANGA) {
+                            // core 契约那套列表（hitomi / 绅士漫画），E/N/禁 保持原来的手写实现
+                            SourceListScreen(
+                                sourceId = if (site == Site.HITOMI) SourceId.HITOMI else SourceId.HTMANGA,
+                                site = site,
+                                mode = mode,
+                                title = pageTitle,
+                                onMenu = { scope.launch { drawerState.open() } },
+                                onOpenDetail = { si, id, token, title ->
+                                    screen = Screen.Detail(si, id, token, title)
+                                },
+                                onResearch = onResearch,
+                                searchText = searchRequest,
+                                searchSeq = searchSeq,
+                            )
+                        } else {
+                            GalleryListPage(
+                                site = site,
+                                mode = mode,
+                                title = pageTitle,
+                                onMenu = { scope.launch { drawerState.open() } },
+                                onOpenDetail = { si, id, token, title ->
+                                    screen = Screen.Detail(si, id, token, title)
+                                },
+                                onResearch = onResearch,
+                                searchSeq = searchSeq,
+                                searchText = searchRequest,
+                            )
+                        }
+                    }
+                }
+
+                researchQuery?.let { q ->
+                    ResearchSheet(
+                        query = q,
+                        originSite = site,
+                        onDismiss = { researchQuery = null },
+                        onSearch = { targetSite, text, notice ->
+                            researchQuery = null
+                            researchNotice = notice
+                            site = targetSite
+                            navIndex = 0
+                            searchRequest = text
+                            searchSeq += 1
                         },
-                        searchSeq = searchSeq,
-                        searchText = searchRequest,
-                        modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
                     )
                 }
             }

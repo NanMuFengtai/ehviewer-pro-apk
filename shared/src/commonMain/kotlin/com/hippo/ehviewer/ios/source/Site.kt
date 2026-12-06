@@ -1,6 +1,7 @@
 package com.hippo.ehviewer.ios.source
 
 import androidx.compose.ui.graphics.Color
+import com.ehviewer.core.source.search.ResearchSource
 
 /** 内容源。和 Android 侧的 Sites 一一对应。 */
 enum class Site(val label: String, val short: String, val accent: Color, val hasToken: Boolean) {
@@ -9,6 +10,18 @@ enum class Site(val label: String, val short: String, val accent: Color, val has
     HITOMI("H站", "H", Color(0xFF4C9FD0), false),
     JMCOMIC("禁漫", "禁", Color(0xFF7D6BD6), false),
     HTMANGA("绅漫", "漫", Color(0xFF2FA4A0), false),
+}
+
+/**
+ * 站点 → 换源重搜里的源。禁漫不在这套映射里（它的搜索语法和捕获方式都不一样），
+ * 返回 null 表示「这站不参与换源」，界面就不给入口。
+ */
+fun Site.toResearchSource(): ResearchSource? = when (this) {
+    Site.EHENTAI -> ResearchSource.EH
+    Site.NHENTAI -> ResearchSource.NHENTAI
+    Site.HITOMI -> ResearchSource.HITOMI
+    Site.HTMANGA -> ResearchSource.HTMANGA
+    Site.JMCOMIC -> null
 }
 
 /** 列表里的一条，各站统一成同一个形状给 UI 用。 */

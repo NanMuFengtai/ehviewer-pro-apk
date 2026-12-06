@@ -154,6 +154,43 @@ object IosRelated {
         }
     }
 
+    /**
+     * 绅士漫画：core 的 `HtmangaSource.detail` 已经把详情页底部「看過這本的人也看了」
+     * （`a.ar_item`）解析成 `relatedIds`，这里逐个取详情补封面和标题。
+     *
+     * 代价要知道：wnacg 没有「列表项」接口，一本的相关推荐要两次请求
+     * （详情页 + 图片页）；8 条就是 16 次。所以顺序取、单条失败即跳过，
+     * 结果按本缓存 10 分钟，同一本反复进出详情页不会重复打。
+     * 少于 8 条不再补——宁可少几张，也不拿标签去猜全站。
+     */
+    suspend fun loadHtmanga(detail: SourceGalleryDetail): List<ListEntry> {
+        val key = "htmanga:${detail.gallery.id}"
+        cache.get(key)?.let { return it }
+        return try {
+            val ids = detail.relatedIds
+                .distinct()
+                .filter { it != detail.gallery.id }
+                .take(RELATED_LIMIT)
+            if (ids.isEmpty()) {
+                cache.putSuccess(key, emptyList())
+                return emptyList()
+            }
+            val items = ArrayList<ListEntry>(ids.size)
+            for (id in ids) {
+                val one = runCatching { CoreSources.detail(SourceId.HTMANGA, id) }.getOrNull() ?: continue
+                items += one.gallery.toListEntry()
+            }
+            val picked = selectRelatedCandidates(detail.gallery.id.toLongOrNull() ?: -1L, listOf(items))
+            cache.putSuccess(key, picked)
+            picked
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            cache.putFailure(key)
+            emptyList()
+        }
+    }
+
     suspend fun loadEh(detail: EhDetail): List<ListEntry> {
         val key = "eh:${detail.item.gid}"
         cache.get(key)?.let { return it }

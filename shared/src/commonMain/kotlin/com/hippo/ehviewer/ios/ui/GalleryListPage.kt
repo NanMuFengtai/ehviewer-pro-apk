@@ -91,6 +91,8 @@ fun GalleryListPage(
     title: String,
     onMenu: () -> Unit,
     onOpenDetail: (Site, Long, String, String) -> Unit,
+    /** 当前搜索词点「换源」的回调；null 表示这站不参与换源重搜（禁漫）。 */
+    onResearch: ((String) -> Unit)? = null,
     searchSeq: Int = 0,
     searchText: String = "",
     modifier: Modifier = Modifier,
@@ -276,6 +278,10 @@ fun GalleryListPage(
                     modifier = Modifier.weight(1f),
                 )
                 TextButton(onClick = { query = searchInput.trim() }) { Text("搜索") }
+                // 搜索词非空才给换源入口：空搜索切过去是「最新」，不是重搜
+                if (query.isNotBlank() && onResearch != null) {
+                    TextButton(onClick = { onResearch(query) }) { Text("换源") }
+                }
                 if (query.isNotBlank()) {
                     TextButton(onClick = { searchInput = ""; query = "" }) { Text("清空") }
                 }
