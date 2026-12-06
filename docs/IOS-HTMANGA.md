@@ -1,7 +1,8 @@
 # 绅士漫画（wnacg）在 iOS 侧
 
 状态：**已接入**（2026-12-06，分支 `feat/ios-htmanga`，基于 main `1da4e33`）；
-收尾批次 `feat/ios-htmanga-polish`（基于 `be6fbc0`）补了详情页相关推荐和换源重搜。
+收尾批次 `feat/ios-htmanga-polish`（基于 `be6fbc0`，commit `4b8a134`，`run 47621265877` SUCCESS）
+补了详情页相关推荐和换源重搜。
 
 这个源**没有在 iOS 重写任何解析**：解析和 HTTP 都在 `core/common/.../source/htmanga/`（书虫写的），
 iOS 只做三件事——注册源、把列表/详情/阅读器接上现有的契约 UI、加一个可配的域名。
@@ -51,6 +52,16 @@ iOS 只做三件事——注册源、把列表/详情/阅读器接上现有的�
 | `htmanga-related` | 同上 → 进详情后自动滚到最底部，截「相关推荐」那一行 |
 | `research-sheet` | H 站搜 `female:sole female` → 弹出「换源重搜」选择框（E/N/H/漫 四个 chip） |
 | `research-htmanga` | 把同一个词按 core 的映射切到绅士漫画（降级成 `sole female`），截顶部降级提示 + 结果 |
+
+**本轮实拍**（`run 47621265877` SUCCESS，产物 `out/polish/`）：
+
+- `htmanga-related.png`：62 页本详情底部「相关推荐」8 张卡（横向一行，屏幕里看得到 3 张：
+  「さくらんぼ農園」「エロマズン」「浪漫るまん」），来自 8 个 `a.ar_item` 的 id，
+  诊断日志里能看到 8 组「详情页 + 图片页」请求（其中 `aid-408708` 的图片页只有 808B，
+  没有图，被跳过，所以卡片会少于 8 张）。
+- `research-sheet.png`：H 站搜 `female:sole female` 后点「换源」，四个 chip（E/N/H/漫），当前站高亮。
+- `research-htmanga.png`：切到「漫」后顶部粉色提示「绅士漫画不支持 female: 语法，已按关键词
+  「sole female」搜索」，搜索框是降级后的 `sole female`，结果页出来 1 张卡（wnacg 该词只有 1 本）。
 
 ---
 
