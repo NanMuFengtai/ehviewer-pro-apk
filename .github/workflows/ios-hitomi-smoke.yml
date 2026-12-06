@@ -99,6 +99,13 @@ jobs:
               xcrun simctl launch "$UDID" moe.tarsin.ehviewer 2>/dev/null \
               | sed -nE 's/^[^:]+: *([0-9]+).*$/\1/p' | tail -1
           }
+          # 带额外环境变量启动（离线对照组用；env 在 simctl 之前，SIMCTL_CHILD_* 才会带进 App）
+          launch_route_with() {
+            local route="$1"; shift
+            env "$@" SIMCTL_CHILD_DSH_SMOKE_ROUTE="$route" SIMCTL_CHILD_DSH_DIAG=1 \
+              xcrun simctl launch "$UDID" moe.tarsin.ehviewer 2>/dev/null \
+              | sed -nE 's/^[^:]+: *([0-9]+).*$/\1/p' | tail -1
+          }
           report_alive() {
             local tag="$1" pid="$2"
             local line
@@ -170,23 +177,19 @@ jobs:
           # 双页反向：屏内先读的页应该在右边（对比 hitomi-2page.png 的左右顺序）
           shoot hitomi-read-2page-rtl hitomi-2page-rtl 45
 
-          # 断网验证（M1 关键一条）：DSH_SMOKE_OFFLINE=1 让 HTTP 层直接抛错。
-          # - hitomi-read-local：页表来自下载目录的 pages.json，每页带 localPath → 应该正常出图
-          # - hitomi-net-offline：同一本、同一断网，但故意不带 localPath → 应该报错（对照组）
+          # 读本地 vs 对照组（M1 关键证据）：两条都用不可解析的探针 URL，
+          # 出图就只能是读了下载目录里的本地文件；对照组不许读本地，应该空白。
+          # 额外的 DSH_SMOKE_OFFLINE 只是保险 —— 实测它没能传进 App（诊断日志 [smoke] offline=false）
           offline_shoot() {
             local route="$1" name="$2" wait_s="$3"
-            echo "--- launch route=$route (offline) ---"
+            echo "--- launch route=$route (probe urls) ---"
             xcrun simctl terminate "$UDID" moe.tarsin.ehviewer 2>/dev/null || true
             sleep 1
-            SIMCTL_CHILD_DSH_SMOKE_ROUTE="$route" SIMCTL_CHILD_DSH_DIAG=1 \
-              SIMCTL_CHILD_DSH_SMOKE_OFFLINE=1 \
-              xcrun simctl launch "$UDID" moe.tarsin.ehviewer || echo "launch returned non-zero"
+            local pid
+            pid=$(launch_route_with "$route" SIMCTL_CHILD_DSH_SMOKE_OFFLINE=1)
+            echo "pid=$pid"
             sleep "$wait_s"
-            if xcrun simctl spawn "$UDID" launchctl list 2>/dev/null | grep -q moe.tarsin.ehviewer; then
-              echo "PROCESS_ALIVE($route)"
-            else
-              echo "PROCESS_GONE($route)"
-            fi
+            report_alive "$route" "$pid"
             xcrun simctl io "$UDID" screenshot "artifacts/$name.png" || true
             echo "shot $name $(stat -f%z "artifacts/$name.png" 2>/dev/null || echo 0) bytes"
           }
