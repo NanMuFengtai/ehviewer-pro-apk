@@ -34,6 +34,18 @@ private class InMemoryDav(private val base: String = "https://dav/x") : DavTrans
             "GET" -> files[p]?.let { DavResponse(200, emptyMap(), it) }
                 ?: DavResponse(404, emptyMap(), ByteArray(0))
             "PROPFIND" -> {
+                // 文件：depth=0 探查（stat）要能拿到 content-length，否则引擎会以为远端没有这份日志
+                val file = files[p]
+                if (file != null) {
+                    val row = "<d:response><d:href>$p</d:href><d:propstat><d:prop>" +
+                        "<d:resourcetype/><d:getcontentlength>${file.size}</d:getcontentlength>" +
+                        "</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>"
+                    return DavResponse(
+                        207,
+                        emptyMap(),
+                        ("<d:multistatus xmlns:d=\"DAV:\">$row</d:multistatus>").encodeToByteArray(),
+                    )
+                }
                 val prefix = if (p == "/") "/" else p.trimEnd('/') + "/"
                 val children = mutableSetOf<String>()
                 dirs.filter { it.startsWith(prefix) && it != p.trimEnd('/') }.forEach { child ->
@@ -172,7 +184,8 @@ class SyncEngineTest {
 
         assertTrue(b.has(SyncEntity.FAVORITE, "eh", 100))
         assertTrue(report.appliedRecords > 0)
-        assertEquals(1, report.devices)
+        // devices 含自己：devB 这次也把自己的（空）日志补传上去了，所以是 2 个设备目录
+        assertEquals(2, report.devices)
     }
 
     @Test
@@ -263,6 +276,65 @@ class SyncEngineTest {
         assertEquals(0, report.pushedOps)
         assertEquals(0, report.appliedRecords)
         assertNotNull(report)
+    }
+
+    @Test
+    fun `远端没有本机文件时本地为空也要补传一次`() = runTest {
+        // 服务端被清空/换掉之后，「没有本地变更」的同步如果什么都不做，
+        // 这台设备的整段历史在服务器上就等于没了
+        val dav = InMemoryDav()
+        val store = FakeStore()
+        val self = "/ehviewer-pro/devices/devA/ops.jsonl"
+
+        engine(store, dav, "devA").sync(0)
+
+        assertEquals(1, dav.putCount)
+        assertTrue(dav.files.containsKey(self))
+        assertEquals(0, dav.files.getValue(self).size)
+    }
+
+    @Test
+    fun `远端没有本机文件时把本地已有日志补上去`() = runTest {
+        val dav = InMemoryDav()
+        val store = FakeStore().apply { put(SyncEntity.FAVORITE, "eh", 100, mapOf("time" to 111)) }
+        val logStore = InMemorySyncLogStore()
+        fun engineWith() = SyncEngine(
+            client = client(dav),
+            source = store,
+            sink = store,
+            deviceId = "devA",
+            now = { 1_000_000L },
+            localLog = SyncLocalLog(logStore),
+        )
+        val self = "/ehviewer-pro/devices/devA/ops.jsonl"
+
+        engineWith().sync(0)
+        assertEquals(listOf(1L), SyncCodec.decodeAll(dav.files.getValue(self).decodeToString()).ops.map { it.seq })
+
+        // 模拟远端被清：文件没了，但本地库没有任何变更
+        dav.files.remove(self)
+        val report = engineWith().sync(0)
+
+        assertEquals(0, report.pushedOps)
+        assertTrue(report.restoredOwnLog, "远端文件没了，这次应该标记成补传")
+        assertTrue(dav.files.containsKey(self))
+        val pushed = SyncCodec.decodeAll(dav.files.getValue(self).decodeToString()).ops
+        assertEquals(1, pushed.size)
+        assertEquals(SyncEntity.FAVORITE, pushed.single().e)
+    }
+
+    @Test
+    fun `远端本机文件已存在且本地没有变更时不重复写`() = runTest {
+        val dav = InMemoryDav()
+        val store = FakeStore().apply { put(SyncEntity.FAVORITE, "eh", 100, mapOf("time" to 111)) }
+        val sync = engine(store, dav, "devA")
+
+        sync.sync(0)
+        val putsAfterFirst = dav.putCount
+        val second = sync.sync(0)
+        assertEquals(putsAfterFirst, dav.putCount)
+        // 远端一直在，不该被标成补传
+        assertTrue(!second.restoredOwnLog)
     }
 
     @Test

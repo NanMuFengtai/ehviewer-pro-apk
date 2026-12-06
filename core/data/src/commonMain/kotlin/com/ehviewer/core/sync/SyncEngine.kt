@@ -48,6 +48,8 @@ data class SyncReport(
     val corruptLines: Int,
     val devices: Int,
     val maxSeq: Long,
+    /** 这次同步顺手补传了本机日志（远端文件缺失或为空）——首装/服务端被清空时会出现 */
+    val restoredOwnLog: Boolean = false,
 ) {
     val ok: Boolean get() = pushedOps >= 0
 }
@@ -79,11 +81,18 @@ class SyncEngine(
 
         // 1. 本机变更 → 新 op
         val localOps = localLog.collectLocalChanges(source, options, deviceId, knownMaxSeq, now())
+        val ownPath = "$root/devices/$deviceId/ops.jsonl"
+        // 远端本机文件不存在或为空 → 无论本地有没有变更都补传一次。
+        // 不补的话，服务端被清空/换掉之后，「没有本地变更」的同步就永远是「推 0、拉 0」，
+        // 这台设备的整段同步历史在服务器上等于被抹掉了，新设备再也拿不到。
+        // 本地日志为空也推一个空文件：表示「这台设备在，而且没有未同步的改动」。
+        val remoteOwnMissing = runCatching { client.stat(ownPath) }
+            .fold(onSuccess = { it == null || it.contentLength == 0L }, onFailure = { false })
         // 推必须在拉之前：冲突处理追加的那条 op 要先落到远端，这次合并才看得见它把赢家换掉
-        if (localOps.isNotEmpty() || options.forcePushOwnLog) {
+        if (localOps.isNotEmpty() || options.forcePushOwnLog || remoteOwnMissing) {
             client.ensureCollection("$root/devices/$deviceId")
             client.put(
-                path = "$root/devices/$deviceId/ops.jsonl",
+                path = ownPath,
                 bytes = SyncCodec.encodeAll(localLog.allOps(deviceId)).encodeToByteArray(),
                 verify = options.verifyUpload,
             )
@@ -130,6 +139,7 @@ class SyncEngine(
             corruptLines = corrupt,
             devices = deviceDirs.size,
             maxSeq = maxOf(merged.maxSeq, knownMaxSeq),
+            restoredOwnLog = remoteOwnMissing && localOps.isEmpty(),
         )
     }
 }
