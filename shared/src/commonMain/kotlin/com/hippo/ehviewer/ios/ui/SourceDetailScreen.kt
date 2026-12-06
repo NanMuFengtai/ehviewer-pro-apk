@@ -47,6 +47,7 @@ import com.hippo.ehviewer.ios.source.ReadProgress
 import com.hippo.ehviewer.ios.source.Site
 import com.hippo.ehviewer.ios.source.groupByNamespace
 import com.hippo.ehviewer.ios.source.userMessage
+import kotlinx.coroutines.delay
 
 /**
  * core 源的详情页。
@@ -131,9 +132,15 @@ fun SourceDetailScreen(
                     }
 
                     val scrollState = rememberScrollState()
-                    // 冒烟用：相关推荐在页面最底部，截图拿不到，加载完自动滚到底
-                    LaunchedEffect(related, autoScrollToRelated) {
-                        if (autoScrollToRelated && related.isNotEmpty()) {
+                    // 冒烟用：底部内容（相关推荐、「續讀」按钮）截图拿不到，所以自动滚到底。
+                    // 不能只等 related：相关推荐是 8 次详情请求，慢的时候截图早就拍了；
+                    // 详情一渲染先滚一次，related 到了再由 key 变化滚第二次。
+                    LaunchedEffect(detail, related, autoScrollToRelated) {
+                        if (!autoScrollToRelated) return@LaunchedEffect
+                        delay(600)
+                        scrollState.animateScrollTo(scrollState.maxValue)
+                        if (related.isNotEmpty()) {
+                            delay(300)
                             scrollState.animateScrollTo(scrollState.maxValue)
                         }
                     }
