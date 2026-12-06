@@ -214,14 +214,18 @@ jobs:
             cp "$CONTAINER/Documents/crash.log" artifacts/ 2>/dev/null || true
 
             # 多源下载 M1 的证据：Application Support 里的下载目录（不在 Documents 里，要单独拷出来）
+            # 注意：路径里有空格（"Application Support"），所有遍历都要 -print0 + read，别用 $(find)
             SUPPORT="$CONTAINER/Library/Application Support/downloads"
             echo "--- 下载目录 ---"
-            find "$SUPPORT" -type f 2>/dev/null | sed "s|$SUPPORT/||" | sort | head -40 || true
+            find "$SUPPORT" -type f -print0 2>/dev/null | while IFS= read -r -d '' f; do
+              echo "${f#$SUPPORT/} $(stat -f%z "$f" 2>/dev/null || echo 0) bytes"
+            done || true
             echo "--- pages.json ---"
-            for f in $(find "$SUPPORT" -name pages.json 2>/dev/null); do
+            find "$SUPPORT" -name pages.json -print0 2>/dev/null | while IFS= read -r -d '' f; do
               echo "== ${f#$SUPPORT/}"
-              head -c 800 "$f"; echo
-            done
+              head -c 800 "$f" || true
+              echo
+            done || true
             echo "--- 备份排除标记 ---"
             xattr -l "$SUPPORT" 2>/dev/null || echo "(没有 xattr 或不可读)"
             mkdir -p artifacts/downloads

@@ -74,6 +74,7 @@ import com.hippo.ehviewer.ios.source.NhentaiApi
 import com.hippo.ehviewer.ios.source.ReadProgress
 import com.hippo.ehviewer.ios.source.Site
 import com.hippo.ehviewer.ios.source.installPlatformSources
+import com.hippo.ehviewer.ios.source.smokeOffline
 import com.hippo.ehviewer.ios.source.smokeRoute
 import com.hippo.ehviewer.ios.source.toResearchSource
 import com.hippo.ehviewer.ios.store.Account
@@ -169,10 +170,18 @@ fun App() {
     DownloadStore.markInterruptedAsPaused()
 
     setSingletonImageLoaderFactory { context ->
-        ImageLoader.Builder(context)
-            .components { add(KtorNetworkFetcherFactory()) }
+        // 冒烟断网模式：不发网络请求、也不许用 Coil 自己的磁盘/内存缓存。
+        // 这样「页面还能显示」就只可能是读了下载目录里的本地文件（`PageRef.localPath`）。
+        val offline = smokeOffline()
+        val builder = ImageLoader.Builder(context)
+            .components {
+                if (!offline) add(KtorNetworkFetcherFactory())
+            }
             .crossfade(true)
-            .build()
+        if (offline) {
+            builder.memoryCache(null).diskCache(null)
+        }
+        builder.build()
     }
 
     var dark by remember { mutableStateOf(Prefs.getString("theme.dark") == "1") }
