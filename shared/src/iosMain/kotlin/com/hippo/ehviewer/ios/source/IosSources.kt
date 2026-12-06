@@ -1,3 +1,5 @@
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+
 package com.hippo.ehviewer.ios.source
 
 import com.ehviewer.core.source.SourceHttp
@@ -5,12 +7,13 @@ import com.ehviewer.core.source.SourceId
 import com.ehviewer.core.source.hitomi.HitomiSource
 import com.ehviewer.core.source.htmanga.HtmangaEndpoints
 import com.ehviewer.core.source.htmanga.HtmangaSource
-import com.ehviewer.core.source.picacg.PicacgSource
 import com.hippo.ehviewer.ios.net.DarwinSourceHttp
 import com.hippo.ehviewer.ios.net.DiagLog
 import com.hippo.ehviewer.ios.net.LoggingSourceHttp
 import com.hippo.ehviewer.ios.net.OfflineGuardHttp
 import com.hippo.ehviewer.ios.store.Prefs
+import kotlinx.cinterop.toKString
+import platform.posix.getenv
 
 /**
  * iOS 侧的源装配。
@@ -21,7 +24,7 @@ import com.hippo.ehviewer.ios.store.Prefs
  * - hitomi（2026-12-06 接入）：`core/common/.../source/hitomi/`
  * - 绅士漫画（2026-12-06 接入）：`core/common/.../source/htmanga/`
  * - picacg（2026-12-07 接入）：`core/common/.../source/picacg/`，
- *   `SourceHttp` 用 Darwin，登录态用 [IosPicacgSession]。
+ *   `SourceHttp` 用 Darwin，登录态/假数据装配在 [IosPicacg]。
  *   没登录也能构造，`list/detail` 时由 core 抛 `Unauthorized`（登录闸门），
  *   界面上就是「哔咔需要登录」。
  */
@@ -44,10 +47,19 @@ object IosSources {
         // 幂等：App() 每次重组都可能调，已经装过就不再重建（重建会丢掉 core 里的缓存）
         if (allInstalled()) return
         DiagLog.append("[app] start core source install")
+        // 冒烟路由以 picacg 开头时切假数据（不需要账号）；正式包恒为关
+        IosPicacg.fakeMode = smokePicacgFake()
         installHitomi()
         installHtmanga()
         installPicacg()
     }
+
+    /**
+     * 冒烟：`DSH_SMOKE_ROUTE=picacg*` 时用 core 的 `PicacgFake`（登录态也是假的），
+     * 这样没账号也能验列表/详情/章节/多话下载。
+     */
+    private fun smokePicacgFake(): Boolean =
+        getenv("DSH_SMOKE_ROUTE")?.toKString()?.trim()?.startsWith("picacg") == true
 
     /**
      * 重建所有源。设置里改了域名/语言之后要调一次，
@@ -90,11 +102,6 @@ object IosSources {
      * 这里不复制一份。
      */
     private fun installPicacg() {
-        CoreSources.install(
-            PicacgSource(
-                http = http,
-                session = IosPicacgSession,
-            ),
-        )
+        CoreSources.install(IosPicacg.source())
     }
 }

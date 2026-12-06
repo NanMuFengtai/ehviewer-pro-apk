@@ -42,9 +42,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.ehviewer.core.source.SourceException
 import com.ehviewer.core.source.SourceId
-import com.ehviewer.core.source.picacg.PicacgSource
-import com.hippo.ehviewer.ios.source.CoreSources
-import com.hippo.ehviewer.ios.source.IosPicacgSession
+import com.hippo.ehviewer.ios.source.IosPicacg
 import com.hippo.ehviewer.ios.source.Site
 import com.hippo.ehviewer.ios.source.userMessage
 import com.hippo.ehviewer.ios.source.installedSourceIds
@@ -271,12 +269,12 @@ private fun SettingRow(text: String, onClick: () -> Unit) {
  * 哔咔账号：登录/退出。
  *
  * 登录本身走 core 的 `PicacgSource.signIn`（签名/错误映射都在那边），
- * iOS 只负责收 token 并交给 [IosPicacgSession]（落 Prefs，冷启动可用）。
+ * iOS 只负责把输入交给 [IosPicacg.session]（token 只在内存，密码不落盘）。
  * 这版不存密码，所以没有 401 自动重登；401 由列表/详情显示「需要登录」。
  */
 @Composable
 private fun PicacgAccountSection() {
-    var email by remember { mutableStateOf(IosPicacgSession.email.orEmpty()) }
+    var email by remember { mutableStateOf(IosPicacg.session.email.orEmpty()) }
     var password by remember { mutableStateOf("") }
     var dialogOpen by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -284,10 +282,10 @@ private fun PicacgAccountSection() {
     val scope = rememberCoroutineScope()
 
     SettingRow(
-        if (IosPicacgSession.signedIn) "哔咔账号：已登录（点此退出）" else "哔咔账号：未登录（点此登录）",
+        if (IosPicacg.session.signedIn) "哔咔账号：已登录（点此退出）" else "哔咔账号：未登录（点此登录）",
     ) {
-        if (IosPicacgSession.signedIn) {
-            IosPicacgSession.signOut()
+        if (IosPicacg.session.signedIn) {
+            scope.launch { IosPicacg.session.logout() }
         } else {
             error = null
             dialogOpen = true
@@ -326,12 +324,9 @@ private fun PicacgAccountSection() {
                         busy = true
                         error = null
                         scope.launch {
-                            val source = CoreSources.get(SourceId.PICACG) as? PicacgSource
                             runCatching {
-                                val s = source ?: throw IllegalStateException("哔咔源没有注册")
-                                s.signIn(email.trim(), password)
-                            }.onSuccess { token ->
-                                IosPicacgSession.signIn(token, email)
+                                IosPicacg.session.login(email.trim(), password)
+                            }.onSuccess {
                                 password = ""
                                 dialogOpen = false
                             }.onFailure { e ->
