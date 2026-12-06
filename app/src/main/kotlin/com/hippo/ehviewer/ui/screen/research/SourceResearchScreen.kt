@@ -1,0 +1,343 @@
+package com.hippo.ehviewer.ui.screen.research
+
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import coil3.compose.AsyncImage
+import com.ehviewer.core.model.BaseGalleryInfo
+import com.ehviewer.core.model.SiteKey
+import com.ehviewer.core.source.SourceGallery
+import com.hippo.ehviewer.nhentai.NhentaiApi
+import com.hippo.ehviewer.nhentai.NhentaiCdn
+import com.hippo.ehviewer.ui.DrawerHandle
+import com.hippo.ehviewer.ui.Screen
+import com.hippo.ehviewer.ui.destinations.HitomiDetailScreenDestination
+import com.hippo.ehviewer.ui.destinations.NhentaiDetailScreenDestination
+import com.hippo.ehviewer.ui.main.NavigationIcon
+import com.hippo.ehviewer.ui.main.requestOf
+import com.hippo.ehviewer.ui.screen.asDst
+import com.hippo.ehviewer.ui.screen.hitomi.HitomiCover
+import com.hippo.ehviewer.ui.screen.hitomi.HitomiDetailArgs
+import com.hippo.ehviewer.ui.screen.nhentai.NhentaiDetailArgs
+import com.ramcosta.composedestinations.annotation.Destination
+import com.ramcosta.composedestinations.annotation.RootGraph
+import com.ramcosta.composedestinations.navigation.DestinationsNavigator
+
+/**
+ * 换源重搜结果页。
+ *
+ * 一次只展示一个源，卡片带 E/N/H 角标，`key = "site:id"` 防两站同 id 串味；
+ * 顶栏 chip 换源，不写 `Settings.contentSource`——退出这一页回原站。
+ */
+@Destination<RootGraph>
+@Composable
+fun AnimatedVisibilityScope.SourceResearchScreen(
+    navigator: DestinationsNavigator,
+    source: String = SiteKey.HITOMI,
+    query: String = "",
+    vm: SourceResearchViewModel = viewModel { SourceResearchViewModel(ResearchSource.ofSiteKey(source), query) },
+) = Screen(navigator) {
+    val gridState = rememberLazyGridState()
+    val current = vm.current
+    val state = vm.stateOf(current)
+
+    DrawerHandle(true)
+
+    LaunchedEffect(Unit) { vm.ensureLoaded() }
+
+    // 换源时恢复该源自己的滚动位置（内容不同，不跨源继承）
+    LaunchedEffect(vm.current) {
+        val saved = vm.stateOf().scrollIndex
+        if (saved > 0) gridState.scrollToItem(saved)
+    }
+    LaunchedEffect(gridState) {
+        snapshotFlow { gridState.firstVisibleItemIndex }
+            .collect { vm.stateOf().scrollIndex = it }
+    }
+    LaunchedEffect(gridState, vm.current) {
+        snapshotFlow { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
+            .collect { last ->
+                if (last >= state.items.size - 6) vm.loadMore()
+            }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text(
+                            text = "搜「$query」· ${current.displayName}",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Text(
+                            text = "换源重搜，结果不混排",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                },
+                navigationIcon = { NavigationIcon() },
+                actions = {
+                    IconButton(onClick = { vm.retry() }, shapes = IconButtonDefaults.shapes()) {
+                        Icon(imageVector = Icons.Default.Refresh, contentDescription = "重试")
+                    }
+                },
+            )
+        },
+    ) { contentPadding ->
+        Column(modifier = Modifier.padding(contentPadding).fillMaxSize()) {
+            SourceResearchChips(current = current, onSelect = vm::switchTo)
+
+            val mapping = state.mapping
+            val unsupported = mapping?.unsupported
+            mapping?.notices?.forEach { notice ->
+                Text(
+                    text = notice,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                )
+            }
+
+            when {
+                unsupported != null -> Centered {
+                    Column(
+                        modifier = Modifier.padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            text = unsupported.message,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            text = "上面切到 E / H 再试",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                state.items.isEmpty() && state.loading -> Centered { CircularProgressIndicator() }
+                state.items.isEmpty() && state.error != null -> Centered {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = state.error.orEmpty(),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            text = "重试",
+                            modifier = Modifier
+                                .clip(MaterialTheme.shapes.small)
+                                .clickable { vm.retry() }
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+                state.items.isEmpty() && state.loaded -> Centered {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = "${current.displayName} 里没找到「$query」",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = "换个源试试",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                else -> LazyVerticalGrid(
+                    columns = GridCells.Fixed(3),
+                    state = gridState,
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    items(state.items, key = { it.key }) { item ->
+                        ResearchCard(item) { open(navigator, item) }
+                    }
+                    if (state.loading) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 换源 chip 行。当前源高亮，点别的源带走同一个查询。 */
+@Composable
+private fun SourceResearchChips(current: ResearchSource, onSelect: (ResearchSource) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "⇄",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        ResearchSource.entries.forEach { source ->
+            FilterChip(
+                selected = source == current,
+                onClick = { onSelect(source) },
+                label = { Text(text = source.label) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun Centered(content: @Composable () -> Unit) {
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { content() }
+}
+
+private fun open(navigator: DestinationsNavigator, item: ResearchItem) {
+    when (item.source) {
+        ResearchSource.EH -> {
+            val info = item.payload as? BaseGalleryInfo ?: return
+            navigator.navigate(info.asDst())
+        }
+        ResearchSource.NHENTAI -> navigator.navigate(NhentaiDetailScreenDestination(NhentaiDetailArgs(item.id.toLongOrNull() ?: return)))
+        ResearchSource.HITOMI -> navigator.navigate(HitomiDetailScreenDestination(HitomiDetailArgs(item.id)))
+    }
+}
+
+@Composable
+private fun ResearchCard(item: ResearchItem, onClick: () -> Unit) {
+    Column(modifier = Modifier.clip(MaterialTheme.shapes.medium).clickable(onClick = onClick)) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(0.72f)
+                .clip(MaterialTheme.shapes.medium)
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+        ) {
+            when (item.source) {
+                ResearchSource.EH -> {
+                    val info = item.payload as? BaseGalleryInfo
+                    if (info != null) {
+                        AsyncImage(
+                            model = requestOf(info),
+                            contentDescription = null,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop,
+                        )
+                    }
+                }
+                ResearchSource.NHENTAI -> {
+                    val gallery = item.payload as? NhentaiApi.GalleryItem
+                    val url = remember(gallery?.thumbnail) { gallery?.let { NhentaiCdn.thumb(it.thumbnail) } }
+                    if (url != null) {
+                        AsyncImage(
+                            model = url,
+                            contentDescription = null,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop,
+                        )
+                    }
+                }
+                ResearchSource.HITOMI -> {
+                    val gallery = item.payload as? SourceGallery
+                    HitomiCover(image = gallery?.cover, modifier = Modifier.fillMaxSize())
+                }
+            }
+            SourceBadge(
+                label = item.source.label,
+                modifier = Modifier.align(Alignment.TopStart).padding(4.dp),
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = item.title,
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = buildString {
+                append(item.pages)
+                append('P')
+                item.language?.takeIf { it.isNotBlank() }?.let {
+                    append(" · ")
+                    append(it)
+                }
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** 卡片左上角的来源角标。 */
+@Composable
+private fun SourceBadge(label: String, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .clip(MaterialTheme.shapes.extraSmall)
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f))
+            .padding(horizontal = 5.dp, vertical = 1.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary,
+        )
+    }
+}

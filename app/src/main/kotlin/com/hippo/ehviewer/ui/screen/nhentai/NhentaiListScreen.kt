@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import com.ehviewer.core.i18n.R
+import com.ehviewer.core.model.SiteKey
 import com.ehviewer.core.ui.util.SETNodeGenerator
 import com.ehviewer.core.ui.util.SharedElementBox
 import com.ehviewer.core.ui.util.TransitionsVisibilityScope
@@ -84,6 +85,7 @@ import com.hippo.ehviewer.ui.Screen
 import com.hippo.ehviewer.ui.destinations.NhentaiAccountScreenDestination
 import com.hippo.ehviewer.ui.destinations.NhentaiDetailScreenDestination
 import com.hippo.ehviewer.ui.destinations.NhentaiListScreenDestination
+import com.hippo.ehviewer.ui.destinations.SourceResearchScreenDestination
 import com.hippo.ehviewer.ui.main.NavigationIcon
 import com.hippo.ehviewer.ui.screen.SearchBarScreen
 import com.ramcosta.composedestinations.annotation.Destination
@@ -175,6 +177,22 @@ fun AnimatedVisibilityScope.NhentaiListScreen(
         searchFieldHint = stringResource(R.string.nhentai_search_hint),
         searchFieldState = searchFieldState,
         trailingIcon = {
+            // 搜索态才有换源重搜：nhentai 的降级与不支持会在结果页里写明
+            if (vm.activeQuery.isNotBlank()) {
+                IconButton(
+                    onClick = {
+                        navigator.navigate(
+                            SourceResearchScreenDestination(
+                                source = SiteKey.NHENTAI,
+                                query = vm.activeQuery,
+                            ),
+                        )
+                    },
+                    shapes = IconButtonDefaults.shapes(),
+                ) {
+                    Text(text = "⇄", style = MaterialTheme.typography.titleMedium)
+                }
+            }
             IconButton(
                 onClick = { vm.reload() },
                 shapes = IconButtonDefaults.shapes(),

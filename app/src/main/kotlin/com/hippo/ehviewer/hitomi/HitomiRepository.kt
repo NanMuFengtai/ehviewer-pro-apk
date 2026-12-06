@@ -56,7 +56,10 @@ fun hitomiErrorText(error: Throwable): String = when (error) {
     is SourceException.NotFound -> "内容不存在或已删除"
     is SourceException.RateLimited -> "请求太频繁，稍后重试"
     is SourceException.Parse -> "解析失败，hitomi 可能改版了"
-    is SourceException.Unsupported -> "hitomi 不支持这个操作"
+    is SourceException.Unsupported -> {
+        // 源自己带了说明（「不支持的语言代码 chine」）就直接用，别降级成笼统的一句
+        error.message?.takeIf { !it.startsWith("Unsupported") } ?: "hitomi 不支持这个操作"
+    }
     is SourceException.Unauthorized -> "需要登录（hitomi 没有账号体系）"
     else -> error.message ?: error.javaClass.simpleName
 }

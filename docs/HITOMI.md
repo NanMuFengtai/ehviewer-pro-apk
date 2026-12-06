@@ -121,6 +121,9 @@ GET /galleriesindex/galleries.{ver}.data        Range: bytes={offset}-{offset+le
 - `female:xxx` / `male:xxx` 走标签 nozomi（area=tag，tag 带上 `female:` 前缀）
 - 不带冒号的普通词 → b-tree
 - 多词：分别查 id 列表后取交集，再减掉排除项
+- 分词逻辑在 core 共用层 `source/search/SearchTermParser`（Android/iOS 同一份），hitomi 只做语言码校验
+- `language:` 的值必须在 `HitomiEndpoints.LANGUAGES` 里；像语言码但站点没有的（`language:chine`）直接报
+  `Unsupported(LANGUAGE_FILTER, "hitomi 不支持的语言代码「chine」")`，**不要**拼 `index-chine.nozomi` 去撞 404
 
 **验收要求**：至少用 fixture 把节点解码 + 二分查找跑通，再对线上 `big breasts`、`sole female` 各验一次。
 

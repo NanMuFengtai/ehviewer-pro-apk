@@ -51,6 +51,9 @@ enum class SourceCapability {
     FAVORITES,
     LOGIN,
     VIDEO,
+
+    /** 按语言过滤搜索结果（nhentai 没有，hitomi 只认已知语言码）。 */
+    LANGUAGE_FILTER,
 }
 
 /**

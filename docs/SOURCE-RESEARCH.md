@@ -1,6 +1,6 @@
 # 换源重搜（第四批）设计
 
-状态：**待码匠点头**。点头后按第 7 节落点直接实现 Android，iOS 由果匠接。
+状态：**已实现（Android）**。落地口径见第 10 节；iOS 由果匠按 `SearchTermParser` + `QueryMapping` 的纯函数接。
 
 ## 0. 一句话
 
@@ -130,3 +130,26 @@ E/N/H ×（普通词 / 命名空间 / language / 负词 / 纯数字 / 不支持�
 - 换源不改全局站点；退出搜索回原站；
 - `SearchTermParserTest` + `QueryMappingTest` 全绿；`testDebugUnitTest`、`assembleDebug` 通过；
 - 手测清单 6 条全过。
+
+## 11. 实现口径（2026-12-06）
+
+按本文落地时定下的几个细节，和上面的设计不完全一样的地方以这里为准：
+
+1. **解析器**：`core/common/.../source/search/SearchTermParser.kt`，纯函数，`parse(text, namespaces, knownLanguages)`。
+   hitomi 的 `HitomiIndex.parseTerms` 只剩一层包装（语言校验 + 规范化），不再有第二份分词逻辑。
+2. **入口**：三个列表页搜索态右上角一个 `⇄`，点开是本页（`SourceResearchScreen`），顶栏标题「搜「x」· 源」，
+   下面一行 E/N/H chip。之所以单独一页而不是在三个列表页各塞一套：
+   三个源的列表实现（Paging / 自己维护 / core SourcePage）差异太大，同页托管才能保证「按源缓存 + 切回恢复页码」这套语义一致。
+3. **nhentai 的 `-排除`**：设计里提过「客户端过滤前 N 页」，v1 没做——直接判 `Unsupported(NEGATIVE_TERM)` 并提示换 E/H。
+   客户端过滤会改变结果集语义（过滤后的「第 N 页」不可比），不如说清楚。
+4. **`language:` 到 nhentai**：判 `Unsupported(LANGUAGE_FILTER)`，不发请求，不给空列表。
+5. **纯数字**：`SearchTermParser.looksLikeGalleryId`（5～10 位）；换源时判 `Unsupported(GALLERY_ID)`，
+   在本源仍按 id 直达详情。
+6. **core 契约的加法**（两处，都是新增，不改老行为）：
+   - `SourceCapability.LANGUAGE_FILTER`：源是否支持语言过滤；
+   - `SourceException.Unsupported(capability, message)`：`message` 可空，带自定义说明（如「hitomi 不支持的语言代码「chine」」）。
+7. **非法语言码**：`language:chine` 现在报「不支持的语言代码」，不再拼 `index-chine.nozomi` 撞 404 报「内容不存在」。
+   判断在 `HitomiSource.list` 的 SEARCH 分支，命中 `HitomiTerms.invalidLanguage` 就抛 `Unsupported(LANGUAGE_FILTER, ...)`。
+8. **状态**：`SourceListState` 每源一份（items / page / hasMore / scrollIndex / MappedQuery），
+   只活在这次的 ViewModel 里；进程重启丢弃。换源去抖 500ms。
+

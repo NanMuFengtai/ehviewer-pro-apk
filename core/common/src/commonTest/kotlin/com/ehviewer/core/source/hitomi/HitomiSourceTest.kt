@@ -1,6 +1,7 @@
 package com.ehviewer.core.source.hitomi
 
 import com.ehviewer.core.source.QueryMode
+import com.ehviewer.core.source.SourceCapability
 import com.ehviewer.core.source.SourceException
 import com.ehviewer.core.source.SourceHttp
 import com.ehviewer.core.source.SourceQuery
@@ -268,6 +269,29 @@ class HitomiSourceTest {
             HitomiTerms(positive = listOf("big", "breasts"), negative = listOf("ahegao")),
             HitomiIndex.parseTerms("big breasts -ahegao"),
         )
+        // 不是已知语言码：单列出来，别静默当成没有语言过滤
+        assertEquals(
+            HitomiTerms(positive = emptyList(), negative = emptyList(), invalidLanguage = "chine"),
+            HitomiIndex.parseTerms("language:chine"),
+        )
+    }
+
+    // 手滑的语言码不该拼出 index-chine.nozomi 去撞 404，报「不支持的语言代码」
+    @Test
+    fun unknownLanguageReportsUnsupported() = runHitomiTest {
+        val http = FakeHttp { url, _, _ ->
+            when {
+                url == "https://hitomi.la/" -> response(200, HOME_HTML.encodeToByteArray())
+                else -> error("unexpected url: $url")
+            }
+        }
+        val source = HitomiSource(http)
+        val error = assertFailsWith<SourceException.Unsupported> {
+            source.list(SourceQuery(mode = QueryMode.SEARCH, text = "language:chine", pageSize = 3))
+        }
+        assertEquals(SourceCapability.LANGUAGE_FILTER, error.capability)
+        assertTrue(error.message.orEmpty().contains("chine"))
+        assertEquals(1, http.calls, "只该有一次首页域名发现，不该去请求 index-chine")
     }
 
     // 语言过滤：nozomi 是降序的，交集前要排序；单一 language: 查询现在走按页 Range
