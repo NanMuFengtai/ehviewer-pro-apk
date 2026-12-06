@@ -87,6 +87,34 @@ class SyncMergeTest {
     }
 
     @Test
+    fun `同一设备对同一 slot 写过多次只记一条冲突`() {
+        // 设备上用真实日志复现过：本机因为历史 seq 抖动把同一本重推了 17 次（内容一样），
+        // 界面上就显示「17 个冲突待处理」，处理一条只少一条。
+        val locals = (1L..17L).map { op(it, dev = "devA", title = "本机那版") }
+        val remote = op(2000, dev = "devB", title = "远端那版")
+        val result = SyncMerge.merge(locals + remote, now)
+
+        assertEquals(1, result.conflicts.size)
+        assertEquals("devB", result.conflicts.single().winner.dev)
+        assertEquals(2000L, result.conflicts.single().winner.seq)
+        assertEquals("devA", result.conflicts.single().loser.dev)
+    }
+
+    @Test
+    fun `两台不同设备的落败方各记一条冲突`() {
+        val result = SyncMerge.merge(
+            listOf(
+                op(9, dev = "phone", title = "手机改的"),
+                op(5, dev = "pad", title = "平板改的"),
+                op(6, dev = "pc", title = "电脑改的"),
+            ),
+            now,
+        )
+        assertEquals(2, result.conflicts.size)
+        assertEquals(setOf("pad", "pc"), result.conflicts.map { it.loser.dev }.toSet())
+    }
+
+    @Test
     fun `时钟跳变不影响胜负`() {
         // 后写的 op 的 ts 反而更早（用户把系统时间调回去了），必须仍按 seq 排
         val result = SyncMerge.merge(

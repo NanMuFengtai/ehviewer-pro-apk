@@ -234,12 +234,25 @@ fun WebDavSyncSection(modifier: Modifier = Modifier) {
                             return@launch
                         }
                         toast(if (localWins) "已把本地版本标记为最新，下次同步推送" else "已恢复远端版本")
-                        // A+C：只移除被处理的这一条
-                        conflicts = conflicts.filterNot {
+                        // A+C：只移除被处理的这一条。
+                        // 存储必须跟着改：`reloadSummary()` 是重新读 `webdav_conflicts` 的，
+                        // 不清存储的话这一条会立刻被读回来。质检那台「处理完照样显示 1 个冲突」
+                        // 就是这个——Toast 都弹了，行还在。
+                        val remaining = conflicts.filterNot {
                             it.entity == conflict.entity && it.key == conflict.key &&
                                 it.winner.seq == conflict.winner.seq
                         }
-                        reloadSummary()
+                        conflicts = remaining
+                        val newSummary = updateConflictCount(lastResult, remaining.size)
+                        lastResult = newSummary
+                        Settings.withMutableSnapshot {
+                            it[Settings.webDavConflicts] = if (remaining.isEmpty()) {
+                                null
+                            } else {
+                                json.encodeToString(remaining)
+                            }
+                            it[Settings.webDavLastResult] = newSummary
+                        }
                     }
                 }
             }
@@ -249,6 +262,21 @@ fun WebDavSyncSection(modifier: Modifier = Modifier) {
 
 /** 处理一条冲突至少显示这么久，避免本地写太快、界面闪一下用户什么都看不到。 */
 private const val MIN_HANDLING_MILLIS = 700L
+
+/**
+ * 把同步摘要里的「N 个冲突待处理」改成剩下的条数。
+ *
+ * 摘要文本是上一次同步算出来的，用户处理掉一条之后它就过期了；不跟着改的话
+ * 会出现「冲突区空了、上面还写着 1 个冲突待处理」这种自相矛盾的界面。
+ */
+private fun updateConflictCount(summary: String, remaining: Int): String {
+    val pattern = Regex("；\\d+ 个冲突待处理")
+    return when {
+        !pattern.containsMatchIn(summary) -> if (remaining == 0) summary else "$summary；$remaining 个冲突待处理"
+        remaining == 0 -> summary.replace(pattern, "")
+        else -> summary.replace(pattern, "；$remaining 个冲突待处理")
+    }
+}
 
 private fun formatTimestamp(ms: Long): String {
     val format = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault())

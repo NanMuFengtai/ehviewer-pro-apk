@@ -58,6 +58,38 @@ object SyncConflictFilter {
     ): Map<String, Any?>? = snapshot[slotOf(conflict)]
 
     /**
+     * 把收口记录重新对齐到「本机自己写下的赢家」。
+     *
+     * 场景：用户处理完冲突（记下 seq N），但那条 op 要到下一次同步才推上去，推上去之后
+     * 它成了赢家（seq 就是 N，正常对得上）。真正会漂的是下面这种：处理完之后又产生了
+     * 新的本机写入（同一 slot 的 seq 变成 N+1），赢家仍是本机，但收口记录还是 N，
+     * `pending` 就把这条又当成新分歧了——用户看到的是「刚处理完又冒出来」。
+     *
+     * 判据收紧到「赢家必须是本机这条 op」：远端设备写了更新的值，赢家就不是本机，
+     * 这时不动记录，冲突照旧要提示。方向也不限制（本机赢家 seq 小于记录值同样对齐）：
+     * 本机赢家说明这个位置最终是用户自己选的那份。
+     *
+     * @param deviceId 本机设备 id
+     * @return 对齐后的收口记录（只动已经记过、且赢家是本机的 slot）
+     */
+    fun reanchor(
+        resolved: Map<String, Long>,
+        conflicts: List<SyncConflict>,
+        deviceId: String?,
+    ): Map<String, Long> {
+        if (resolved.isEmpty() || deviceId.isNullOrEmpty()) return resolved
+        var updated = resolved
+        conflicts.forEach { conflict ->
+            val slot = slotOf(conflict)
+            val recorded = updated[slot] ?: return@forEach
+            if (conflict.winner.dev == deviceId && recorded != conflict.winner.seq) {
+                updated = updated + (slot to conflict.winner.seq)
+            }
+        }
+        return updated
+    }
+
+    /**
      * 用户处理了一条冲突后，把新的已解决记录并进去（同一 slot 覆盖旧值）。
      *
      * @param seq 处理动作**结束后**该 slot 在合并里的赢家 seq。`keepLocal` 推了新 op
