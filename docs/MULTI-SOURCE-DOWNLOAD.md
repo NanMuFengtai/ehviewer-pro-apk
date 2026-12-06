@@ -61,6 +61,15 @@
 
 ---
 
+### 1.5 实现时踩到的两个真问题（M1 已修）
+
+1. **Android 的 `SystemFileSystem.sink()` 是 `TODO()`**（`core/common/src/androidMain/.../AndroidFileSystem.kt:202`）。
+   第一版用它写页文件，设备上每页都抛 `NotImplementedError: An operation is not implemented`，
+   17 页全失败。正确写法是 core 的 `Path.openOutputStream().sink()`。
+2. **`CommonOperations.startDownload` 的续传只带 gid**（`DownloadService.startRangeDownload(LongArray)`），
+   按 E 站查。非 E 站条目（甚至 E 站同 gid）在下载列表里点「继续」时找不到，表现为**点了没反应**。
+   改成按站点逐本 `DownloadService.startDownload(entity)` 下发。
+
 ## 2. 目标架构：三层
 
 ```
@@ -78,27 +87,25 @@
 
 ### 2.1 接口草案（不给实现，只定形状）
 
+落地后的形状（M1 已合入）：
+
 ```kotlin
 // app 模块，和下载器同层；不进 core：下载是 Android 独有的能力
 interface SourceDownloader {
-    val site: String
-
-    /** 拿到这本（或这一话）的页表。hitomi/htmanga 只调一次；picacg 每话一次。 */
-    suspend fun plan(gid: Long, chapter: String?): DownloadPlan
+    /**
+     * 这本（或这一话）的页表，顺序就是阅读顺序；失败直接抛，由 runner 转成任务失败。
+     *
+     * id 用 String：picacg 的 comic id 是 24 位十六进制，装不进 Long。
+     * 需要数字的源自己 toLongOrNull()，拿不到就抛。
+     */
+    suspend fun plan(galleryId: String, chapter: String? = null): List<DownloadPage>
 }
 
-data class DownloadPlan(
-    val gid: Long,
-    val title: String,
-    val chapters: List<ChapterPlan> = emptyList(),   // 空 = 单话本
-)
-
-data class ChapterPlan(
-    val id: String?,                 // null = 单话本
-    val title: String,
-    val pages: List<SourceImage>,    // 现有模型，urls + headers 够用
-)
+data class DownloadPage(val url: String, val headers: Map<String, String> = emptyMap(), val ext: String? = null)
 ```
+
+`DownloadPage` 只描述「这一页怎么拿、存成什么扩展名」；落盘、断点、进度、CBZ 全在
+`SourceDownloadRunner` 和 `SpiderDen` 里，所以每接一个源只要十几行。
 
 **为什么复用 `Source`/`SourceGalleryDetail` 而不是新造接口**：`Source.detail(id, chapter)` 已经统一 `chapters` + `pages`（`core/source/SourceModels.kt:131`），iOS 也吃同一套契约，单测可以 fake。一个 `SourceDownloader` 的实现里 90% 就是「调 detail，把 pages 拿出去」。只有 picacg 的章节表需要多一层，因为它得逐章 `detail(id, chapter)`。
 
@@ -163,6 +170,49 @@ val runner = when (info.site) {
 - **导出**：`ExportRunner` 已按 `(site,gid)` 取 `DownloadInfo`（`export/ExportRunner.kt:102`），多源下载后能直接进导出。但 `classify` 的 CBZ 校验里假定的是「文件名 `<gid>.cbz` + STORED + `00000001.png`」（质检上轮踩过），多源导出要补一条按源放宽的校验。
 
 ---
+
+### 4.1 下载目录清单 `pages.json`（v1）
+
+下载任务拿到页表时，往下载目录里写一份清单。**没有它就等于下载完离线打不开**：
+阅读器进一本要先拿「第 1..N 页分别是什么」，这一步原来是联网的，飞行模式下直接
+「网络连接失败」。
+
+位置：`downloadLocation/<dirname>/pages.json`，和页文件放在一起。
+
+```json
+{
+  "version": 1,
+  "site": "hitomi",
+  "galleryId": "4383139",
+  "title": "ISH BARBARIA",
+  "pages": [
+    {
+      "url": "https://w2.gold-usergeneratedcontent.net/1796551202/48/f417...webp",
+      "headers": { "user-agent": "Mozilla/5.0 ..." },
+      "ext": "webp"
+    }
+  ],
+  "savedAt": 1796551202000
+}
+```
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `version` | Int | 清单格式版本，当前 `1`。**读到不认识的版本就当没有清单**，回网络 |
+| `site` | String | `SiteKey`（`hitomi` / `htmanga` / `picacg`…） |
+| `galleryId` | String | 站点自己的作品 id；picacg 是 24 位十六进制，所以必须是字符串 |
+| `title` | String | 展示了用的标题（离线时详情页/阅读器标题栏用它） |
+| `pages[].url` | String | 页地址；**可能过期**（htmanga 的 `verify` 当天有效），本地文件在就不会用到 |
+| `pages[].headers` | Map | 请求头（hitomi 的 `Referer` 就靠它） |
+| `pages[].ext` | String? | 不带点；空则按 URL 后缀推，再不行 `jpg` |
+| `savedAt` | Long | 写入时间（毫秒），排查用，逻辑上不依赖 |
+
+规则：
+
+- 文件名固定 `%08d.<ext>`（`perFilename`），扩展名规则见上；一本里扩展名可以不同（htmanga 实测 webp/jpg 混排）。
+- 写入时机：任务开始拿到页表时写一次；运行中重拉页表（gg.js 轮换、签名过期）也重写一次。
+- 体积：一页约 150–250 字节，300 页约 60 KB，可以忽略。
+- 读法：iOS 以后按同一份 schema 解析；`version` 不认识就当没有。
 
 ## 5. 断点、进度与恢复
 
