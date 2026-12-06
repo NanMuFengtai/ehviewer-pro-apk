@@ -37,7 +37,7 @@ actual object CbzShare {
         val sheet = UIActivityViewController(activityItems = listOf(url), applicationActivities = null)
         val hostView = controller.view
         if (hostView != null) {
-            sheet.popoverPresentationController?.let { popover ->
+            (sheet as UIViewController).popoverPresentationController?.let { popover ->
                 val bounds = hostView.bounds
                 popover.sourceView = hostView
                 popover.sourceRect = CGRectMake(
@@ -50,7 +50,7 @@ actual object CbzShare {
                 popover.permittedArrowDirections = UIPopoverArrowDirectionUnknown
             }
         }
-        IosLog.append("[cbz] share $path ipadAnchor=${sheet.popoverPresentationController != null}")
+        IosLog.append("[cbz] share $path ipadAnchor=${(sheet as UIViewController).popoverPresentationController != null}")
         controller.presentViewController(sheet, animated = true, completion = null)
         return true
     }

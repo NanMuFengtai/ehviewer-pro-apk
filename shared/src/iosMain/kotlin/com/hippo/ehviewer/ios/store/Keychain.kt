@@ -10,10 +10,12 @@ import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.reinterpret
 import kotlinx.cinterop.usePinned
+import kotlinx.cinterop.value
 import platform.CoreFoundation.CFDictionaryAddValue
 import platform.CoreFoundation.CFDictionaryCreateMutable
 import platform.CoreFoundation.CFMutableDictionaryRef
 import platform.CoreFoundation.CFRelease
+import platform.CoreFoundation.__CFDictionary
 import platform.CoreFoundation.CFStringCreateWithCString
 import platform.CoreFoundation.CFStringRef
 import platform.CoreFoundation.kCFBooleanTrue
@@ -60,10 +62,10 @@ object Keychain {
 
     fun get(account: String): String? = memScoped {
         val dict = mutableQuery(account)
-        CFDictionaryAddValue(dict, kSecReturnData?.reinterpret(), kCFBooleanTrue?.reinterpret())
+        CFDictionaryAddValue(dict, kSecReturnData?.reinterpret<Unit>(), kCFBooleanTrue?.reinterpret<Unit>())
         val result = alloc<COpaquePointerVar>()
-        val status = SecItemCopyMatching(dict.reinterpret(), result.ptr)
-        CFRelease(dict.reinterpret())
+        val status = SecItemCopyMatching(dict.reinterpret<__CFDictionary>(), result.ptr)
+        CFRelease(dict.reinterpret<Unit>())
         if (status != errSecSuccess) return null
         val data = CFBridgingRelease(result.value) as? NSData ?: return null
         data.toByteArray().decodeToString()
@@ -73,19 +75,19 @@ object Keychain {
         val dict = mutableQuery(account)
         // 先删再加：`SecItemAdd` 遇到已存在的 account 会返回 errSecDuplicateItem，
         // 删了再加比「更新」少一套分支，也更不容易出现半旧半新
-        SecItemDelete(dict.reinterpret())
+        SecItemDelete(dict.reinterpret<__CFDictionary>())
         // NSData 是 Kotlin 对象，要过 CFBridgingRetain 才能当 CFTypeRef 用
         val data = CFBridgingRetain(value.encodeToByteArray().toNSData())
-        CFDictionaryAddValue(dict, kSecValueData?.reinterpret(), data)
-        val status = SecItemAdd(dict.reinterpret(), null)
-        CFRelease(dict.reinterpret())
+        CFDictionaryAddValue(dict, kSecValueData?.reinterpret<Unit>(), data)
+        val status = SecItemAdd(dict.reinterpret<__CFDictionary>(), null)
+        CFRelease(dict.reinterpret<Unit>())
         status == errSecSuccess
     }
 
     fun remove(account: String): Boolean = memScoped {
         val dict = mutableQuery(account)
-        val status = SecItemDelete(dict.reinterpret())
-        CFRelease(dict.reinterpret())
+        val status = SecItemDelete(dict.reinterpret<__CFDictionary>())
+        CFRelease(dict.reinterpret<Unit>())
         status == errSecSuccess || status == errSecItemNotFound
     }
 
@@ -96,22 +98,18 @@ object Keychain {
             keyCallBacks = kCFTypeDictionaryKeyCallBacks.ptr,
             valueCallBacks = kCFTypeDictionaryValueCallBacks.ptr,
         ) ?: error("CFDictionaryCreateMutable 失败")
-        CFDictionaryAddValue(dict, kSecClass?.reinterpret(), kSecClassGenericPassword?.reinterpret())
-        CFDictionaryAddValue(dict, kSecAttrService?.reinterpret(), cfString(SERVICE)?.reinterpret())
-        CFDictionaryAddValue(dict, kSecAttrAccount?.reinterpret(), cfString(account)?.reinterpret())
+        CFDictionaryAddValue(dict, kSecClass?.reinterpret<Unit>(), kSecClassGenericPassword?.reinterpret<Unit>())
+        CFDictionaryAddValue(dict, kSecAttrService?.reinterpret<Unit>(), cfString(SERVICE)?.reinterpret<Unit>())
+        CFDictionaryAddValue(dict, kSecAttrAccount?.reinterpret<Unit>(), cfString(account)?.reinterpret<Unit>())
         return dict
     }
 
-    private fun cfString(value: String): CFStringRef? {
-        // 临时补 0 结尾；CFStringCreateWithCString 会复制内容，所以 buffer 用完即可回收
-        val bytes = value.encodeToByteArray() + byteArrayOf(0)
-        return bytes.usePinned { pinned ->
-            CFStringCreateWithCString(null, pinned.addressOf(0), kCFStringEncodingUTF8)
-        }
-    }
+    private fun cfString(value: String): CFStringRef? =
+        // K/N 把 const char* 映射成了 String?，直接传 Kotlin 字符串即可（内部会复制）
+        CFStringCreateWithCString(null, value, kCFStringEncodingUTF8)
 
     private fun ByteArray.toNSData(): NSData = usePinned { pinned ->
-        NSData.dataWithBytes(pinned.addressOf(0).reinterpret(), size.toULong())
+        NSData.dataWithBytes(pinned.addressOf(0).reinterpret<Unit>(), size.toULong())
     }
 
     private fun NSData.toByteArray(): ByteArray {
@@ -119,7 +117,7 @@ object Keychain {
         if (count == 0) return ByteArray(0)
         return ByteArray(count).apply {
             usePinned { pinned ->
-                memcpy(pinned.addressOf(0).reinterpret(), bytes, count.convert())
+                memcpy(pinned.addressOf(0).reinterpret<Unit>(), bytes, count.convert())
             }
         }
     }

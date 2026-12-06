@@ -39,14 +39,34 @@ CoreSources.install(
 - 没登录也能构造；`list/detail` 时由 core 抛 `SourceException.Unauthorized`（登录闸门），
   界面文案来自 core 的 `Unauthorized.message`（`userMessage()` 不再吞成干巴巴的「需要登录」）。
 
-## 4. 登录态（`IosPicacgSession`）
+## 4. 登录态与凭据（`IosPicacgCredentialStore` + `PicacgSession`）
 
-- token 落 `Prefs`（NSUserDefaults），冷启动可用；email 也存一份用于回填。
-- **不存密码**：iOS 没有 Android Keystore 的等价物，明文密码不适合进 NSUserDefaults；
-  所以 401 时请用户重新登录，不做自动重登。
-- 真机批要做「Keychain + 401 重放」时，补 `refresh()` 即可，调用点不用改。
-- 登录入口：设置 → 哔咔 → 「未登录（点此登录）」，弹邮箱/密码框，调 `PicacgSource.signIn`，
-  成功后交 token 给 `IosPicacgSession.signIn`。
+- 会话逻辑用 **core 的 `PicacgSession`**（401 重登、失败拉闸、1029 不重试），iOS 只实现
+  `PicacgCredentialStore`。
+- 凭据存 **Keychain**（`kSecClassGenericPassword`，service = `moe.tarsin.ehviewer.picacg`），
+  条目两条：`picacg.email`、`picacg.password`。
+- **为什么存密码、不只存 token**：picacg 服务端没有 refresh 接口，token 过期后唯一的恢复
+  方式是拿邮箱密码重登一次。只存 token 的话，冷启动和 401 都只能让用户重新输入；存了密码，
+  `session.restore()` 冷启动自动登、401 自动重登都成立。密码进 Keychain（系统加密、受设备锁
+  保护）而不是 NSUserDefaults 明文。
+- token 只在内存（`PicacgSession` 持有），不落盘。
+- 冷启动：`IosSources.install()` 里调 `IosPicacg.warmUp()` → `session.restore()`（失败不打扰，
+  设置页显示未登录）。
+- 登录入口：设置 → 哔咔 → 「未登录（点此登录）」，调 `session.login(email, password)`，
+  成功后由 `PicacgSession` 写 Keychain。
+
+### 4.1 401 → 重登一次 → 重放
+
+`AuthedPicacgHttp`（commonMain，internal）包在 `IosSources.http` 外面做业务请求：
+
+- 只在请求**本来带** `authorization` 时重登（登录请求自己 401 = 密码错，重登没意义）；
+- **只重放一次**：重放后仍 401 就原样返回（否则拿错密码会反复撞服务端、触发风控）；
+- 签名不含 authorization，重放只换这一个头，不重新签名；
+- 1029（时间不同步）不重试，交给 core 映射。
+
+冒烟路由 `picacg-401` 用假传输/假会话验三种情况（日志 `[smoke] 401-A/B/C`）：
+A 首次 401 重放成功（calls=2、refresh=1）、B 一直 401 只重放一次（calls=2）、
+C 重登失败不重放（calls=1）。
 
 ## 5. 阅读器的字符串 id 与 Long 进度（关键改动）
 
@@ -69,9 +89,9 @@ picacg 的 comic id 是 24 位十六进制，装不进 `Long`。所以：
 ## 7. 已知限制
 
 - **真接口未验**：没有账号，登录/列表/详情/阅读的真链路等账号到位后联调。
-- 无 401 自动重登（见 §4）。
 - 服务端收藏/点赞未接。
-- iPad 分享面板 popover 锚点仍挂账（M4 遗留）。
+- Keychain 条目没做 iCloud 同步（`kSecAttrSynchronizable`），换设备要重新登录。
+- iPad 分享面板的 popover 锚点已补（`sourceView` + `sourceRect`），没有 iPad 真机实测，只在 iPhone 模拟器上确认行为不变。
 - 假数据验收已完成（`PicacgFake` 在 core）；真账号到位后要先在设置里登录，再看真接口。
 
 ## 8. 验证
