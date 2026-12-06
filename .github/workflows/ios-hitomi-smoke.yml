@@ -99,6 +99,12 @@ jobs:
               echo "PROCESS_GONE($route)"
             fi
             xcrun simctl io "$UDID" screenshot "artifacts/$name.png" || true
+            # 截图后再确认一次：渲染出来但随后崩溃的情况要能看出来
+            if xcrun simctl spawn "$UDID" launchctl list 2>/dev/null | grep -q moe.tarsin.ehviewer; then
+              echo "PROCESS_ALIVE_AFTER($route)"
+            else
+              echo "PROCESS_GONE_AFTER($route)"
+            fi
           }
 
           shoot hitomi hitomi-list 40
@@ -132,6 +138,8 @@ jobs:
           echo "container=$CONTAINER"
           if [ -n "$CONTAINER" ]; then
             cp "$CONTAINER/Documents/ios-diag.log" artifacts/ 2>/dev/null || true
+            # App 自己的崩溃记录（iOSApp.swift 的异常处理器写的信号号）
+            cp "$CONTAINER/Documents/crash.log" artifacts/ 2>/dev/null || true
           fi
 
           kill "$LOGPID" 2>/dev/null || true
@@ -145,6 +153,9 @@ jobs:
 
           echo "--- ios-diag.log ---"
           tail -60 artifacts/ios-diag.log 2>/dev/null || true
+
+          echo "--- crash.log ---"
+          cat artifacts/crash.log 2>/dev/null || echo "(没有 crash.log)"
 
           echo "--- hitomi 相关日志 ---"
           grep -iE "hitomi|ltn\.|galleryinfo|nozomi|gg\.js|SourceException" artifacts/sim-log.txt | tail -80 || true
