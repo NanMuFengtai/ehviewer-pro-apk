@@ -2,6 +2,7 @@ package com.hippo.ehviewer.ui.settings
 
 import android.widget.Toast
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
@@ -19,15 +20,19 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.ehviewer.core.sync.SyncConflict
 import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.sync.SyncConflictAction
 import com.hippo.ehviewer.sync.SyncSecretStore
+import com.hippo.ehviewer.sync.SyncTestConnection
 import com.hippo.ehviewer.sync.SyncWorker
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
 
 /**
- * WebDAV 同步设置（M1，手动触发）。
+ * WebDAV 同步设置（M4：测试连接、上次结果、冲突处理）。
  *
- * 放这里而不是做成独立页面：M1 只验证同步链路，字段就三个，等自动同步/冲突提示上来再拆页面。
+ * 进度条和失败原因都放这一屏：出错时用户不用去翻日志，知道是密码错了还是目录不能写。
  */
 @Composable
 fun WebDavSyncSection(modifier: Modifier = Modifier) {
@@ -38,13 +43,33 @@ fun WebDavSyncSection(modifier: Modifier = Modifier) {
     var password by remember { mutableStateOf("") }
     var hasPassword by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    var testing by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
+    var lastResult by remember { mutableStateOf("") }
+    var lastSyncAt by remember { mutableStateOf(0L) }
+    var deviceId by remember { mutableStateOf("") }
+    var conflicts by remember { mutableStateOf<List<SyncConflict>>(emptyList()) }
+
+    val json = remember { Json { ignoreUnknownKeys = true } }
+
+    fun reloadSummary() {
+        lastResult = Settings.webDavLastResult.value.orEmpty()
+        lastSyncAt = Settings.webDavLastSyncAt.value
+        deviceId = Settings.webDavDeviceId.value.orEmpty()
+        val raw = Settings.webDavConflicts.value
+        conflicts = if (raw.isNullOrBlank()) {
+            emptyList()
+        } else {
+            runCatching { json.decodeFromString<List<SyncConflict>>(raw) }.getOrDefault(emptyList())
+        }
+    }
 
     LaunchedEffect(Unit) {
         val snapshot = Settings.snapshot()
         url = snapshot[Settings.webDavUrl]
         user = snapshot[Settings.webDavUser]
         hasPassword = SyncSecretStore.hasPassword()
+        reloadSummary()
     }
 
     fun toast(message: String) = Toast.makeText(context, message, Toast.LENGTH_LONG).show()
@@ -57,7 +82,10 @@ fun WebDavSyncSection(modifier: Modifier = Modifier) {
             when (info.state) {
                 androidx.work.WorkInfo.State.ENQUEUED -> status = "等待网络…"
                 androidx.work.WorkInfo.State.RUNNING -> status = "正在同步…"
-                androidx.work.WorkInfo.State.SUCCEEDED -> status = "同步完成"
+                androidx.work.WorkInfo.State.SUCCEEDED -> {
+                    status = "同步完成"
+                    reloadSummary()
+                }
                 androidx.work.WorkInfo.State.FAILED -> status = "同步失败：检查地址、账号和目录权限"
                 androidx.work.WorkInfo.State.BLOCKED -> status = "等待前一个任务…"
                 else -> Unit
@@ -66,7 +94,10 @@ fun WebDavSyncSection(modifier: Modifier = Modifier) {
     }
 
     Column(modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-        com.hippo.ehviewer.ui.settings.Preference(title = "WebDAV 同步", summary = "第一版只做手动同步：收藏、画廊、阅读进度、历史（最近 500 条）")
+        com.hippo.ehviewer.ui.settings.Preference(
+            title = "WebDAV 同步",
+            summary = "手动同步：收藏、画廊、阅读进度、历史（最近 ${Settings.webDavHistoryLimit.value} 条）",
+        )
 
         OutlinedTextField(
             value = url,
@@ -111,6 +142,28 @@ fun WebDavSyncSection(modifier: Modifier = Modifier) {
         }
 
         Preference(
+            title = if (testing) "正在测试连接…" else "测试连接",
+            summary = "先确认地址、账号和根目录权限，再同步；不会改动任何数据",
+        ) {
+            if (testing) return@Preference
+            testing = true
+            scope.launch {
+                val result = SyncTestConnection.run()
+                testing = false
+                status = if (result.ok) {
+                    buildString {
+                        append(result.message)
+                        if (result.serverKind.isNotEmpty()) append("（${result.serverKind}）")
+                        if (result.latencyMs > 0) append("，${result.latencyMs} ms")
+                    }
+                } else {
+                    result.message
+                }
+                toast(status)
+            }
+        }
+
+        Preference(
             title = if (busy) "正在同步…" else "立即同步",
             summary = status.ifEmpty { "点一下就把本机日志推上去、再把所有设备的合并下来" },
         ) {
@@ -120,5 +173,61 @@ fun WebDavSyncSection(modifier: Modifier = Modifier) {
             SyncWorker.enqueue(context)
             toast("已开始同步，切走也不会中断")
         }
+
+        // ---- 上次同步 ----
+        Preference(
+            title = "上次同步",
+            summary = buildString {
+                append(
+                    if (lastSyncAt == 0L) {
+                        "还没同步过"
+                    } else {
+                        formatTimestamp(lastSyncAt)
+                    },
+                )
+                if (lastResult.isNotEmpty()) append("\n").append(lastResult)
+                if (deviceId.isNotEmpty()) append("\n本设备 ID：").append(deviceId.take(8))
+            },
+        )
+
+        // ---- 冲突 ----
+        if (conflicts.isNotEmpty()) {
+            Preference(
+                title = "冲突待处理（${conflicts.size}）",
+                summary = "同一本在两个设备上都被修改过，合并时保留了较新的那条。可以逐个选择保留哪边。",
+            )
+            conflicts.forEachIndexed { index, conflict ->
+                Preference(
+                    title = conflictTitle(conflict),
+                    summary = "合并时保留了「${conflict.winner.dev}」的版本；「${conflict.loser.dev}」的修改被盖掉",
+                ) {
+                    scope.launch {
+                        val keepLocal = SyncConflictAction.isLocalSide(conflict)
+                        if (keepLocal) {
+                            SyncConflictAction.keepLocal(conflict)
+                            toast("已把本地版本标记为最新，下次同步推送")
+                        } else {
+                            SyncConflictAction.keepRemote(conflict)
+                            toast("已恢复远端版本")
+                        }
+                        Settings.withMutableSnapshot { it[Settings.webDavConflicts] = null }
+                        reloadSummary()
+                    }
+                }
+            }
+        }
     }
+}
+
+private fun formatTimestamp(ms: Long): String {
+    val format = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault())
+    return format.format(java.util.Date(ms))
+}
+
+private fun conflictTitle(conflict: SyncConflict): String {
+    val slot = conflict.key
+    val entity = conflict.entity
+    // slot 形如 "favorite|eh:123"，只显示站点和 id，够用户认出来是哪一本
+    val readable = slot.substringAfter('|', slot)
+    return "$entity · $readable"
 }
