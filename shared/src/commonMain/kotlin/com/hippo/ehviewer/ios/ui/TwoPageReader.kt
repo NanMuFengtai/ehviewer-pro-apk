@@ -37,12 +37,12 @@ fun TwoPagePagerView(
         reverseLayout = reversed,
         modifier = modifier.fillMaxSize(),
     ) { screen ->
+        // pagesAt 已经按「阅读顺序」给出（反向时先读的页在前，即较后的逻辑页在前），
+        // 直接按这个顺序从左往右摆就是对的：正常模式先读的在左，反向模式先读的在右。
+        // 不要再反转一次——那会正好把它抵消掉（这个坑踩过一轮，靠 LTR/RTL 两张截图对比发现的）。
         val indices = pager.pagesAt(screen)
-        // pagesAt 按「阅读顺序」给出（先读的在前）；屏幕上要按视觉左右摆：
-        // 正常模式先读的在左，反向模式先读的在右 —— 所以反向时把视觉顺序倒过来
-        val visual = if (reversed) indices.reversed() else indices
         Row(modifier = Modifier.fillMaxSize().background(Color(0xFF111111))) {
-            visual.forEach { index ->
+            indices.forEach { index ->
                 Box(
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                     contentAlignment = Alignment.Center,
