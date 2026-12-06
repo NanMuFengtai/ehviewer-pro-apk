@@ -1,0 +1,265 @@
+# picacg（哔咔）内容源调研
+
+状态：**调研，未实现**。实现前需要两件事拍板：账号（见 §9）、章节模型要不要动 core 契约（见 §3.5）。
+调研日期：2026-12-06。代码依据：`D:\dev\PicaComic\lib\network\picacg_network\`（methods/headers/models）。
+线上探测：本机直连 + 7890 代理都做了，样本见 §8。
+
+## 0. 一句话
+
+picacg 是**纯 API、必须登录**的源：不登录所有接口一律 401，连列表和详情都拿不到；
+协议好写（一套 HMAC 签名 + JSON），难点在账号、章节模型（一本书多话）和风控，不在解析。
+
+## 1. 协议
+
+### 1.1 地址与公共头
+
+```
+Base:  https://picaapi.picacomic.com
+Accept: application/vnd.picacomic.com.v1+json
+api-key: C69BAF41DA5ABD1FFEDC6D2FEA56B        # 公开常量，所有客户端一样
+app-version: 2.2.1.3.3.4
+app-build-version: 45
+app-platform: android
+app-channel: 1 | 2 | 3                        # 「分流」，客户端设置项，默认 3
+app-uuid: defaultUuid                         # PicaComic 写死
+image-quality: low | middle | high | original # 影响列表封面和正文页的分辨率
+user-agent: okhttp/3.8.1
+version: v1.4.1
+Host: picaapi.picacomic.com
+Content-Type: application/json; charset=UTF-8
+authorization: <token>                        # 登录后拿到的 JWT
+```
+
+### 1.2 签名
+
+每个请求都要带 `time`（秒级 unix 时间戳）、`nonce`（32 位十六进制，PicaComic 用 uuid v1 去掉横线）和 `signature`：
+
+```
+signature = HMAC-SHA256(
+    key   = "~d}$Q7$eIni=V)9\RK/P.RM4;9[7|@/CA}b~OW!3?EV`:<>M7pddUBL5n|0/*Cn",
+    msg   = (path + time + nonce + method + apiKey).lowercase()
+).hex()
+```
+
+- `path` 是**去掉域名后的整段，包含 query**：`comics?page=1&s=dd`、`comics/advanced-search?page=2`。
+- `method` 大写。签名整串小写化（`key.toLowerCase()`），所以 `path` 里的大小写不影响结果。
+- **POST 的 body 不参与签名**，只签 path/query。
+- 常量在 `lib/network/picacg_network/headers.dart`，是客户端写死的，不是每台设备一份。
+
+### 1.3 实测的状态码与错误码
+
+| 情况 | HTTP | body |
+| --- | --- | --- |
+| 正常 | 200 | `{"code":200,"message":"success","data":{...}}` |
+| 没登录 / token 无效 | 401 | `{"code":401,"error":"1005","message":"unauthorized"}` |
+| **签名算错** | **200** | `{"code":200,"message":"success"}` —— **没有 data** |
+| 时间戳超出窗口 | 400 | `{"code":400,"error":"1029","message":"time is not sync"}` |
+| 参数/凭证不对 | 400 | `{"code":400,"error":"1004","message":"invalid email or password"}` 等 |
+
+两个坑：
+
+1. **签名错不报错**，回一个 200 的裸 `{"code":200,"message":"success"}`。客户端必须判「200 但没有 `data`」为签名/版本错误，否则会解析成空列表，看起来像「没结果」。
+2. **time 必须跟服务器同步**。实测 ±180s 可用，±300s 直接 `1029`。设备时间不准时要先对齐（可以用响应的 `Date` 头或首包校正一次）。
+
+### 1.4 分页
+
+统一 `?page=N`（**从 1 开始**），列表类响应带总数：
+
+```json
+{"data": {"comics": {"docs": [...], "total": 1234, "limit": 20, "page": 1, "pages": 62}}}
+```
+
+`pages` 是总页数，`docs` 是本页。没有 cursor，没有 `hasMore`，按 `page < pages` 判断。
+
+## 2. 鉴权
+
+### 2.1 必须登录（已实测）
+
+- 服务端：所有业务接口在没带 `authorization` 或 token 无效时返回 **401 / 1005**，包括 `/comics`、`/comics/{id}`、`/categories`。游客只能到 `/auth/sign-in`、`/auth/register`。
+- 客户端：PicaComic 自己也在 `get()`/`post()` 开头拦一道——`token == ""` 直接返回「未登录」，不发请求。两边口径一致。
+
+**结论：没有游客浏览，实现和验证都必须有账号。** 没有「匿名 token」这种后门（`/auth/sign-in` 不带凭证返回 `1004 validation error`），转发服务器（PicaComic 的 settings[3]）也还是要 token，而且那个开关在客户端里已经没人用了。
+
+### 2.2 登录
+
+```
+POST /auth/sign-in    {"email": "...", "password": "..."}
+→ 200 {"data": {"token": "<jwt>"}}
+→ 400 {"error":"1004","message":"invalid email or password"}
+```
+
+- 账号是**邮箱 + 密码**，没有验证码、没有二次验证（至少接口层没看到）。
+- 注册是 `POST /auth/register`，要求三组密保问题 + 生日 + 性别，说明风控主要卡在注册，不在登录。
+
+### 2.3 token 生命周期与刷新
+
+- 返回的是 JWT，**没有 refresh 接口**。PicaComic 的做法：任何接口 401 就用本地存的邮箱+密码重新 `sign-in` 一次，成功则重放原请求，失败则让用户重登。
+- 也就是说：**想做到「不用反复登录」，客户端必须存密码**（PicaComic 就是明文存 `account`/`password` 在本地数据里）。我们的做法：密码用 AndroidKeyStore 加密后存 DataStore（跟 WebDAV 凭据同一套），只用于重登，不落日志、不进备份。
+- JWT 里的 `exp` 多久，光看代码看不出来；要账号实测才知道（登录一次解码 payload 即可）。
+
+### 2.4 风控 / 封号
+
+- `app-uuid` 是写死的 `defaultUuid`，等于所有 PicaComic 用户共享一个设备 id；我们如果照抄，摸不清服务端是按 uuid 还是按账号限流，**建议自己生成一个随机 uuid 持久化**，别和别的客户端撞。
+- 有「打卡」（`POST /users/punch-in`）、等级、经验这些运营逻辑，说明账号是有状态、会被运营的；高频请求可能降权。
+- 没看到 CAPTCHA；`app-channel`（分流）不对可能连到不同的后端集群，功能表现可能不一样。
+
+## 3. 数据模型映射
+
+### 3.1 列表（`/comics`、`/comics/advanced-search`、`/comics/leaderboard`）
+
+```json
+{
+  "_id": "5f1e...", "title": "...", "author": "...",
+  "likesCount": 1234, "pagesCount": 32,
+  "tags": ["..."], "categories": ["..."],
+  "thumb": {"fileServer": "https://storage1.picacomic.com", "path": "thumbnails/xxx.jpg"},
+  "updated_at": "2026-12-01T..."
+}
+```
+
+→ `SourceGallery`：
+
+| SourceGallery | picacg |
+| --- | --- |
+| `id` | `_id`（24 位 hex 字符串，**不是数字**，core 的 id 本来就是 String） |
+| `title` | `title` |
+| `subtitle` | `author` |
+| `cover` | `thumb.fileServer + "/static/" + thumb.path` |
+| `pageCount` | `pagesCount`（**整本**总页数，不是一话的） |
+| `language` | 无（中文站），可以留空；或者用 `categories` 的中文标识 |
+| `tags` | `tags + categories`，`SourceTag("tag", x)` / `SourceTag("category", x)` |
+| `kind` | 无（都是漫画） |
+
+### 3.2 详情
+
+```
+GET /comics/{id}                → data.comic（标题/简介/作者/汉化组/分类/标签/点赞/收藏态/pagesCount/epsCount/updated_at）
+GET /comics/{id}/eps?page=N     → data.eps.docs[]（每话只有 title，没有页数）
+GET /comics/{id}/order/{order}/pages?page=N → data.pages.docs[].media{fileServer,path}
+GET /comics/{id}/recommendation → 相关推荐（同作者/同标签）
+GET /collections                → 「本子母 / 本子妹」两组推荐
+```
+
+→ `SourceGalleryDetail`：gallery 用 `comics/{id}` 的数据；artists = `[author]`；groups = `[chineseTeam]`；
+parodies/characters 为空；tags 见上；relatedIds = recommendation 的 `_id` 列表。
+
+### 3.3 「话」是这个源的核心复杂度
+
+picacg 是**一本书多话**（`epsCount`），每话有自己的页表。现在 core 的 `SourceGalleryDetail.pages` 只能表达「一本书 = 一串页」，
+JM 站（禁漫）是同一个问题，Pro 的解法是 app 私有：`ReaderScreenArgs.Jm(albumId, chapterId)`，详情页列章节、点哪话读哪话。
+
+picacg 建议照 JM 办，不要发明第三套。有两条路：
+
+- **A（推荐）**：core 契约加 `chapters`。`SourceGalleryDetail` 加一个 `chapters: List<SourceChapter>(id, title, order)` 字段，
+  hitomi/nhentai 留空；`detail(id, chapter=null)` 返回默认话的 pages，`detail(id, chapter)` 返回指定话。
+  Android 详情页和 iOS 详情页各加一个章节入口，阅读器参数改成 `(sourceId, galleryId, chapterId)`。
+  好处：多源一套逻辑，JM 以后也能收编进 core。
+- **B**：picacg 走 app 私有实现（和 JM 一样），自己定义 args 和加载器，core 不接。
+  好处：不动契约、最快出东西；坏处：iOS 要重写一遍，换源重搜也接不上（换源重搜只认 core 源）。
+
+我倾向 A，但 A 是 core 契约变更，要码匠点头。
+
+### 3.4 阅读器
+
+- 页表必须**按话**拉，一话可能几十页，接口一次 20 条左右 → 一话要 1–3 次请求，可接受。
+- 图片 URL 直接给，不需要 Referer/登录头（PicaComic 直接交给图片库；待账号实测确认）。
+- 没有打乱/加密（不像 JM 的 scramble_id）。
+
+### 3.5 不支持的能力
+
+- 没有「标签浏览」独立入口，只有 `comics?c=<category>&s=<sort>`（按分类）和 `comics/advanced-search`（按关键词）。
+  `SourceCapability.TAG_BROWSE` 可以先不声明，标签点击走搜索。
+- 有随机（`/comics/random`）、排行榜（`tt=H24|D7|D30`）、收藏、评论；没有订阅/追更。
+
+## 4. 图片
+
+- 域名来自响应里的 `fileServer`（社区见到的形如 `https://storage1.picacomic.com`、`https://storage-b.picacomic.com`），
+  拼 `fileServer + "/static/" + path`。**不要在代码里写死图床**，跟着响应用。
+- 没有 Referer / token 要求（PicaComic 走普通图片库），待账号实测确认。
+- `image-quality` 头会改变服务端返回的 `media.path`（低/中/高/原图 四档），设置页给它四个选项即可；
+  下载/缓存要按「画质 + path」做 key，否则换画质会命中旧缓存。
+- 不是分片加载，没有 DRM。
+
+## 5. 内容分级与设置页
+
+PicaComic 的 picacg 设置只有四项，都可以照搬：
+
+| 设置 | 值 | 落点 |
+| --- | --- | --- |
+| 分流（app-channel） | 1 / 2 / 3（默认 3） | 请求头；改了要重建源实例 |
+| 图片质量（image-quality） | 低/中/高/原图（默认原图） | 请求头 |
+| 搜索与分类排序 | dd 新到旧 / da 旧到新 / ld 最多喜欢 / vd 最多指名 | 查询参数 `s` |
+| 收藏排序 | 新到旧 / 旧到新 | 收藏接口的 `s` |
+
+分类是服务端给的 `/categories`（带中文名和封面），不做本地枚举。
+
+## 6. 风险
+
+1. **签名常量与版本号绑死**：`api-key`/`app-version`/`app-build-version` 都可能随客户端更新变化，服务端也可能卡最低版本。
+   实测 2026-12-06 这套（2.2.1.3.3.4 / 45）仍被接受，但这是会烂的东西，要放进「域名/常量可覆盖」的设置项里。
+2. **签名错静默 200**：见 §1.3，解析层必须当错误处理，否则用户看到的是「没有结果」。
+3. **必须登录**：新用户第一次进 picacg 会卡在登录，UI 要有明确引导；否则以为源坏了。
+4. **密码存储**：为了自动重登必须存密码，按密钥库加密存，别进备份、别进日志。
+5. **限流未知**：没有公开文档，也没有 429 样例；先按 1 req/s、并发 2 起步，遇到 401/400 之外的状态码退避。
+6. **账号风险**：共用账号会被多端同时在线挤出（PicaComic 就经常要重登）；测试账号别用用户主账号。
+
+## 7. htcomic 是否算已覆盖：**不算，JM 是另一个站**
+
+PicaComic 里是两个独立的源，别混：
+
+| PicaComic 源 | 站点 | 现有 Pro | 结论 |
+| --- | --- | --- | --- |
+| `jm`（禁漫天堂） | 18comic.vip | **已实现**，`ui/screen/jm` + `JmApi`（列表/详情/章节/评论/收藏/历史/阅读） | 不是 htcomic，但需求里如果指的是「禁漫」，那这块已经做完 |
+| `htmanga`（绅士漫画） | **www.wnacg.com**（`lib/base.dart` settings[31] 默认值） | 没有 | **这才是 htcomic**，第一批仍缺这一个 |
+| `picacg`（哔咔） | picaapi.picacomic.com | 没有 | 本轮调研对象 |
+
+依据：`lib/comic_source/built_in/ht_manga.dart` 的 `name: '绅士漫画'`、`key: 'htmanga'`，
+`lib/network/htmanga_network/htmanga_main_network.dart` 用 `baseUrl = appdata.settings[31]`，
+`lib/base.dart:63` 是 `"https://www.wnacg.com"`。而 `jm.dart` 是 `name: '禁漫天堂'`，走的是 AES 加密的移动端接口。
+
+所以：**第一批还剩 picacg 和 绅士漫画（htcomic）两个源。** 另外 Pro 的 JM 是 app 私有实现，既不在 core 源契约里，
+也没接换源重搜——要不要收编进 core，是另一个（更大的）话题，建议等 picacg 的章节契约定了再一起看。
+
+## 8. 线上探测记录（2026-12-06，脱敏）
+
+用的就是本文 §1.2 的签名算法，Python 写的探针，没碰任何账号，所有请求都是不登录 / 假凭证。
+
+| # | 请求 | 结果 |
+| --- | --- | --- |
+| 1 | GET `/comics?page=1&s=dd`，签名对，无 authorization | `401 {"code":401,"error":"1005","message":"unauthorized"}` |
+| 2 | 同上，代理 `127.0.0.1:7890` | 同上（直连和代理都能到） |
+| 3 | 同上，`authorization: deadbeef` | `401 1005` |
+| 4 | 同上，签名故意错（64 位假 hex） | `200 {"code":200,"message":"success"}`，**无 data** |
+| 5 | 同上，time 减 180s / 加 180s | `401 1005`（时间通过，卡在授权） |
+| 6 | 同上，time 减/加 300s | `400 {"code":400,"error":"1029","message":"time is not sync"}` |
+| 7 | POST `/auth/sign-in`，空 body | `400 {"code":400,"error":"1002","message":"validation error"}` |
+| 8 | POST `/auth/sign-in`，`{"email":"probe-not-a-real-account@example.com","password":"x"}` | `400 {"code":400,"error":"1004","message":"invalid email or password"}` |
+| 9 | GET `/categories` | `401 1005` |
+| 10 | GET `/comics/random` | `401 1005` |
+| 11 | GET `/comics/leaderboard?tt=H24&ct=VC` | `401 1005` |
+| 12 | GET `/comics/{假id}` | `401 1005`（**鉴权先于存在性**，没登录连「不存在」都问不出来） |
+
+没有把任何 token、账号、密码写进文档或日志。
+
+## 9. 卡点：要一个测试账号
+
+游客浏览已实测否定（§2.1），所以：
+
+- **实现前需要**：一个哔咔测试账号（邮箱 + 密码），走安全卡片录入，我不看明文；
+  或者用户自己在真机上登录一次、把 token 交给我（token 会过期，不推荐）。
+- 拿到账号后能一次性确认的：JWT 有效期、图片要不要头、`fileServer` 域名集合、
+  实际限流阈值、`app-channel` 分流差异、章节页表规模。
+- 确认之前能做的：签名/分页/错误码这套纯逻辑 + 夹具单测（用本地拼的 JSON），不碰网络。
+
+## 10. 落点与工作量（粗估，未开工）
+
+| 项 | 落点 | 估时 |
+| --- | --- | --- |
+| 签名 + 请求层（commonMain，okio 有 `hmacSha256`） | `core/common/.../source/picacg/` | 0.5 人日 |
+| 列表/详情/章节/页表 + 错误映射 | 同上 | 1.5 人日 |
+| 登录（app 侧存密码 + 自动重登） | `app/.../picacg/PicacgSession.kt` | 0.5 人日 |
+| Android 列表/详情/设置页/阅读器参数 | `ui/screen/picacg/` | 1.5 人日 |
+| 单测（签名黄金样本、分页、错误码、章节拼接） | 两侧 | 1 人日 |
+| 设备实测（登录、列表、详情、阅读） | — | 0.5 人日 |
+
+前提：章节契约按 §3.3 A 走；如果不动 core（B 方案），app 侧要多花约 1 人日，iOS 再各写一遍。
