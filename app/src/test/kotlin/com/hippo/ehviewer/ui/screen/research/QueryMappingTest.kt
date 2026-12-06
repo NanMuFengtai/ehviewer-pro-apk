@@ -14,20 +14,21 @@ class QueryMappingTest {
     private fun map(raw: String, target: ResearchSource, origin: ResearchSource = ResearchSource.HITOMI) =
         QueryMapping.map(raw, target, origin)
 
-    // 1. E 站原样吃命名空间语法
+    // 1. E 站的命名空间 + 多词值必须带引号，否则被当成「female 只能搜标题」
     @Test
-    fun ehKeepsNamespacedQuery() {
+    fun ehQuotesMultiWordTagValue() {
         val result = map("female:sole female", ResearchSource.EH)
-        assertEquals("female:sole female", result.text)
+        assertEquals("female:\"sole female\"", result.text)
         assertEquals(true, result.canSearch)
         assertEquals(emptyList<String>(), result.notices)
     }
 
-    // 2. E 站同样吃负词和语言过滤
+    // 2. E 站同样吃负词和语言过滤；单词值不用加引号
     @Test
     fun ehKeepsNegativeTermsAndLanguage() {
         assertEquals("big breasts -ahegao", map("big breasts -ahegao", ResearchSource.EH).text)
         assertEquals("language:chinese", map("language:chinese", ResearchSource.EH).text)
+        assertEquals("artist:fei", map("artist:fei", ResearchSource.EH).text)
     }
 
     // 3. hitomi 也是原文直传，解析交给 core

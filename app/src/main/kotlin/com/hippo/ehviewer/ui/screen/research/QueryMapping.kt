@@ -100,9 +100,33 @@ object QueryMapping {
 
         val terms = SearchTermParser.parse(trimmed)
         return when (target) {
-            ResearchSource.EH, ResearchSource.HITOMI -> MappedQuery(source = target, text = trimmed)
+            ResearchSource.EH -> mapToEh(terms)
+            ResearchSource.HITOMI -> MappedQuery(source = target, text = trimmed)
             ResearchSource.NHENTAI -> mapToNhentai(terms, trimmed)
         }
+    }
+
+    /**
+     * E 站的搜索语法宽松但不接受「命名空间 + 多词值」不引号：
+     * `female:sole female` 会被判成「female 只能按标题搜」，必须写成 `female:"sole female"`。
+     * 其余照原文给，E 自己吃负词和 language:。
+     */
+    private fun mapToEh(terms: SearchTerms): MappedQuery {
+        val parts = mutableListOf<String>()
+        terms.positive.forEach { parts += ehTerm(it) }
+        terms.negative.forEach { parts += "-" + ehTerm(it) }
+        terms.language?.let { parts += "language:$it" }
+        return MappedQuery(source = ResearchSource.EH, text = parts.joinToString(" "))
+    }
+
+    private fun ehTerm(term: String): String {
+        val colon = term.indexOf(':')
+        if (colon <= 0) return term
+        val namespace = term.substring(0, colon)
+        if (namespace !in SearchTermParser.NAMESPACES) return term
+        val value = term.substring(colon + 1)
+        // 只有多词值才需要引号；单词值原样更接近用户输入
+        return if (value.contains(' ') && !value.startsWith("\"")) "$namespace:\"$value\"" else term
     }
 
     private fun mapToNhentai(terms: SearchTerms, raw: String): MappedQuery {
