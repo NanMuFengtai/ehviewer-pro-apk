@@ -94,7 +94,12 @@ POST /auth/sign-in    {"email": "...", "password": "..."}
 ### 2.3 token 生命周期与刷新
 
 - 返回的是 JWT，**没有 refresh 接口**。PicaComic 的做法：任何接口 401 就用本地存的邮箱+密码重新 `sign-in` 一次，成功则重放原请求，失败则让用户重登。
-- 也就是说：**想做到「不用反复登录」，客户端必须存密码**（PicaComic 就是明文存 `account`/`password` 在本地数据里）。我们的做法：密码用 AndroidKeyStore 加密后存 DataStore（跟 WebDAV 凭据同一套），只用于重登，不落日志、不进备份。
+- **本项目的实现**（`PicacgSession` + `PicacgAuthedHttp`）：
+  - token 只在内存里，进程死掉就没了；密码 AES-GCM 加密后存 DataStore（AndroidKeyStore 管密钥，和 WebDAV 密码同一套做法），只给重登用；
+  - 冷启动调 `restore()` 用存的密码自动登一次；
+  - 401 由传输层 wrapper 捕获，`refresh()` 重登成功后**只换 `authorization` 头重放一次**——签名不覆盖 authorization，不用重算；
+  - 重登失败就清 token 并**拉闸**（`reloginDisabled`），不再用同一个密码反复撞，等用户重新登录才解除；
+  - 1029（时间不同步）不从登录里重试，直接冒给 UI 提示校准时间。
 - JWT 里的 `exp` 多久，光看代码看不出来；要账号实测才知道（登录一次解码 payload 即可）。
 
 ### 2.4 风控 / 封号
@@ -264,10 +269,16 @@ PicaComic 里是两个独立的源，别混：
 | 列表/详情/推荐/随机/排行/分类 | `PicacgSource.kt` | **已完成**（用假传输层跑通） |
 | 图片 URL + 缓存 key | `PicacgMapper.staticUrl`、`imageCacheKey` | **已完成** |
 | 单测 | `core/common/src/commonTest/.../picacg/`（4 个文件） | **40 条全绿** |
-| Android POST 传输 | `HitomiHttp` 那层要加 `post`（Ktor） | 待做（要账号才能验） |
-| 登录 + token 刷新 | app 侧 `PicacgSession`（密码进密钥库，401 自动重登） | 待账号 |
-| Android UI（列表/详情/章节/设置/阅读器） | `ui/screen/picacg/` | 待账号 |
+| 登录（`signIn`） | core `PicacgSource.signIn` + `PicacgApi.signIn` | **已完成**，3 条单测 |
+| 登录态 | app `picacg/PicacgSession.kt`（token 内存、密码密钥库、401 重登一次、失败拉闸） | **已完成**，9 条单测 |
+| 401 重放 | app `picacg/PicacgAuthedHttp.kt` | **已完成**，6 条单测 |
+| 传输层（GET/POST） | app `picacg/PicacgHttp.kt`（OkHttp，不记日志） | **已完成** |
+| Android POST 传输 | 同上 | **已完成** |
+| 账号页骨架 | `ui/screen/picacg/PicacgAccountScreen.kt` + 设置入口 `settings_picacg_account` | **已完成**（未在设备上点过） |
+| 列表/详情/章节/设置/阅读器 UI | `ui/screen/picacg/` | 待账号 |
 | 设备实测 | 登录、列表、详情、阅读 | 待账号 |
+
+**还没接的一处**：`PicacgRepository.ensureRestored()` 目前只有账号页调用；等 picacg 列表页落地时要在 App 启动/进入源时也调一次，否则冷启动进列表会显示未登录。
 
 **不联网部分的完成度**：签名、错误码、分页、DTO、章节、图片 URL 全部落地并有单测；
 `PicacgSource` 用假 `SourceHttp` + 假 `SourceSession` 跑通了 14 条端到端用例（含「没登录不发请求」「200 无 data 当错误」）。

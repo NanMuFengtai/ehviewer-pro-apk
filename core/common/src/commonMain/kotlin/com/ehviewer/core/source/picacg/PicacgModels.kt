@@ -135,3 +135,7 @@ internal data class PicacgCategory(val title: String = "", val thumb: PicacgThum
 
 @Serializable
 internal data class PicacgCategoriesData(val categories: List<PicacgCategory> = emptyList())
+
+/** `POST /auth/sign-in` 的 data。 */
+@Serializable
+internal data class PicacgSignInData(val token: String = "")

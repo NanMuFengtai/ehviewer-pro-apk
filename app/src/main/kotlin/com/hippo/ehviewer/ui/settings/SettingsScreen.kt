@@ -29,6 +29,7 @@ import com.hippo.ehviewer.ui.destinations.DownloadScreenDestination
 import com.hippo.ehviewer.ui.destinations.EhScreenDestination
 import com.hippo.ehviewer.ui.destinations.LogScreenDestination
 import com.hippo.ehviewer.ui.destinations.NhentaiAccountScreenDestination
+import com.hippo.ehviewer.ui.destinations.PicacgAccountScreenDestination
 import com.hippo.ehviewer.ui.destinations.PrivacyScreenDestination
 import com.hippo.ehviewer.ui.destinations.UpdateScreenDestination
 import com.hippo.ehviewer.ui.main.NavigationIcon
@@ -60,6 +61,12 @@ fun AnimatedVisibilityScope.SettingsScreen(navigator: DestinationsNavigator) = S
                 icon = Icons.Default.AccountCircle,
                 title = R.string.settings_nhentai_account,
                 childRoute = NhentaiAccountScreenDestination,
+                navigator = navigator,
+            )
+            PreferenceHeader(
+                icon = Icons.Default.AccountCircle,
+                title = R.string.settings_picacg_account,
+                childRoute = PicacgAccountScreenDestination,
                 navigator = navigator,
             )
             PreferenceHeader(
