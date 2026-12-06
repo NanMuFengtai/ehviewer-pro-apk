@@ -515,11 +515,16 @@ fun BelowHeader(galleryDetail: GalleryDetail, voteTag: VoteTag) {
         horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        val favSlot by FavouriteStatusRouter.collectAsState(galleryDetail) { it }
-        val favButtonText = if (favSlot != NOT_FAVORITED) {
-            galleryDetail.favoriteName ?: stringResource(id = R.string.local_favorites)
-        } else {
-            stringResource(id = R.string.not_favorited)
+        // 收藏是两条独立的轴：网络槽位走 FavouriteStatusRouter 转发的 favoriteSlot，
+        // 本地收藏走 localFavorited。只读 favoriteSlot 的话，未登录/非 E 站点收藏完
+        // 按钮永远还是「未收藏」（质检在 5f40be7 的复验里抓到）。
+        val favState by FavouriteStatusRouter.collectAsState(galleryDetail) { it.favoriteSlot to it.localFavorited }
+        val favSlot = favState.first
+        val isFavorited = favSlot != NOT_FAVORITED || favState.second
+        val favButtonText = when {
+            favSlot != NOT_FAVORITED -> galleryDetail.favoriteName ?: stringResource(id = R.string.local_favorites)
+            favState.second -> stringResource(id = R.string.local_favorites)
+            else -> stringResource(id = R.string.not_favorited)
         }
         val favoritesLock = remember { MutatorMutex() }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -528,7 +533,7 @@ fun BelowHeader(galleryDetail: GalleryDetail, voteTag: VoteTag) {
             // val removeFailed = stringResource(R.string.remove_from_favorite_failure)
             val addFailed = stringResource(R.string.add_to_favorite_failure)
             FilledTertiaryIconToggleButton(
-                checked = favSlot != NOT_FAVORITED,
+                checked = isFavorited,
                 onCheckedChange = {
                     launchIO {
                         favoritesLock.mutate {
@@ -549,7 +554,7 @@ fun BelowHeader(galleryDetail: GalleryDetail, voteTag: VoteTag) {
                 },
             ) {
                 Icon(
-                    imageVector = getFavoriteIcon(favSlot != NOT_FAVORITED),
+                    imageVector = getFavoriteIcon(isFavorited),
                     contentDescription = null,
                 )
             }
