@@ -16,6 +16,8 @@ import com.ehviewer.core.preferences.edit
 import com.hippo.ehviewer.client.data.FavListUrlBuilder
 import com.hippo.ehviewer.download.DownloadsFilterMode
 import com.hippo.ehviewer.download.SortMode
+import com.hippo.ehviewer.ui.reader.TapZoneAction
+import com.hippo.ehviewer.ui.reader.TapZoneConfig
 import eu.kanade.tachiyomi.ui.reader.setting.OrientationType
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingModeType
 import java.util.Locale
@@ -239,6 +241,12 @@ object Settings : DataStorePreferences(null) {
     val readerPagerNav = intPref("reader_navigation_mode_pager", 0)
     val readerPagerNavInverted = intPref("reader_tapping_inverted_2", 0)
     val readerWebtoonNavInverted = intPref("reader_tapping_inverted_webtoon_2", 0)
+
+    // 自定义点按区域（预设第 6 种）：左右热区宽度 + 三个区域的动作
+    val readerTapZoneEdge = intPref("reader_tap_zone_edge", TapZoneConfig.DEFAULT_EDGE_PERCENT)
+    val readerTapZoneLeft = intPref("reader_tap_zone_left", TapZoneAction.PREV.ordinal)
+    val readerTapZoneCenter = intPref("reader_tap_zone_center", TapZoneAction.MENU.ordinal)
+    val readerTapZoneRight = intPref("reader_tap_zone_right", TapZoneAction.NEXT.ordinal)
     val webtoonSidePadding = intPref("webtoon_side_padding", 0)
     val navigateToPan = boolPref("navigate_pan", true)
     val imageScaleType = intPref("pref_image_scale_type_key", 1)

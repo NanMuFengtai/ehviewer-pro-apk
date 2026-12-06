@@ -61,6 +61,8 @@ fun WebtoonViewer(
                         val (w, h) = layoutInfo.viewportSize
                         val (x, y) = offset
                         when (navigator().getAction(Offset(x / w, y / h))) {
+                            // 自定义区域里动作为「无」时什么都不做
+                            NavigationRegion.NONE -> Unit
                             NavigationRegion.MENU -> onMenuRegionClick()
                             NavigationRegion.NEXT, NavigationRegion.RIGHT -> scrollDown()
                             NavigationRegion.PREV, NavigationRegion.LEFT -> scrollUp()

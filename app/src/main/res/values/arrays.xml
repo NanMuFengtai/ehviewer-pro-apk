@@ -252,6 +252,7 @@
         <item>@string/edge_nav</item>
         <item>@string/right_and_left_nav</item>
         <item>@string/disabled_nav</item>
+        <item>@string/custom_nav</item>
     </string-array>
 
     <string-array name="invert_tapping_mode">
@@ -268,6 +269,14 @@
         <item>@string/edge_nav</item>
         <item>@string/right_and_left_nav</item>
         <item>@string/disabled_nav</item>
+        <item>@string/custom_nav</item>
+    </string-array>
+
+    <string-array name="nav_action_choices">
+        <item>@string/nav_action_prev</item>
+        <item>@string/nav_action_next</item>
+        <item>@string/nav_action_menu</item>
+        <item>@string/nav_action_none</item>
     </string-array>
 
     <string-array name="image_scale_type">
