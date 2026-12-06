@@ -208,8 +208,23 @@ object Settings : DataStorePreferences(null) {
     val colorFilter = boolPref("pref_color_filter_key", false)
     val colorFilterValue = intPref("color_filter_value", 0)
     val colorFilterMode = intPref("color_filter_mode", 0)
+
+    /** 阅读器窗口亮度开关；只改本 App 窗口，不动系统设置。 */
+    val readerCustomBrightness = boolPref("reader_custom_brightness", false)
+
+    /** 阅读器亮度 0..100；0 表示跟随系统。 */
+    val readerBrightness = intPref("reader_brightness", 0)
+
+    /** 旧版亮度（-75..100，负值靠黑蒙层压暗）。只剩一次性迁移在读，别再新增使用。 */
+    @Deprecated("改用 readerCustomBrightness / readerBrightness")
     val customBrightness = boolPref("pref_custom_brightness_key", false)
+
+    /** 旧版亮度值，见 [customBrightness]。 */
+    @Deprecated("改用 readerBrightness")
     val customBrightnessValue = intPref("custom_brightness_value", 0)
+
+    /** 旧亮度是否已迁移到 reader_* 两项。 */
+    val readerBrightnessMigrated = boolPref("reader_brightness_migrated", false)
     val readingMode = intPref("pref_default_reading_mode_key", ReadingModeType.DEFAULT.prefValue)
 
     /** 双页模式：第一页（封面）单独占一屏，不跟第二页拼。 */

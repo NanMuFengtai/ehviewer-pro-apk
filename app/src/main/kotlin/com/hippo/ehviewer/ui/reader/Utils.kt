@@ -27,19 +27,15 @@ fun Activity.setOrientation(orientation: Int) {
 }
 
 /**
- * Sets the brightness of the screen. Range is [-75, 100].
- * From -75 to -1 a semi-transparent black view is overlaid with the minimum brightness.
- * From 1 to 100 it sets that value as brightness.
- * 0 sets system brightness and hides the overlay.
+ * 设置当前窗口的亮度覆盖值。
+ *
+ * [brightness] 为 null 表示跟随系统（`BRIGHTNESS_OVERRIDE_NONE`），否则是 0.01..1.0。
+ * 只影响这个窗口，系统全局亮度不受影响。
  */
-fun Activity.setCustomBrightnessValue(value: Int) {
-    val readerBrightness = when {
-        value > 0 -> value / 100f
-        value < 0 -> 0.01f
-        else -> WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+fun Activity.setWindowBrightness(brightness: Float?) {
+    window.attributes = window.attributes.apply {
+        screenBrightness = brightness ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
     }
-
-    window.attributes = window.attributes.apply { screenBrightness = readerBrightness }
 }
 
 @Stable

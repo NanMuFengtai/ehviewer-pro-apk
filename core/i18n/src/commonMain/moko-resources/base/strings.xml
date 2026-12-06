@@ -595,6 +595,9 @@
     <string name="pref_show_reader_seekbar">Show page jumping seekbar</string>
     <string name="pref_double_tap_to_zoom">Double tap to zoom</string>
     <string name="pref_custom_brightness">Custom brightness</string>
+    <string name="reader_brightness_follow_system">Follow system</string>
+    <string name="reader_brightness_gesture_hint">Swipe up/down along the left edge to adjust</string>
+    <string name="reader_brightness_hud">Brightness %1$d%%</string>
     <string name="pref_grayscale">Grayscale</string>
     <string name="pref_inverted_colors">Inverted</string>
     <string name="pref_custom_color_filter">Custom color filter</string>
