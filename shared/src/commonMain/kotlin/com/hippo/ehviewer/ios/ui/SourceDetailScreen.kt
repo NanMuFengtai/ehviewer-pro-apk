@@ -47,6 +47,7 @@ import com.hippo.ehviewer.ios.source.ReadProgress
 import com.hippo.ehviewer.ios.source.Site
 import com.hippo.ehviewer.ios.source.groupByNamespace
 import com.hippo.ehviewer.ios.source.userMessage
+import com.hippo.ehviewer.ios.store.LocalFavoritesStore
 import kotlinx.coroutines.delay
 
 /**
@@ -74,6 +75,10 @@ fun SourceDetailScreen(
     var loading by remember { mutableStateOf(true) }
     // hitomi 的相关推荐：core 详情里带 relatedIds，逐个取详情补封面
     var related by remember { mutableStateOf<List<ListEntry>>(emptyList()) }
+    // 本地收藏：这两个源没有账号体系，只有本地这一条轴（和 Android 的 hitomi/htmanga 一致）
+    var localFav by remember(sourceId, galleryIdText) {
+        mutableStateOf(LocalFavoritesStore.isFavorite(site, galleryIdText.toLongOrNull() ?: 0L))
+    }
 
     LaunchedEffect(sourceId, galleryIdText) {
         loading = true
@@ -192,12 +197,25 @@ fun SourceDetailScreen(
 
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                            horizontalArrangement = Arrangement.End,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
                             // 有进度就显示「續讀 N」——key 和阅读器共用 ReadProgress，
                             // 点下去阅读器自己按同一个 key 落位，这里只负责文案
                             val resumeId = galleryIdText.toLongOrNull() ?: 0L
                             val resumeLabel = ReadProgress.resumeLabel(site, resumeId, pageCount)
+                            androidx.compose.material3.OutlinedButton(
+                                onClick = {
+                                    localFav = LocalFavoritesStore.toggle(
+                                        site = site,
+                                        id = resumeId,
+                                        token = galleryIdText,
+                                        title = title,
+                                        thumb = gallery.cover?.primaryUrl.orEmpty(),
+                                        headers = gallery.cover?.headers.orEmpty(),
+                                    )
+                                },
+                            ) { Text(if (localFav) "已收藏" else "收藏") }
                             Button(
                                 enabled = pageRefs.isNotEmpty(),
                                 onClick = {

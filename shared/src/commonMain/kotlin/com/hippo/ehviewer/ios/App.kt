@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
@@ -73,11 +74,13 @@ import com.hippo.ehviewer.ios.source.installPlatformSources
 import com.hippo.ehviewer.ios.source.smokeRoute
 import com.hippo.ehviewer.ios.source.toResearchSource
 import com.hippo.ehviewer.ios.store.Account
+import com.hippo.ehviewer.ios.store.LocalFavoritesStore
 import com.hippo.ehviewer.ios.store.Prefs
 import com.hippo.ehviewer.ios.ui.DetailScreen
 import com.hippo.ehviewer.ios.ui.GalleryListPage
 import com.hippo.ehviewer.ios.ui.HistoryScreen
 import com.hippo.ehviewer.ios.ui.ListMode
+import com.hippo.ehviewer.ios.ui.LocalFavoritesScreen
 import com.hippo.ehviewer.ios.ui.LoginScreen
 import com.hippo.ehviewer.ios.ui.PageRef
 import com.hippo.ehviewer.ios.ui.ReaderPrefs
@@ -102,6 +105,9 @@ sealed interface Screen {
     data object Login : Screen
     data object History : Screen
     data object Settings : Screen
+
+    /** 本地收藏。按当前站点隔离，和 Android 的本地收藏一致。 */
+    data class LocalFavorites(val site: Site) : Screen
 }
 
 private data class NavEntry(val label: String, val icon: ImageVector)
@@ -111,6 +117,7 @@ private fun navItemsOf(site: Site): List<NavEntry> = when (site) {
     Site.EHENTAI -> listOf(
         NavEntry("主页", Icons.Default.Home),
         NavEntry("收藏", Icons.Default.Favorite),
+        NavEntry("本地收藏", Icons.Default.FavoriteBorder),
         NavEntry("历史", Icons.Default.History),
         NavEntry("设置", Icons.Default.Settings),
     )
@@ -119,14 +126,16 @@ private fun navItemsOf(site: Site): List<NavEntry> = when (site) {
         NavEntry("主页", Icons.Default.Home),
         NavEntry("热门", Icons.Default.Whatshot),
         NavEntry("收藏", Icons.Default.Favorite),
+        NavEntry("本地收藏", Icons.Default.FavoriteBorder),
         NavEntry("历史", Icons.Default.History),
         NavEntry("设置", Icons.Default.Settings),
     )
 
-    // hitomi 没有账号体系，本批也不做收藏/下载，所以没有「收藏」项
+    // hitomi 没有账号体系，只有本地收藏
     Site.HITOMI -> listOf(
         NavEntry("主页", Icons.Default.Home),
         NavEntry("热门", Icons.Default.Whatshot),
+        NavEntry("本地收藏", Icons.Default.FavoriteBorder),
         NavEntry("历史", Icons.Default.History),
         NavEntry("设置", Icons.Default.Settings),
     )
@@ -134,6 +143,7 @@ private fun navItemsOf(site: Site): List<NavEntry> = when (site) {
     Site.JMCOMIC -> listOf(
         NavEntry("主页", Icons.Default.Home),
         NavEntry("收藏", Icons.Default.Favorite),
+        NavEntry("本地收藏", Icons.Default.FavoriteBorder),
         NavEntry("历史", Icons.Default.History),
         NavEntry("设置", Icons.Default.Settings),
     )
@@ -141,6 +151,7 @@ private fun navItemsOf(site: Site): List<NavEntry> = when (site) {
     // 绅士漫画：没有账号/收藏，也没有热门榜，分类在列表页的 chips 里切
     Site.HTMANGA -> listOf(
         NavEntry("主页", Icons.Default.Home),
+        NavEntry("本地收藏", Icons.Default.FavoriteBorder),
         NavEntry("历史", Icons.Default.History),
         NavEntry("设置", Icons.Default.Settings),
     )
@@ -294,6 +305,28 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
         }
     }
 
+    // DSH_SMOKE_ROUTE=hitomi-fav / local-favs：本地收藏。
+    // hitomi 没有账号体系，只有本地这一条轴；详情页按钮应显示「已收藏」，
+    // 收藏页应按站点隔离列出这一本（封面带头，hitomi 的缩略图要 Referer）。
+    LaunchedEffect(route) {
+        if (route != "hitomi-fav" && route != "local-favs") return@LaunchedEffect
+        val d = runCatching { CoreSources.detail(SourceId.HITOMI, "4380650") }.getOrNull()
+            ?: return@LaunchedEffect
+        LocalFavoritesStore.add(
+            site = Site.HITOMI,
+            id = 4380650L,
+            token = "4380650",
+            title = d.gallery.title,
+            thumb = d.gallery.cover?.primaryUrl.orEmpty(),
+            headers = d.gallery.cover?.headers.orEmpty(),
+        )
+        screen = if (route == "hitomi-fav") {
+            Screen.Detail(Site.HITOMI, 4380650L, "4380650", d.gallery.title)
+        } else {
+            Screen.LocalFavorites(Site.HITOMI)
+        }
+    }
+
     // DSH_SMOKE_ROUTE=nh-related：取 nhentai 热门第一本进详情，验「相关推荐」那一行
     // （nhentai 不需要登录，runner 上能直接跑；E 站要能访问 e-hentai.org 才验得到）
     LaunchedEffect(route) {
@@ -380,7 +413,7 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                     screen = Screen.Detail(si, id, token, title)
                 },
                 autoScrollToRelated = route == "hitomi-related" || route == "htmanga-related" ||
-                    route == "hitomi-resume",
+                    route == "hitomi-resume" || route == "hitomi-fav",
                 modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
             )
         } else {
@@ -433,6 +466,13 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
             modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
         )
 
+        is Screen.LocalFavorites -> LocalFavoritesScreen(
+            site = s.site,
+            onBack = { screen = Screen.Main },
+            onOpen = { si, id, token, title -> screen = Screen.Detail(si, id, token, title) },
+            modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
+        )
+
         is Screen.Settings -> SettingsScreen(
             darkTheme = darkTheme,
             onDarkThemeChange = onDarkThemeChange,
@@ -464,6 +504,7 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                                 when (label) {
                                     "历史" -> screen = Screen.History
                                     "设置" -> screen = Screen.Settings
+                                    "本地收藏" -> screen = Screen.LocalFavorites(site)
                                     else -> navIndex = index
                                 }
                             },
