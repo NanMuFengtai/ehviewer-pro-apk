@@ -3,6 +3,7 @@ package com.hippo.ehviewer.sync
 import com.ehviewer.core.sync.DavCredentials
 import com.ehviewer.core.sync.SyncCodec
 import com.ehviewer.core.sync.SyncConflict
+import com.ehviewer.core.sync.SyncConflictFilter
 import com.ehviewer.core.sync.SyncLocalLog
 import com.ehviewer.core.sync.SyncOp
 import com.ehviewer.core.sync.SyncOpType
@@ -11,6 +12,7 @@ import com.hippo.ehviewer.Settings
 import kotlin.time.Clock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
 
 /**
  * 冲突的手动处理。
@@ -21,6 +23,8 @@ import kotlinx.coroutines.withContext
  *   下次同步它就成了赢家。不用改远端历史，只追加。
  */
 object SyncConflictAction {
+    private val json = Json { ignoreUnknownKeys = true }
+
     /**
      * 赢家是不是本机写的。是的话「保留本地」等于什么都不用做，只清掉提示。
      *
@@ -63,6 +67,21 @@ object SyncConflictAction {
         }
         appendToOwnLog(deviceId, op)
         Settings.withMutableSnapshot { it[Settings.webDavMaxSeq] = op.seq }
+    }
+
+    /**
+     * 记下「这条冲突已经处理过」。同一 slot、同一个赢家 seq 之后不再提示；
+     * 远端又有新修改（赢家 seq 变了）会重新出现。
+     */
+    suspend fun markResolved(conflict: SyncConflict) = withContext(Dispatchers.IO) {
+        val raw = Settings.webDavResolvedConflicts.value
+        val resolved = if (raw.isNullOrBlank()) {
+            emptyMap()
+        } else {
+            runCatching { json.decodeFromString<Map<String, Long>>(raw) }.getOrDefault(emptyMap())
+        }
+        val updated = SyncConflictFilter.markResolved(resolved, conflict)
+        Settings.withMutableSnapshot { it[Settings.webDavResolvedConflicts] = json.encodeToString(updated) }
     }
 
     /** 读本机 ops.jsonl → 追加一条 → 写回去。 */

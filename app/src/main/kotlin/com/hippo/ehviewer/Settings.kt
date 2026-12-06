@@ -130,6 +130,9 @@ object Settings : DataStorePreferences(null) {
     /** 上一次同步的冲突列表（JSON），给设置页展示并逐个处理 */
     val webDavConflicts = stringOrNullPref("webdav_conflicts")
 
+    /** 已解决的冲突：`实体|站点:gid -> 当时赢家的 seq`，同一份分歧不再重复提示 */
+    val webDavResolvedConflicts = stringOrNullPref("webdav_resolved_conflicts")
+
     /** 绅士漫画（wnacg）的站点域名；空串用默认 www.wnacg.com，可填备用镜像。 */
     val htmangaBaseUrl = stringPref("htmanga_base_url", "")
 

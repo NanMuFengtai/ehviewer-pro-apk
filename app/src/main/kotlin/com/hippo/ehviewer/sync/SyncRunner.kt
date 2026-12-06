@@ -1,6 +1,7 @@
 package com.hippo.ehviewer.sync
 
 import com.ehviewer.core.sync.DavCredentials
+import com.ehviewer.core.sync.SyncConflictFilter
 import com.ehviewer.core.sync.SyncEngine
 import com.ehviewer.core.sync.SyncOptions
 import com.ehviewer.core.sync.SyncReport
@@ -20,9 +21,13 @@ import kotlinx.serialization.json.Json
 object SyncRunner {
     private val conflictJson = Json { ignoreUnknownKeys = true }
 
-    private fun summaryOf(report: SyncReport): String {
+    private fun summaryOf(report: SyncReport, pendingConflicts: Int, resolvedCount: Int): String {
         val base = "推 ${report.pushedOps} 条、拉 ${report.pulledOps} 条，应用 ${report.appliedRecords} 条"
-        return if (report.conflicts.isEmpty()) base else "$base；${report.conflicts.size} 个冲突待处理"
+        return buildString {
+            append(base)
+            if (pendingConflicts > 0) append("；").append(pendingConflicts).append(" 个冲突待处理")
+            if (resolvedCount > 0) append("；已处理 ").append(resolvedCount).append(" 条")
+        }
     }
 
     suspend fun run(): SyncReport = withContext(Dispatchers.IO) {
@@ -53,15 +58,29 @@ object SyncRunner {
             localLog = com.ehviewer.core.sync.SyncLocalLog(FileSyncLogStore()),
         )
         val report = engine.sync(snapshot[Settings.webDavMaxSeq])
+        val resolvedRaw = snapshot[Settings.webDavResolvedConflicts]
+        val resolved = if (resolvedRaw.isNullOrBlank()) {
+            emptyMap()
+        } else {
+            runCatching { conflictJson.decodeFromString<Map<String, Long>>(resolvedRaw) }.getOrDefault(emptyMap())
+        }
+        // 用户处理过的冲突不再提示；赢家 seq 变了算新分歧，会重新出现
+        val pending = SyncConflictFilter.pending(report.conflicts, resolved)
+        val keptResolved = SyncConflictFilter.prune(resolved, report.conflicts)
         Settings.withMutableSnapshot {
             it[Settings.webDavMaxSeq] = report.maxSeq
             it[Settings.webDavLastSyncAt] = Clock.System.now().toEpochMilliseconds()
-            it[Settings.webDavLastResult] = summaryOf(report)
-            // 冲突只留最近一次的样子：用户看完处理完就没了，不做历史
-            it[Settings.webDavConflicts] = if (report.conflicts.isEmpty()) {
+            it[Settings.webDavLastResult] = summaryOf(report, pending.size, keptResolved.size)
+            // 冲突只留还没处理的那几条：用户看完处理完就没了，不做历史
+            it[Settings.webDavConflicts] = if (pending.isEmpty()) {
                 null
             } else {
-                conflictJson.encodeToString(report.conflicts)
+                conflictJson.encodeToString(pending)
+            }
+            it[Settings.webDavResolvedConflicts] = if (keptResolved.isEmpty()) {
+                null
+            } else {
+                conflictJson.encodeToString(keptResolved)
             }
         }
         report
