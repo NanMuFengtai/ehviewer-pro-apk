@@ -26,6 +26,7 @@ import com.hippo.ehviewer.sync.SyncConflictAction
 import com.hippo.ehviewer.sync.SyncSecretStore
 import com.hippo.ehviewer.sync.SyncTestConnection
 import com.hippo.ehviewer.sync.SyncWorker
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 
@@ -49,6 +50,9 @@ fun WebDavSyncSection(modifier: Modifier = Modifier) {
     var lastSyncAt by remember { mutableStateOf(0L) }
     var deviceId by remember { mutableStateOf("") }
     var conflicts by remember { mutableStateOf<List<SyncConflict>>(emptyList()) }
+
+    /** 正在处理的那条冲突（`实体|主键`）；非空时整列不可点，也用来显示「正在处理…」 */
+    var handlingSlot by remember { mutableStateOf<String?>(null) }
 
     val json = remember { Json { ignoreUnknownKeys = true } }
 
@@ -194,20 +198,39 @@ fun WebDavSyncSection(modifier: Modifier = Modifier) {
         if (conflicts.isNotEmpty()) {
             Preference(
                 title = "冲突待处理（${conflicts.size}）",
-                summary = "同一本在两个设备上都被修改过，合并时保留了较新的那条。可以逐个选择保留哪边。",
+                summary = if (handlingSlot != null) {
+                    "正在处理一条冲突，写完本机日志就好，下次同步上传。处理期间先别点别的。"
+                } else {
+                    "同一本在两个设备上都被修改过，合并时保留了较新的那条。可以逐个选择保留哪边。"
+                },
             )
             conflicts.forEachIndexed { index, conflict ->
+                val slot = "${conflict.entity}|${conflict.key}"
+                val working = handlingSlot == slot
                 Preference(
-                    title = conflictTitle(conflict),
-                    summary = "合并时保留了「${conflict.winner.dev}」的版本；「${conflict.loser.dev}」的修改被盖掉",
+                    title = if (working) "$slot · 正在处理…" else conflictTitle(conflict),
+                    summary = if (working) {
+                        "正在把选择写进本机日志"
+                    } else {
+                        "合并时保留了「${conflict.winner.dev}」的版本；「${conflict.loser.dev}」的修改被盖掉"
+                    },
                 ) {
+                    // 处理期间整列都不可点：连点两条会让第一条的收口 seq 被第二条覆盖
+                    if (handlingSlot != null) return@Preference
+                    handlingSlot = slot
                     scope.launch {
                         val localWins = SyncConflictAction.isLocalSide(conflict)
-                        runCatching {
+                        val startedAt = System.currentTimeMillis()
+                        val failure = runCatching {
                             // 处理 + 记收口 seq 绑在一起：本地赢时收口 seq 是新推 op 的 seq
                             SyncConflictAction.apply(conflict, localWins)
-                        }.onFailure {
-                            toast("处理失败：${it.message ?: it::class.simpleName}")
+                        }.exceptionOrNull()
+                        // 处理本身只是本地写（几十毫秒），留个最短展示时间，免得闪一下什么都看不见
+                        val elapsed = System.currentTimeMillis() - startedAt
+                        if (elapsed < MIN_HANDLING_MILLIS) delay(MIN_HANDLING_MILLIS - elapsed)
+                        handlingSlot = null
+                        if (failure != null) {
+                            toast("处理失败：${failure.message ?: failure::class.simpleName}")
                             return@launch
                         }
                         toast(if (localWins) "已把本地版本标记为最新，下次同步推送" else "已恢复远端版本")
@@ -223,6 +246,9 @@ fun WebDavSyncSection(modifier: Modifier = Modifier) {
         }
     }
 }
+
+/** 处理一条冲突至少显示这么久，避免本地写太快、界面闪一下用户什么都看不到。 */
+private const val MIN_HANDLING_MILLIS = 700L
 
 private fun formatTimestamp(ms: Long): String {
     val format = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault())

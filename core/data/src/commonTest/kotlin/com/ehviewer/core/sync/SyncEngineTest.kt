@@ -266,6 +266,41 @@ class SyncEngineTest {
         assertNotNull(report)
     }
 
+    @Test
+    fun `forcePushOwnLog 没有本地变化也把本机日志推一次`() = runTest {
+        // 冲突处理只往本机日志追加一条 op、不动库。不推的话，下一次合并看不到它，
+        // 赢家还是旧的那条，刚处理完的冲突立刻重现。
+        val dav = InMemoryDav()
+        val store = FakeStore().apply { put(SyncEntity.FAVORITE, "eh", 100, mapOf("time" to 111)) }
+        val logStore = InMemorySyncLogStore()
+        fun engineWith(options: SyncOptions) = SyncEngine(
+            client = client(dav),
+            source = store,
+            sink = store,
+            deviceId = "devA",
+            options = options,
+            now = { 1_000_000L },
+            localLog = SyncLocalLog(logStore),
+        )
+
+        engineWith(SyncOptions()).sync(0)
+        val putsAfterFirst = dav.putCount
+
+        // 外部往本机日志追加一条（等价于冲突处理写入的那条）
+        logStore.saveOps("devA", logStore.loadOps("devA") + op(seq = 99))
+
+        // 不强制：库里没变化，不该推
+        val quiet = engineWith(SyncOptions()).sync(0)
+        assertEquals(0, quiet.pushedOps)
+        assertEquals(putsAfterFirst, dav.putCount)
+        assertTrue(!dav.files.getValue("/ehviewer-pro/devices/devA/ops.jsonl").decodeToString().contains("\"seq\":99"))
+
+        // 强制：整份推一次，远端能看到那条 op
+        engineWith(SyncOptions(forcePushOwnLog = true)).sync(0)
+        assertEquals(putsAfterFirst + 1, dav.putCount)
+        assertTrue(dav.files.getValue("/ehviewer-pro/devices/devA/ops.jsonl").decodeToString().contains("\"seq\":99"))
+    }
+
     private fun op(seq: Long) = SyncOp(
         seq = seq,
         dev = "devA",

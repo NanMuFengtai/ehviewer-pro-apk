@@ -29,6 +29,14 @@ data class SyncOptions(
     val remoteRoot: String = "ehviewer-pro",
     /** 上传后读回校验（防服务端静默截断） */
     val verifyUpload: Boolean = true,
+    /**
+     * 没有本地变更也把本机日志整体推一次。
+     *
+     * 给「外部往本机日志追加过 op」的场景用（冲突处理时写的那条）。不推的话，那条 op
+     * 只活在本地：下一次合并看不到它，赢家还是旧的那条，冲突会立刻重现。
+     * WebDAV 没有 append，只能整份 PUT，所以代价和普通推送一样。
+     */
+    val forcePushOwnLog: Boolean = false,
 )
 
 data class SyncReport(
@@ -71,7 +79,8 @@ class SyncEngine(
 
         // 1. 本机变更 → 新 op
         val localOps = localLog.collectLocalChanges(source, options, deviceId, knownMaxSeq, now())
-        if (localOps.isNotEmpty()) {
+        // 推必须在拉之前：冲突处理追加的那条 op 要先落到远端，这次合并才看得见它把赢家换掉
+        if (localOps.isNotEmpty() || options.forcePushOwnLog) {
             client.ensureCollection("$root/devices/$deviceId")
             client.put(
                 path = "$root/devices/$deviceId/ops.jsonl",
