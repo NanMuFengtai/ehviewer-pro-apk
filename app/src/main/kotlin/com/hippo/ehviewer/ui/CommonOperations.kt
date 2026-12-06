@@ -121,8 +121,9 @@ suspend fun startDownload(forceDefault: Boolean, vararg galleryInfos: BaseGaller
     }
     val (toStart, toAdd) = galleryInfos.partition { DownloadManager.containDownloadInfo(it.site, it.gid) }
     if (toStart.isNotEmpty()) {
-        val list = toStart.mapToLongArray(GalleryInfo::gid)
-        DownloadService.startRangeDownload(list)
+        // 按站点逐本续传：原先走的是只带 gid 的 startRangeDownload，那条会当成 E 站查，
+        // 非 E 站的条目（同 gid 或纯数字 id）根本找不到 → 点了没反应。
+        toStart.forEach { DownloadService.startDownload(it, null) }
     }
     if (toAdd.isEmpty()) {
         return tip(R.string.added_to_download_list)

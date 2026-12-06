@@ -450,14 +450,20 @@ class SpiderDen(val info: GalleryInfo) {
         }
     }
 
-    suspend fun archive(pages: Int): Boolean {
+    /**
+     * 把已落盘的页打成 CBZ（`saveAsCbz` 关着时什么都不做，直接返回 true）。
+     *
+     * [refreshMetadata] 只在 E 站开：那里会用 `EhEngine.fillGalleryListByApi` 去补元数据；
+     * 非 E 站的 gallery 走这条只会白打一次 E 站接口，所以 [SourceDownloadRunner] 传 false。
+     */
+    suspend fun archive(pages: Int, refreshMetadata: Boolean = true): Boolean {
         if (!saveAsCbz) return true
         var stage = "write"
         return runSuspendCatching {
             val target = checkNotNull(downloadDir) / archiveName
             val sources = archiveSources(pages)
             CbzCommit(target).write(pages, onStage = { stage = it }) { staged ->
-                buildCbz(staged, sources, refreshMetadata = true)
+                buildCbz(staged, sources, refreshMetadata)
             }
             archivedSources = sources
         }.onFailure { failure ->

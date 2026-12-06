@@ -62,6 +62,8 @@ import com.hippo.ehviewer.dailycheck.checkDawn
 import com.hippo.ehviewer.download.DownloadManager
 import com.hippo.ehviewer.download.DownloadsFilterMode
 import com.hippo.ehviewer.gallery.trimReaderMemory
+import com.hippo.ehviewer.hitomi.HitomiDownloader
+import com.hippo.ehviewer.htmanga.HtmangaDownloader
 import com.hippo.ehviewer.jni.trimArchiveCaches
 import com.hippo.ehviewer.ktbuilder.diskCache
 import com.hippo.ehviewer.ktbuilder.imageLoader
@@ -113,6 +115,9 @@ class EhApplication : Application(), SingletonImageLoader.Factory {
         AppLog.install()
         initSETConnection()
         initNhentaiSETConnection()
+        // 非 E 站的下载取页器（M2：hitomi；htmanga/picacg 后续各自注册）
+        HitomiDownloader.install()
+        HtmangaDownloader.install()
         // Initialize Settings on first access
         launchIO {
             val mode = Settings.theme.value

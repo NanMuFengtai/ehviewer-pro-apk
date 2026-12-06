@@ -4,6 +4,8 @@ import com.ehviewer.core.files.delete
 import com.ehviewer.core.files.exists
 import com.ehviewer.core.files.sendTo
 import com.ehviewer.core.source.SourceGalleryDetail
+import com.ehviewer.core.source.SourceId
+import com.hippo.ehviewer.download.source.toDetail
 import com.hippo.ehviewer.gallery.PageLoader
 import com.hippo.ehviewer.image.ImageSource
 import com.hippo.ehviewer.image.PathSource
@@ -46,7 +48,7 @@ class HtmangaPageLoader(
 
     override fun save(index: Int, file: Path): Boolean = runCatching {
         val image = detail.pages.getOrNull(index) ?: return false
-        val source = HtmangaImages.pageFile(galleryId, index, image.primaryUrl)
+        val source = HtmangaImages.resolvePage(galleryId, index, image.primaryUrl)
         if (!source.exists()) return false
         file.delete()
         source sendTo file
@@ -106,7 +108,7 @@ class HtmangaPageLoader(
 
     override fun openSource(index: Int): ImageSource = object : PathSource {
         private val image = detail.pages.getOrNull(index) ?: error("No page $index")
-        override val source: Path = HtmangaImages.pageFile(galleryId, index, image.primaryUrl)
+        override val source: Path = HtmangaImages.resolvePage(galleryId, index, image.primaryUrl)
         override val type: String = HtmangaImages.extensionOf(image.primaryUrl)
         override fun close() = Unit
     }
@@ -118,7 +120,11 @@ suspend inline fun <T> useHtmangaPageLoader(
     startPage: Int,
     crossinline block: suspend (PageLoader) -> T,
 ): T = coroutineScope {
-    val detail = HtmangaRepository.detail(id)
+    // 预热下载目录：之后 openSource 要同步判断这页是不是已经下载过
+    HtmangaDownloads.warm(id)
+    // 下载过的书优先用下载目录里的页表：断网也能进阅读器（签名过期也无所谓，文件都在本地）
+    val detail = HtmangaDownloads.manifest(id)?.toDetail(SourceId.HTMANGA)
+        ?: HtmangaRepository.detail(id)
     require(detail.pages.isNotEmpty()) { "wnacg 这本没有可读的页" }
     block(HtmangaPageLoader(this, detail, startPage))
 }

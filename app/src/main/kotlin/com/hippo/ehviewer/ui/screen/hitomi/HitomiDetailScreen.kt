@@ -41,7 +41,9 @@ import com.ehviewer.core.model.SiteKey
 import com.ehviewer.core.source.SourceGallery
 import com.ehviewer.core.source.SourceGalleryDetail
 import com.ehviewer.core.source.SourceTag
+import com.ehviewer.core.util.launchUI
 import com.hippo.ehviewer.EhDB
+import com.hippo.ehviewer.download.source.sourceGalleryEntity
 import com.hippo.ehviewer.ui.DrawerHandle
 import com.hippo.ehviewer.ui.LocalSnackBarHostState
 import com.hippo.ehviewer.ui.Screen
@@ -49,6 +51,7 @@ import com.hippo.ehviewer.ui.destinations.HitomiDetailScreenDestination
 import com.hippo.ehviewer.ui.destinations.HitomiListScreenDestination
 import com.hippo.ehviewer.ui.destinations.ReaderScreenDestination
 import com.hippo.ehviewer.ui.reader.ReaderScreenArgs
+import com.hippo.ehviewer.ui.startDownload
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
@@ -113,6 +116,14 @@ fun AnimatedVisibilityScope.HitomiDetailScreen(
             onUnsupported = { what ->
                 scope.launch { snackbar.showSnackbar(what) }
             },
+            onDownload = {
+                val entity = sourceGalleryEntity(SiteKey.HITOMI, detail.gallery, detail.pages.size)
+                if (entity == null) {
+                    scope.launch { snackbar.showSnackbar("这本的 id 不是数字，暂时不能下载") }
+                } else {
+                    launchUI { startDownload(false, entity) }
+                }
+            },
             startPage = startPage,
         )
     }
@@ -138,6 +149,7 @@ private fun HitomiDetailContent(
     onTag: (SourceTag) -> Unit,
     onRead: (Int) -> Unit,
     onUnsupported: (String) -> Unit,
+    onDownload: () -> Unit,
     startPage: Int,
 ) {
     val gallery = detail.gallery
@@ -223,7 +235,7 @@ private fun HitomiDetailContent(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 OutlinedButton(
-                    onClick = { onUnsupported("hitomi 这一批还没接下载") },
+                    onClick = onDownload,
                     modifier = Modifier.weight(1f),
                 ) {
                     Text(text = "下載")

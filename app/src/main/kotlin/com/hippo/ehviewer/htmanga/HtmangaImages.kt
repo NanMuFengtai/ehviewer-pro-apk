@@ -30,7 +30,12 @@ object HtmangaImages {
 
     fun localPage(galleryId: String, index: Int, url: String): Path? = pageFile(galleryId, index, url).takeIf { it.exists() }
 
+    /** 下载目录优先，其次阅读缓存。阅读器只认这个。 */
+    fun resolvePage(galleryId: String, index: Int, url: String): Path = HtmangaDownloads.localPage(galleryId, index, url) ?: pageFile(galleryId, index, url)
+
     suspend fun ensure(galleryId: String, index: Int, image: SourceImage): Path = withContext(Dispatchers.IO) {
+        // 正式下载过就直接读下载目录，不再走网络（签名过期也无所谓）
+        HtmangaDownloads.localPage(galleryId, index, image.primaryUrl)?.let { return@withContext it }
         val target = pageFile(galleryId, index, image.primaryUrl)
         if (target.exists()) return@withContext target
         val bytes = download(image)

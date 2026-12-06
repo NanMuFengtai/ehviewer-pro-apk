@@ -47,6 +47,8 @@ import com.ehviewer.core.util.mapNotNull
 import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.client.exception.FatalException
+import com.hippo.ehviewer.download.source.SourceDownloadRunner
+import com.hippo.ehviewer.download.source.SourceDownloaders
 import com.hippo.ehviewer.spider.COMIC_INFO_FILE
 import com.hippo.ehviewer.spider.SpeedTracker
 import com.hippo.ehviewer.spider.SpiderQueen
@@ -110,6 +112,9 @@ object DownloadManager : CoroutineScope {
     private val mDownloadListener get() = listener.get()
     private var mCurrentTask: DownloadInfo? = null
     private var mCurrentSpider: SpiderQueen? = null
+
+    /** 非 E 站的任务走这条（E 站仍然走 [mCurrentSpider]）。 */
+    private var mCurrentRunner: SourceDownloadRunner? = null
     private var spiderListener: TaskListener? = null
 
     private val mutableNotifyFlow = MutableSharedFlow<DownloadInfo>(extraBufferCapacity = 1)
@@ -229,7 +234,18 @@ object DownloadManager : CoroutineScope {
                 }
                 val callback = TaskListener()
                 spiderListener = callback
-                mCurrentSpider = SpiderQueen.obtainSpiderQueen(info, SpiderQueen.MODE_DOWNLOAD, callback)
+                val sourceDownloader = SourceDownloaders.forSiteOrNull(info.site)
+                if (sourceDownloader != null) {
+                    // 非 E 站：不走 SpiderQueen（它的 sQueenMap 只按 gid 索引，两站同 gid 会互相踩）
+                    mCurrentRunner = SourceDownloadRunner(
+                        info = info,
+                        downloader = sourceDownloader,
+                        listener = callback,
+                        kind = SourceDownloadRunner.kindOf(info.site),
+                    ).also { it.start(this) }
+                } else {
+                    mCurrentSpider = SpiderQueen.obtainSpiderQueen(info, SpiderQueen.MODE_DOWNLOAD, callback)
+                }
                 // Update in DB
                 saveStates(listOf(info))
                 // Start speed count
@@ -569,6 +585,10 @@ object DownloadManager : CoroutineScope {
             spiderListener?.let(spider::removeOnSpiderListener)
             SpiderQueen.releaseSpiderQueen(spider, SpiderQueen.MODE_DOWNLOAD)
         }
+        mCurrentRunner?.let { runner ->
+            mCurrentRunner = null
+            runner.stop()
+        }
         mCurrentTask = null
         mCurrentSpider = null
         spiderListener = null
@@ -813,6 +833,10 @@ object DownloadManager : CoroutineScope {
 
     private suspend fun finishCurrent(finished: Int, downloaded: Int, total: Int, failed: Boolean) {
         mSpeedReminder.onFinish()
+        mCurrentRunner?.let { runner ->
+            mCurrentRunner = null
+            runner.stop()
+        }
         mCurrentSpider?.let { spider ->
             mCurrentSpider = null
             spiderListener?.let(spider::removeOnSpiderListener)

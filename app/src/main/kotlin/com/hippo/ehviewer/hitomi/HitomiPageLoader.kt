@@ -1,13 +1,14 @@
 package com.hippo.ehviewer.hitomi
 
-import com.ehviewer.core.database.model.GalleryEntity
 import com.ehviewer.core.files.delete
 import com.ehviewer.core.files.exists
 import com.ehviewer.core.files.sendTo
-import com.ehviewer.core.model.GalleryInfo.Companion.NOT_FAVORITED
 import com.ehviewer.core.model.SiteKey
 import com.ehviewer.core.source.SourceGalleryDetail
+import com.ehviewer.core.source.SourceId
 import com.hippo.ehviewer.EhDB
+import com.hippo.ehviewer.download.source.sourceGalleryEntity
+import com.hippo.ehviewer.download.source.toDetail
 import com.hippo.ehviewer.gallery.PageLoader
 import com.hippo.ehviewer.image.ImageSource
 import com.hippo.ehviewer.image.PathSource
@@ -63,10 +64,12 @@ class HitomiPageLoader(
      */
     override fun saveReadProgress(index: Int) {
         val gid = galleryId.toLongOrNull() ?: return
+        // PROGRESS 的外键要求 GALLERIES 里先有这一行（最小元数据，转换器与下载共用）
+        val row = sourceGalleryEntity(SiteKey.HITOMI, detail.gallery, detail.pages.size) ?: return
         launchProgressWrite {
             runCatching {
                 if (!EhDB.syncGalleryExists(SiteKey.HITOMI, gid)) {
-                    EhDB.putGalleryInfo(galleryRow(gid))
+                    EhDB.putGalleryInfo(row)
                 }
                 EhDB.putReadProgress(SiteKey.HITOMI, gid, index)
             }.onFailure {
@@ -75,26 +78,8 @@ class HitomiPageLoader(
         }
     }
 
-    /** PROGRESS 外键需要的最小 GALLERIES 行；标题/页数在重新读这本时还能用上。 */
-    private fun galleryRow(gid: Long) = GalleryEntity(
-        gid = gid,
-        token = galleryId,
-        title = detail.gallery.title.ifBlank { "hitomi #$gid" },
-        titleJpn = null,
-        thumbKey = null,
-        category = 0,
-        posted = null,
-        uploader = null,
-        rating = 0f,
-        simpleTags = null,
-        pages = detail.pages.size,
-        simpleLanguage = null,
-        favoriteSlot = NOT_FAVORITED,
-        site = SiteKey.HITOMI,
-    )
-
     override fun save(index: Int, file: Path): Boolean = runCatching {
-        val source = HitomiImages.pageFile(galleryId, index)
+        val source = HitomiImages.resolvePage(galleryId, index)
         if (!source.exists()) return false
         file.delete()
         source sendTo file
@@ -153,7 +138,7 @@ class HitomiPageLoader(
     }
 
     override fun openSource(index: Int): ImageSource = object : PathSource {
-        override val source = HitomiImages.pageFile(galleryId, index)
+        override val source = HitomiImages.resolvePage(galleryId, index)
         override val type = "webp"
         override fun close() = Unit
     }
@@ -165,7 +150,11 @@ suspend inline fun <T> useHitomiPageLoader(
     startPage: Int,
     crossinline block: suspend (PageLoader) -> T,
 ): T = coroutineScope {
-    val detail = HitomiRepository.detail(id)
+    // 预热下载目录：之后 openSource 要同步判断「这页是不是已经下载过」
+    HitomiDownloads.warm(id)
+    // 下载过的书优先用下载目录里的页表：断网也能进阅读器
+    val detail = HitomiDownloads.manifest(id)?.toDetail(SourceId.HITOMI)
+        ?: HitomiRepository.detail(id)
     require(detail.pages.isNotEmpty()) { "hitomi 这本没有可读的页" }
     block(HitomiPageLoader(this, detail, startPage))
 }
