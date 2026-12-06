@@ -8,6 +8,7 @@ enum class Site(val label: String, val accent: Color, val hasToken: Boolean) {
     NHENTAI("N站", Color(0xFFE0678A), false),
     HITOMI("H站", Color(0xFF4C9FD0), false),
     JMCOMIC("禁漫", Color(0xFF7D6BD6), false),
+    HTMANGA("绅漫", Color(0xFF2FA4A0), false),
 }
 
 /** 列表里的一条，各站统一成同一个形状给 UI 用。 */

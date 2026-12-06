@@ -3,6 +3,8 @@ package com.hippo.ehviewer.ios.source
 import com.ehviewer.core.source.SourceHttp
 import com.ehviewer.core.source.SourceId
 import com.ehviewer.core.source.hitomi.HitomiSource
+import com.ehviewer.core.source.htmanga.HtmangaEndpoints
+import com.ehviewer.core.source.htmanga.HtmangaSource
 import com.hippo.ehviewer.ios.net.DarwinSourceHttp
 import com.hippo.ehviewer.ios.net.DiagLog
 import com.hippo.ehviewer.ios.net.LoggingSourceHttp
@@ -26,15 +28,29 @@ object IosSources {
         if (CoreSources.has(SourceId.HITOMI)) return
         DiagLog.append("[app] start hitomi install")
         installHitomi()
+        installHtmanga()
     }
 
     /**
-     * 重建 hitomi 源。设置里改了域名/语言之后要调一次，
-     * 否则 [HitomiSource] 里缓存的域名兜底和默认语言还是旧值。
+     * 重建所有源。设置里改了域名/语言之后要调一次，
+     * 否则构造时快照进去的兜底域名和默认语言还是旧值。
      */
     fun reinstall() {
         CoreSources.uninstall(SourceId.HITOMI)
+        CoreSources.uninstall(SourceId.HTMANGA)
         installHitomi()
+        installHtmanga()
+    }
+
+    /** 绅士漫画（wnacg）：HTML 抓取，域名可配（备用镜像），默认用 core 里的主站。 */
+    private fun installHtmanga() {
+        CoreSources.install(
+            HtmangaSource(
+                http = http,
+                baseUrl = Prefs.getString("htmanga.domain")?.takeIf { it.isNotBlank() }
+                    ?: HtmangaEndpoints.DEFAULT_BASE_URL,
+            ),
+        )
     }
 
     private fun installHitomi() {

@@ -116,6 +116,10 @@ jobs:
           shoot nh-related nh-related 45
           # hitomi 详情的相关推荐（core 的 relatedIds → 逐个取详情）
           shoot hitomi-related hitomi-related 50
+          # 绅士漫画：列表 / 详情 / 阅读器
+          shoot htmanga htmanga-list 45
+          shoot htmanga-detail htmanga-detail 50
+          shoot htmanga-read htmanga-read 55
 
           # 双页：同一路由跑两次，第二次应停在同一屏（进度对齐）
           shoot hitomi-read-2page hitomi-2page 45

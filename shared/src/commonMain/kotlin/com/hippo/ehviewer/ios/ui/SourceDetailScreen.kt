@@ -84,10 +84,10 @@ fun SourceDetailScreen(
         loading = false
     }
 
-    // hitomi 相关推荐：等详情就绪再拉（relatedIds → 逐个 galleries/{id}.js），失败静默隐藏
-    LaunchedEffect(detail) {
+    // 相关推荐：目前只有 hitomi 有（core 的 relatedIds）；绅士漫画等源跳过
+    LaunchedEffect(detail, sourceId) {
         val d = detail ?: return@LaunchedEffect
-        related = IosRelated.loadHitomi(d)
+        related = if (sourceId == SourceId.HITOMI) IosRelated.loadHitomi(d) else emptyList()
     }
 
     val gallery = detail?.gallery
