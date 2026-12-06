@@ -1,6 +1,7 @@
 # iOS 下载 UI（M2）
 
-状态：**已实现**（2026-12-06，分支 `feat/ios-download-m1`，基于 main `7f9f9bb`）。
+状态：**已实现**（2026-12-07，分支 `feat/ios-download-m1`，基于 main `eb55b06`）。
+下载契约已改用 **core/common 的 `com.ehviewer.core.download`**（见 §2.1）。
 M1（取页/落盘/状态/pages.json/本地优先）见 `docs/IOS-DOWNLOAD-M1.md`；本文只写 M2 的界面。
 
 ---
@@ -14,6 +15,23 @@ M1（取页/落盘/状态/pages.json/本地优先）见 `docs/IOS-DOWNLOAD-M1.md
 | 下载页 | `DownloadsScreen`：标题、`状态 x/y`、百分比、进度条、暂停/继续/删除；点卡片进详情（返回回下载页） |
 | 状态校正 | 启动 `markInterruptedAsPaused()`；打开下载页 `reconcileRunning()`（状态是「下载中」但引擎没跑 → 改「已暂停」） |
 | 后台 | `BackgroundTask`（`beginBackgroundTask`）包住整次下载，只争几十秒宽限期；到期记日志，回前台自动续 |
+
+## 2.1 下载契约改用 core（`eb55b06` 之后）
+
+| 以前（M1） | 现在 |
+|---|---|
+| iOS 自己把 `SourceImage` 映射成 url/headers/ext | 用 core 的 `DownloadPage(url, headers, ext)` + `extension()`（扩展名规则只有一份） |
+| 单话直接写书名目录 | `ChapterLayout.relativeDir` 算子目录：单话不建子目录、多话 `01-…`/`02-…`（补零规则在 core 里） |
+| 清单没有章节 | `pages.json` 的 `chapterId`（可选，v1 不变）；阅读器还原多话目录时**先按 chapterId 排，缺了按子目录名排** |
+| 页数/结构来源 | `DownloadPlan.totalPages`；失败重拉时用 `sameShape` 对比，结构变了就不采用 |
+
+**取页器注册表不需要照搬**：Android 的 `SourceDownloaders` 留在 app（JVM `ConcurrentHashMap`），
+iOS 这边源的装配本来就在 `CoreSources` + `IosSources` 里，直接调 core 的 `Source.detail`
+就行，没必要再包一层注册表。等 iOS 接上 picacg 之后，`IosDownloader` 里按 `chapter` 循环拼多个
+`ChapterPlan` 即可，目录/清单/断点/重试都不用动。
+
+**E 站仍是例外**：Android 用 `SourceDownloaders.forSiteOrNull` 让 E 站落到 SpiderQueen，
+iOS 没有 SpiderQueen，也不提供 E 站下载（详情页不显示下载区）。
 
 ## 2. 为什么有些地方"看起来能点其实没有"
 
@@ -34,6 +52,17 @@ M1（取页/落盘/状态/pages.json/本地优先）见 `docs/IOS-DOWNLOAD-M1.md
 下载页的列表是 1 秒刷一次（条目少）。
 
 ## 5. 冒烟
+
+**实拍**（`run 47668154430` SUCCESS，`ALIVE=29 / GONE=0 / UNKNOWN=0`，产物 `out/m2/`）：
+
+| 截图 | 结果 |
+|---|---|
+| `downloads-page.png` | 「下载（1）」：ISH BARBARIA、`已完成 6/6`、100% 满条、删除按钮、底部「离开 App 会暂停，回来自动继续」 |
+| `downloads-paused.png` | 摆成暂停态：`已暂停 3/6`、50% 半条、继续 + 删除 |
+| `hitomi-dl-detail.png` | 详情页下载区：继续 + `已暂停 3/6` + 进度条，同屏还有收藏 / 开始阅读 / 相关推荐（状态和下载页是同一个） |
+| `hitomi-read-local.png` / `hitomi-net-offline.png` | M1 的探针证据仍然成立（426 KB 有图 / 96 KB 空白） |
+
+磁盘上仍是 `downloads/hitomi/4383139-ISH BARBARIA/00000001..6.webp + pages.json`。
 
 | 路由 | 看什么 |
 |---|---|
