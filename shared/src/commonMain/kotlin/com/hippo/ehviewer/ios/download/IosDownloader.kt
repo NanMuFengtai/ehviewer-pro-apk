@@ -8,6 +8,7 @@ import com.ehviewer.core.download.extension
 import com.ehviewer.core.download.normalizeExtension
 import com.ehviewer.core.source.SourceId
 import com.ehviewer.core.source.SourceImage
+import com.ehviewer.core.source.picacg.PicacgFake
 import com.hippo.ehviewer.ios.net.AppHttp
 import com.hippo.ehviewer.ios.net.IosLog
 import com.hippo.ehviewer.ios.source.CoreSources
@@ -289,6 +290,17 @@ object IosDownloader {
 
     /** 一页：3 次尝试，退避 1s / 3s；成功写成 `.part` 再原子改名。 */
     private suspend fun fetchToFile(page: DownloadPage, target: Path): Boolean {
+        // picacg 假数据：地址是 fake-image:，不是 http(s)，直接写端内生成的 PNG。
+        // 这条只会在 `PicacgFake` 的假数据模式下出现，真实源永远走网络。
+        if (PicacgFake.isFakeImage(page.url)) {
+            return runCatching {
+                val fs = FileSystem.SYSTEM
+                val tmp = (target.parent ?: target) / (target.name + ".part")
+                fs.write(tmp) { write(IosFakeImage.png(page.url)) }
+                fs.atomicMove(tmp, target)
+                true
+            }.getOrElse { false }
+        }
         var lastError: String? = null
         for (attempt in 0 until 3) {
             try {

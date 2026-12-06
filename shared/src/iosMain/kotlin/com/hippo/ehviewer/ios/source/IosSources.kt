@@ -58,8 +58,11 @@ object IosSources {
      * 冒烟：`DSH_SMOKE_ROUTE=picacg*` 时用 core 的 `PicacgFake`（登录态也是假的），
      * 这样没账号也能验列表/详情/章节/多话下载。
      */
-    private fun smokePicacgFake(): Boolean =
-        getenv("DSH_SMOKE_ROUTE")?.toKString()?.trim()?.startsWith("picacg") == true
+    private fun smokePicacgFake(): Boolean {
+        val route = getenv("DSH_SMOKE_ROUTE")?.toKString()?.trim() ?: return false
+        // `picacg-gate` 故意用真源（未登录），验登录闸门
+        return route.startsWith("picacg") && route != "picacg-gate"
+    }
 
     /**
      * 重建所有源。设置里改了域名/语言之后要调一次，

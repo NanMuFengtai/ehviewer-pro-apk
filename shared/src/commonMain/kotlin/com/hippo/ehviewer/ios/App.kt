@@ -63,6 +63,7 @@ import coil3.compose.setSingletonImageLoaderFactory
 import coil3.network.ktor3.KtorNetworkFetcherFactory
 import coil3.request.crossfade
 import com.ehviewer.core.source.QueryMode
+import com.ehviewer.core.source.picacg.PicacgId
 import com.ehviewer.core.source.SourceId
 import com.ehviewer.core.source.SourceQuery
 import com.ehviewer.core.source.search.QueryMapping
@@ -98,6 +99,7 @@ import com.hippo.ehviewer.ios.ui.PageRef
 import com.hippo.ehviewer.ios.ui.ReaderPrefs
 import com.hippo.ehviewer.ios.ui.ReaderScreen
 import com.hippo.ehviewer.ios.ui.ResearchNoticeBar
+import com.hippo.ehviewer.ios.ui.FakeImageFetcher
 import com.hippo.ehviewer.ios.ui.ResearchSheet
 import com.hippo.ehviewer.ios.ui.SettingsScreen
 import com.hippo.ehviewer.ios.ui.SourceDetailScreen
@@ -216,6 +218,8 @@ fun App() {
         val offline = smokeOffline()
         val builder = ImageLoader.Builder(context)
             .components {
+                // picacg 假数据的 fake-image: 地址（不是 http，Ktor 取不到）
+                add(FakeImageFetcher.Factory())
                 if (!offline) add(KtorNetworkFetcherFactory())
             }
             .crossfade(true)
@@ -505,6 +509,83 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
             chapterIndex = index,
             chapterTitles = chapters.map { it.title },
         )
+    }
+
+    // DSH_SMOKE_ROUTE=picacg-*：哔咔。列表/详情/阅读/下载全走 core 的 `PicacgFake`
+    // （不需要账号），gate 故意用真源验登录闸门。
+    LaunchedEffect(route) {
+        if (route == null || !route.startsWith("picacg")) return@LaunchedEffect
+        site = Site.PICACG
+        navIndex = 0
+        screen = Screen.Main
+        // gate：未登录进列表，应该看到「哔咔需要登录后才能浏览」；list：假数据 6 本
+        if (route == "picacg-gate" || route == "picacg-list") return@LaunchedEffect
+
+        val page = runCatching {
+            CoreSources.list(
+                SourceId.PICACG,
+                SourceQuery(mode = QueryMode.LATEST, page = 0, pageSize = 20),
+            )
+        }.getOrNull()
+        val first = page?.galleries?.firstOrNull()
+        if (first == null) {
+            IosLog.append("[smoke] picacg list failed route=$route")
+            return@LaunchedEffect
+        }
+        IosLog.append("[smoke] picacg list=${page.galleries.size} first=${first.id} ${first.title}")
+        val gid = runCatching { PicacgId.toLongGid(first.id) }.getOrDefault(0L)
+
+        when (route) {
+            "picacg-detail" -> screen = Screen.Detail(Site.PICACG, gid, first.id, first.title)
+
+            "picacg-read", "picacg-chapter" -> {
+                val chapter = if (route == "picacg-chapter") "2" else null
+                val d = runCatching {
+                    CoreSources.detail(SourceId.PICACG, first.id, chapter, includeRelated = false)
+                }.getOrNull() ?: return@LaunchedEffect
+                val refs = d.pages.map { img ->
+                    PageRef(url = img.primaryUrl, width = img.width, height = img.height, headers = img.headers)
+                }
+                IosLog.append(
+                    "[smoke] picacg read chapter=${chapter ?: "1"} pages=${refs.size} chapters=${d.chapters.size}",
+                )
+                screen = Screen.Reader(
+                    site = Site.PICACG,
+                    id = gid,
+                    title = d.gallery.title,
+                    pages = refs,
+                    chapterIndex = if (chapter == "2") 1 else 0,
+                    chapterTitles = d.chapters.map { it.title },
+                    token = first.id,
+                )
+            }
+
+            "picacg-download" -> {
+                // 每轮从干净目录跑：2 话 × 12 页，假图直接写盘（不走网络）
+                DownloadStore.remove(Site.PICACG, first.id)
+                val state = IosDownloader.download(Site.PICACG, SourceId.PICACG, first.id)
+                val chapters = DownloadStore.chapters(Site.PICACG, first.id)
+                IosLog.append(
+                    "[smoke] picacg download $state chapters=${chapters.size} " +
+                        "dirs=${chapters.joinToString(",") { it.dir.name }} " +
+                        "chapterIds=${chapters.joinToString(",") { it.manifest.chapterId ?: "null" }}",
+                )
+                // 下完直接读本地第一话：章节行应显示「共 2 話」，证明下载目录 + 清单能被阅读器接上
+                val refs = chapterReaderPages(Site.PICACG, first.id, 0)
+                screen = if (refs != null) {
+                    Screen.Reader(
+                        site = Site.PICACG,
+                        id = gid,
+                        title = DownloadStore.titleOf(Site.PICACG, first.id),
+                        pages = refs,
+                        chapterTitles = chapters.map { it.manifest.title },
+                        token = first.id,
+                    )
+                } else {
+                    Screen.Downloads(Site.PICACG)
+                }
+            }
+        }
     }
 
     // DSH_SMOKE_ROUTE=nh-related：取 nhentai 热门第一本进详情，验「相关推荐」那一行
