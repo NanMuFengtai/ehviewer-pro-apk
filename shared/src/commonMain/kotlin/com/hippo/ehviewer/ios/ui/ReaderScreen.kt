@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ehviewer.core.reader.AutoPageController
 import com.ehviewer.core.reader.TwoPagePager
+import com.hippo.ehviewer.ios.download.DownloadStore
 import com.hippo.ehviewer.ios.source.ReadProgress
 import com.hippo.ehviewer.ios.source.Site
 import kotlinx.coroutines.delay
@@ -57,8 +58,15 @@ fun ReaderScreen(
     site: Site,
     galleryId: Long,
     title: String,
-    pages: List<PageRef>,
+    pageRefs: List<PageRef>,
     onBack: () -> Unit,
+    /**
+     * 是否优先读下载目录里的本地文件（默认 true）。
+     *
+     * 只有冒烟的「离线对照组」会传 false：那一路故意不带本地路径、只能走网络，
+     * 用来证明断网时「能出图」确实是本地文件的功劳，而不是 Coil 缓存或别的兜底。
+     */
+    allowLocalFiles: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     // ---------- 设置（改了立刻写回 Prefs） ----------
@@ -77,6 +85,15 @@ fun ReaderScreen(
     var hint by remember { mutableStateOf<String?>(null) }
 
     val vertical = !horizontal
+    // 本地优先：这本已经下载完就直接读盘（离线也能看），没下完的一页不改、照旧走网络
+    val pages = remember(pageRefs, site, galleryId, allowLocalFiles) {
+        val local = if (allowLocalFiles) DownloadStore.localPages(site, galleryId.toString()) else null
+        if (local == null || local.size != pageRefs.size) {
+            pageRefs
+        } else {
+            pageRefs.mapIndexed { index, ref -> ref.copy(localPath = local[index]) }
+        }
+    }
     // 纵向连续滚动不支持双页（和 Android 一致：退回单页）
     val twoPageActive = twoPage && !vertical
     val pager = remember(pages.size, twoPageActive, twoPageReversed) {

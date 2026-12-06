@@ -20,3 +20,6 @@ actual fun installedSourceIds(): List<String> = CoreSources.ids().map { it.key }
  */
 @OptIn(ExperimentalForeignApi::class)
 actual fun smokeRoute(): String? = getenv("DSH_SMOKE_ROUTE")?.toKString()?.trim()?.takeIf { it.isNotEmpty() }
+
+@OptIn(ExperimentalForeignApi::class)
+actual fun smokeOffline(): Boolean = getenv("DSH_SMOKE_OFFLINE")?.toKString()?.trim() == "1"

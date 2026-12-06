@@ -195,6 +195,14 @@ fun SourceDetailScreen(
                             TagSection(tagGroups, onTagClick)
                         }
 
+                        // 下载（M2）：core 的源才有取页器，E 站/禁漫/ nhentai 不显示
+                        DownloadActionBar(
+                            sourceId = sourceId,
+                            site = site,
+                            galleryId = galleryIdText,
+                            title = title,
+                        )
+
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,

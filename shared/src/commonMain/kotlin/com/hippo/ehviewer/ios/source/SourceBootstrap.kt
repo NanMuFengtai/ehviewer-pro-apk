@@ -25,3 +25,12 @@ expect fun installedSourceIds(): List<String>
  * `hitomi-detail` 直接进 4380650 的详情页。这样 runner 不需要模拟点击就能截到目标页面。
  */
 expect fun smokeRoute(): String?
+
+/**
+ * 冒烟专用离线开关：`DSH_SMOKE_OFFLINE=1` 时为 true（正式包恒 false）。
+ *
+ * 只拦 core 的 HTTP 还不够——图片走的是 Coil 自己的网络栈和磁盘缓存，
+ * 所以 [App] 里在离线时会把 Coil 的网络 fetcher 和缓存都关掉，
+ * 这样「页面还能显示」就只能是读了本地文件。
+ */
+expect fun smokeOffline(): Boolean

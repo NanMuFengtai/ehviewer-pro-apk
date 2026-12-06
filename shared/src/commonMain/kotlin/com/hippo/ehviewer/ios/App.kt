@@ -24,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
@@ -66,17 +67,24 @@ import com.ehviewer.core.source.SourceId
 import com.ehviewer.core.source.SourceQuery
 import com.ehviewer.core.source.search.QueryMapping
 import com.ehviewer.core.source.search.ResearchSource
+import com.hippo.ehviewer.ios.download.DownloadState
+import com.hippo.ehviewer.ios.download.DownloadStore
+import com.hippo.ehviewer.ios.download.IosDownloader
+import com.hippo.ehviewer.ios.download.PagesManifest
+import com.hippo.ehviewer.ios.net.IosLog
 import com.hippo.ehviewer.ios.source.CoreSources
 import com.hippo.ehviewer.ios.source.NhentaiApi
 import com.hippo.ehviewer.ios.source.ReadProgress
 import com.hippo.ehviewer.ios.source.Site
 import com.hippo.ehviewer.ios.source.installPlatformSources
+import com.hippo.ehviewer.ios.source.smokeOffline
 import com.hippo.ehviewer.ios.source.smokeRoute
 import com.hippo.ehviewer.ios.source.toResearchSource
 import com.hippo.ehviewer.ios.store.Account
 import com.hippo.ehviewer.ios.store.LocalFavoritesStore
 import com.hippo.ehviewer.ios.store.Prefs
 import com.hippo.ehviewer.ios.ui.DetailScreen
+import com.hippo.ehviewer.ios.ui.DownloadsScreen
 import com.hippo.ehviewer.ios.ui.GalleryListPage
 import com.hippo.ehviewer.ios.ui.HistoryScreen
 import com.hippo.ehviewer.ios.ui.ListMode
@@ -108,6 +116,9 @@ sealed interface Screen {
 
     /** 本地收藏。按当前站点隔离，和 Android 的本地收藏一致。 */
     data class LocalFavorites(val site: Site) : Screen
+
+    /** 下载页。五站共用、按当前站点隔离。 */
+    data class Downloads(val site: Site) : Screen
 }
 
 private data class NavEntry(val label: String, val icon: ImageVector)
@@ -118,6 +129,7 @@ private fun navItemsOf(site: Site): List<NavEntry> = when (site) {
         NavEntry("主页", Icons.Default.Home),
         NavEntry("收藏", Icons.Default.Favorite),
         NavEntry("本地收藏", Icons.Default.FavoriteBorder),
+        NavEntry("下载", Icons.Default.Download),
         NavEntry("历史", Icons.Default.History),
         NavEntry("设置", Icons.Default.Settings),
     )
@@ -127,6 +139,7 @@ private fun navItemsOf(site: Site): List<NavEntry> = when (site) {
         NavEntry("热门", Icons.Default.Whatshot),
         NavEntry("收藏", Icons.Default.Favorite),
         NavEntry("本地收藏", Icons.Default.FavoriteBorder),
+        NavEntry("下载", Icons.Default.Download),
         NavEntry("历史", Icons.Default.History),
         NavEntry("设置", Icons.Default.Settings),
     )
@@ -136,6 +149,7 @@ private fun navItemsOf(site: Site): List<NavEntry> = when (site) {
         NavEntry("主页", Icons.Default.Home),
         NavEntry("热门", Icons.Default.Whatshot),
         NavEntry("本地收藏", Icons.Default.FavoriteBorder),
+        NavEntry("下载", Icons.Default.Download),
         NavEntry("历史", Icons.Default.History),
         NavEntry("设置", Icons.Default.Settings),
     )
@@ -144,6 +158,7 @@ private fun navItemsOf(site: Site): List<NavEntry> = when (site) {
         NavEntry("主页", Icons.Default.Home),
         NavEntry("收藏", Icons.Default.Favorite),
         NavEntry("本地收藏", Icons.Default.FavoriteBorder),
+        NavEntry("下载", Icons.Default.Download),
         NavEntry("历史", Icons.Default.History),
         NavEntry("设置", Icons.Default.Settings),
     )
@@ -152,6 +167,7 @@ private fun navItemsOf(site: Site): List<NavEntry> = when (site) {
     Site.HTMANGA -> listOf(
         NavEntry("主页", Icons.Default.Home),
         NavEntry("本地收藏", Icons.Default.FavoriteBorder),
+        NavEntry("下载", Icons.Default.Download),
         NavEntry("历史", Icons.Default.History),
         NavEntry("设置", Icons.Default.Settings),
     )
@@ -162,12 +178,24 @@ fun App() {
     Account.load()
     // 把 core 的源装进 iOS（传输层是 Ktor Darwin），必须在任何列表请求之前
     installPlatformSources()
+    // 上次被系统杀掉时状态会停在「下载中」，开 App 先统一改成「已暂停」
+    DownloadStore.markInterruptedAsPaused()
+    // 冒烟排查用：把开关状态写进诊断日志（正式包 DSH_DIAG 不开，不留痕迹）
+    IosLog.append("[smoke] offline=${smokeOffline()}")
 
     setSingletonImageLoaderFactory { context ->
-        ImageLoader.Builder(context)
-            .components { add(KtorNetworkFetcherFactory()) }
+        // 冒烟断网模式：不发网络请求、也不许用 Coil 自己的磁盘/内存缓存。
+        // 这样「页面还能显示」就只可能是读了下载目录里的本地文件（`PageRef.localPath`）。
+        val offline = smokeOffline()
+        val builder = ImageLoader.Builder(context)
+            .components {
+                if (!offline) add(KtorNetworkFetcherFactory())
+            }
             .crossfade(true)
-            .build()
+        if (offline) {
+            builder.memoryCache(null).diskCache(null)
+        }
+        builder.build()
     }
 
     var dark by remember { mutableStateOf(Prefs.getString("theme.dark") == "1") }
@@ -345,6 +373,60 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
         }
     }
 
+    // DSH_SMOKE_ROUTE=download-hitomi：M1 还没有下载 UI，直接调引擎把 4383139（6 页）下下来，
+    // 然后进阅读器截图。文件清单由 workflow 在产物里列（Application Support 不在 Documents 里）。
+    LaunchedEffect(route) {
+        if (route != "download-hitomi") return@LaunchedEffect
+        // 每轮从干净状态跑，避免上一轮的断点让「下完 6 页」看起来像没下
+        DownloadStore.remove(Site.HITOMI, "4383139")
+        IosDownloader.download(Site.HITOMI, SourceId.HITOMI, "4383139")
+        val refs = localReaderPages(Site.HITOMI, "4383139")
+        if (refs != null) {
+            screen = Screen.Reader(Site.HITOMI, 4383139L, DownloadStore.titleOf(Site.HITOMI, "4383139"), refs)
+        }
+    }
+
+    // DSH_SMOKE_ROUTE=hitomi-read-local：页表从下载目录的 pages.json 还原，每页带 localPath，
+    // 并且**把 URL 换成不可解析的探针地址** —— 图还能出来就只能是本地文件的功劳。
+    LaunchedEffect(route) {
+        if (route != "hitomi-read-local") return@LaunchedEffect
+        val refs = localReaderPages(Site.HITOMI, "4383139", withLocalPath = true, probeUrls = true)
+            ?: return@LaunchedEffect
+        screen = Screen.Reader(Site.HITOMI, 4383139L, DownloadStore.titleOf(Site.HITOMI, "4383139"), refs)
+    }
+
+    // DSH_SMOKE_ROUTE=hitomi-net-offline：对照组。同样的探针 URL、同样的页表，
+    // 但既不带 localPath 也不许读本地（allowLocalFiles=false）→ 必须报错。
+    LaunchedEffect(route) {
+        if (route != "hitomi-net-offline") return@LaunchedEffect
+        val refs = localReaderPages(Site.HITOMI, "4383139", withLocalPath = false, probeUrls = true)
+            ?: return@LaunchedEffect
+        screen = Screen.Reader(Site.HITOMI, 4383139L, DownloadStore.titleOf(Site.HITOMI, "4383139"), refs)
+    }
+
+    // M2：下载页 / 详情页下载区。三条都先确保 4383139 已下载（同一安装里前面路由可能已经下过）。
+    LaunchedEffect(route) {
+        if (route != "downloads-page" && route != "downloads-paused" && route != "hitomi-dl-detail") {
+            return@LaunchedEffect
+        }
+        ensureSmokeDownload()
+        if (route == "downloads-paused") {
+            // 只截图用：把状态摆成「暂停在第 3/6 页」，验暂停态的按钮和进度条
+            DownloadStore.setState(Site.HITOMI, SMOKE_DOWNLOAD_ID, DownloadState.PAUSED)
+            DownloadStore.setProgress(Site.HITOMI, SMOKE_DOWNLOAD_ID, 3, 6)
+        }
+        screen = if (route == "hitomi-dl-detail") {
+            Screen.Detail(
+                Site.HITOMI,
+                SMOKE_DOWNLOAD_ID.toLong(),
+                SMOKE_DOWNLOAD_ID,
+                DownloadStore.titleOf(Site.HITOMI, SMOKE_DOWNLOAD_ID),
+            )
+        } else {
+            Screen.Downloads(Site.HITOMI)
+        }
+    }
+
     // DSH_SMOKE_ROUTE=nh-related：取 nhentai 热门第一本进详情，验「相关推荐」那一行
     // （nhentai 不需要登录，runner 上能直接跑；E 站要能访问 e-hentai.org 才验得到）
     LaunchedEffect(route) {
@@ -433,7 +515,8 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                     screen = Screen.Detail(si, id, token, title)
                 },
                 autoScrollToRelated = route == "hitomi-related" || route == "htmanga-related" ||
-                    route == "hitomi-resume" || route == "hitomi-fav" || route == "hitomi-unfav",
+                    route == "hitomi-resume" || route == "hitomi-fav" || route == "hitomi-unfav" ||
+                    route == "hitomi-dl-detail",
                 modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
             )
         } else {
@@ -472,7 +555,9 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
             site = s.site,
             galleryId = s.id,
             title = s.title,
-            pages = s.pages,
+            pageRefs = s.pages,
+            // 离线对照组：不许读本地文件，只能走网络（断了就该报错）
+            allowLocalFiles = route != "hitomi-net-offline",
             // 返回详情（进阅读器前记了父页面）；从冒烟直接进阅读器时回主列表
             onBack = {
                 screen = readerParent ?: Screen.Main
@@ -499,6 +584,17 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
             site = s.site,
             onBack = { screen = Screen.Main },
             onOpen = { si, id, token, title ->
+                detailParent = s
+                screen = Screen.Detail(si, id, token, title)
+            },
+            modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
+        )
+
+        is Screen.Downloads -> DownloadsScreen(
+            site = s.site,
+            onBack = { screen = Screen.Main },
+            onOpen = { si, id, token, title ->
+                // 从下载页进详情：返回回下载页（和收藏页同一套 detailParent）
                 detailParent = s
                 screen = Screen.Detail(si, id, token, title)
             },
@@ -537,6 +633,7 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                                     "历史" -> screen = Screen.History
                                     "设置" -> screen = Screen.Settings
                                     "本地收藏" -> screen = Screen.LocalFavorites(site)
+                                    "下载" -> screen = Screen.Downloads(site)
                                     else -> navIndex = index
                                 }
                             },
@@ -714,6 +811,43 @@ private fun SiteCapsule(
 // 搜索请求通过这两个全局状态从详情页传回列表页
 private var searchSeq by mutableStateOf(0)
 private var searchRequest by mutableStateOf("")
+
+/** 冒烟用的那本：ISH BARBARIA，6 页，直链，最适合验下载。 */
+private const val SMOKE_DOWNLOAD_ID = "4383139"
+
+/** 冒烟：确保那本已经下完（同一安装里前面路由可能已经下过，靠断点扫描跳过）。 */
+private suspend fun ensureSmokeDownload(): Boolean {
+    if (DownloadStore.localPages(Site.HITOMI, SMOKE_DOWNLOAD_ID) != null) return true
+    return IosDownloader.download(Site.HITOMI, SourceId.HITOMI, SMOKE_DOWNLOAD_ID) ==
+        DownloadState.FINISHED
+}
+
+/**
+ * 冒烟用：不联网，从下载目录里的 `pages.json` 还原阅读器页表。
+ *
+ * [withLocalPath] = true 时每页带本地路径（阅读器读盘）。
+ * [probeUrls] = true 时把每页的 URL 换成**不可解析的探针地址**（`invalid.invalid`）：
+ * 这样「页面能显示」就只可能是读了本地文件，不依赖任何网络开关或 Coil 缓存状态。
+ */
+private fun localReaderPages(
+    site: Site,
+    galleryId: String,
+    withLocalPath: Boolean = true,
+    probeUrls: Boolean = false,
+): List<PageRef>? {
+    val dir = DownloadStore.dirPathOf(site, galleryId) ?: return null
+    val manifest = PagesManifest.read(dir) ?: return null
+    val paths = if (withLocalPath) DownloadStore.localPages(site, galleryId) else null
+    return manifest.pages.mapIndexed { index, page ->
+        PageRef(
+            url = if (probeUrls) "https://invalid.invalid/probe-$index.webp" else page.url,
+            width = 0,
+            height = 0,
+            headers = if (probeUrls) emptyMap() else page.headers,
+            localPath = paths?.getOrNull(index),
+        )
+    }
+}
 
 /**
  * 抽屉顶部插画。Android 用的是一张低多边形熊猫 webp，这里用 Canvas 按同样的构图
