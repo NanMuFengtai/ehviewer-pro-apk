@@ -201,7 +201,7 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                 // 开局落在第 2 屏才能截到「一屏两页」。
                 // 只在没存过时预置 —— 第二次启动读的是阅读器写回的进度，这才算验到恢复
                 val key = "progress.${Site.HITOMI.name}.4380650"
-                if (Prefs.getString(key) == null) Prefs.putString(key, "2")
+                if (Prefs.getString(key).isNullOrBlank()) Prefs.putString(key, "2")
             }
             // 自动翻页：间隔压到 3 秒，冒烟里隔几秒截两张看页码有没有往前走
             "hitomi-autoplay" -> {

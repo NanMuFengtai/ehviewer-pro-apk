@@ -97,8 +97,15 @@ fun ReaderScreen(
     } else {
         pager?.screenToFirstPage(pagerState.currentPage) ?: pagerState.currentPage
     }
+    // 首帧的 currentPage 可能还是 0（pager 尚未按 initialPage 落位），
+    // 这时候写进度会把用户的阅读位置覆盖成第 1 页 —— 所以等一小会儿再开始记
+    var progressArmed by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(400)
+        progressArmed = true
+    }
     LaunchedEffect(shownPage, progressKey) {
-        Prefs.putString(progressKey, shownPage.toString())
+        if (progressArmed) Prefs.putString(progressKey, shownPage.toString())
     }
 
     // 切模式时对齐到当前页（单页 ↔ 双页屏号换算）
