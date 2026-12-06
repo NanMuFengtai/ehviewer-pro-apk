@@ -103,24 +103,26 @@ object DownloadStore {
         return runCatching { AppJson.decodeFromString<List<String>>(raw) }.getOrDefault(emptyList())
     }
 
-    /** 全部下载（新登记的在前）；顺手剔掉目录已经不在的条目。 */
-    fun all(): List<Entry> {
+    /** 全部下载（新登记的在前）；[onlySite] 非空时只列这个站点的。顺手剔掉目录已经不在的条目。 */
+    fun all(onlySite: Site? = null): List<Entry> {
         val kept = ArrayList<String>(index().size)
         val result = ArrayList<Entry>(index().size)
         for (token in index()) {
             val siteName = token.substringBefore('|', "")
             val galleryId = token.substringAfter('|', "")
-            val site = runCatching { Site.valueOf(siteName) }.getOrNull() ?: continue
+            val entrySite = runCatching { Site.valueOf(siteName) }.getOrNull() ?: continue
             if (galleryId.isBlank()) continue
-            val dir = Prefs.getString(dirKey(site, galleryId)) ?: continue
-            val (done, total) = progressOf(site, galleryId)
+            val dir = Prefs.getString(dirKey(entrySite, galleryId)) ?: continue
+            val (done, total) = progressOf(entrySite, galleryId)
             kept.add(token)
+            // 站内隔离：下载页只看当前站点；但索引要保留全部，别把别的站删掉
+            if (onlySite != null && entrySite != onlySite) continue
             result.add(
                 Entry(
-                    site = site,
+                    site = entrySite,
                     galleryId = galleryId,
-                    title = titleOf(site, galleryId),
-                    state = stateOf(site, galleryId),
+                    title = titleOf(entrySite, galleryId),
+                    state = stateOf(entrySite, galleryId),
                     done = done,
                     total = total,
                     dir = dir,
