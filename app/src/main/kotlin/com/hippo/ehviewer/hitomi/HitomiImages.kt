@@ -32,8 +32,18 @@ object HitomiImages {
 
     fun localPage(galleryId: String, index: Int): Path? = pageFile(galleryId, index).takeIf { it.exists() }
 
+    /**
+     * 这一页的本地文件：下载目录优先，其次阅读缓存。
+     *
+     * 正式下载（`downloadLocation`）与阅读缓存（`cacheDir`）是两套目录，
+     * 缓存随时可能被系统清掉，下载目录不会。阅读器只认这个函数，不关心文件在哪。
+     */
+    fun resolvePage(galleryId: String, index: Int): Path = HitomiDownloads.localPage(galleryId, index) ?: pageFile(galleryId, index)
+
     /** 拿一页的本地文件；没有就按 [image] 的 URL 和头下载。 */
     suspend fun ensure(galleryId: String, index: Int, image: SourceImage): Path = withContext(Dispatchers.IO) {
+        // 已经正式下载过：直接把下载目录里的文件给阅读器，不再走网络
+        HitomiDownloads.localPage(galleryId, index)?.let { return@withContext it }
         val target = pageFile(galleryId, index)
         if (target.exists()) return@withContext target
         val bytes = download(image)
