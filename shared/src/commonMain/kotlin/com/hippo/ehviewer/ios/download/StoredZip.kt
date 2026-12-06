@@ -108,7 +108,7 @@ object StoredZip {
         val bytes = FileSystem.SYSTEM.read(path.toPath()) { readByteArray() }
         val eocd = findEocd(bytes) ?: error("不是有效的 zip（找不到 EOCD）")
         val count = u16(bytes, eocd + 10)
-        var pos = u32(bytes, eocd + 16)
+        var pos = u32(bytes, eocd + 16).toInt()
         val result = ArrayList<EntryInfo>(count)
         repeat(count) {
             if (u32(bytes, pos) != CENTRAL_SIG) error("中央目录签名不对 @$pos")
