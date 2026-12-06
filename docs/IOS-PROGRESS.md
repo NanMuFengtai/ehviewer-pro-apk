@@ -79,6 +79,17 @@ value = 逻辑页号，0-based
 > `hitomi-resume`（按钮文案）+ `hitomi-resume-read`（落点）两张截图拼起来证明，
 > 真机上再点一遍验交互。
 
+**实拍**（`run 47628227989` SUCCESS，产物 `out/progress2/`）：
+
+- `hitomi-resume.png`：4380650 详情底部「**續讀 6（共 18 页）**」（预置的 0-based 5）
+- `hitomi-resume-read.png`：同一本直接进阅读器，底栏 **6/18**，正文是第 6 页
+- 同轮 `crash.log` 只有启动标记，没有 Kotlin 异常；各路由 `PROCESS_ALIVE_AFTER`
+
+这里踩了一个小坑并修掉：原来「自动滚到底」只在 `related` 非空时才滚，
+相关推荐是 8 次详情请求，慢的时候截图早就拍了（第一轮 `run 47625245231` 的
+`hitomi-resume.png` 就停在页面顶部，反而是同轮的 `hitomi-related.png` 拍到了按钮）。
+现在详情一渲染先滚一次，related 到了再滚一次。
+
 ---
 
 ## 6. 双端差异
