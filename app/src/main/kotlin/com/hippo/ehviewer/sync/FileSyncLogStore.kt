@@ -49,6 +49,9 @@ class FileSyncLogStore(private val directory: File = File(appCtx.filesDir, "sync
     /** 本机日志文件本身（压实要拿它的大小、做备份、原子替换）。 */
     fun opsFileFor(deviceId: String): File = opsFile(deviceId)
 
+    /** 日志目录（清理孤儿文件用）。 */
+    fun dir(): File = directory
+
     private fun stateFile(deviceId: String) = File(directory, "$deviceId.state.json")
 
     private fun ensureDir() {

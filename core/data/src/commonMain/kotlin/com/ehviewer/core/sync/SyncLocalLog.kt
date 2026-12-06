@@ -38,6 +38,27 @@ class SyncLocalLog(private val store: SyncLogStore = InMemorySyncLogStore()) {
     private val pushed = mutableMapOf<String, MutableList<SyncOp>>()
     private val lastSynced = mutableMapOf<String, Map<String, String>>()
 
+    /**
+     * 把远端本机文件里的 op 并回本地日志（按 `(slot, seq, dev)` 去重）。
+     *
+     * 用于「远端比本地还多」的情形：本地文件被截断过（换机、文件系统出问题、PUT 被掐），
+     * 直接按本地内容重推会把远端那些 op 覆盖掉。先把它们捡回来再推，两边就都完整了。
+     *
+     * @return 新增条数，0 表示远端没有本地缺的东西
+     */
+    suspend fun absorb(deviceId: String, ops: List<SyncOp>): Int {
+        if (ops.isEmpty()) return 0
+        val current = opsOf(deviceId)
+        val known = current.mapTo(mutableSetOf()) { Triple(it.slot, it.seq, it.dev) }
+        val added = ops.filter { Triple(it.slot, it.seq, it.dev) !in known }
+        if (added.isNotEmpty()) {
+            current += added
+            current.sortWith(SyncOpOrder)
+            store.saveOps(deviceId, current)
+        }
+        return added.size
+    }
+
     suspend fun allOps(deviceId: String): List<SyncOp> = opsOf(deviceId)
 
     private suspend fun opsOf(deviceId: String): MutableList<SyncOp> {

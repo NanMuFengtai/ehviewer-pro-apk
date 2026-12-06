@@ -47,6 +47,9 @@ object SyncRunner {
             baseUrl = url,
             transport = OkHttpDavTransport(),
             credentials = if (user.isEmpty()) null else DavCredentials(user, password.orEmpty()),
+            // 最多重试 2 次（含首次共 3 次），指数退避 1s/2s：别让 WorkManager 一次任务卡半小时
+            maxAttempts = 3,
+            baseDelayMs = 1_000,
         )
         val store = EhSyncStore(snapshot[Settings.webDavHistoryLimit])
         val engine = SyncEngine(
@@ -127,6 +130,11 @@ object SyncRunner {
                 remotePath = "$root/devices/$deviceId/ops.jsonl",
             )
         }.onFailure { com.hippo.ehviewer.util.AppLog.e("SYNC", "compact failed: ${it.message}") }
+
+        // 清掉压实备份和 PUT 残留（7 天前的）。失败不影响同步结果。
+        runCatching {
+            SyncLogFiles.cleanupOrphans(FileSyncLogStore().dir())
+        }.onFailure { com.hippo.ehviewer.util.AppLog.e("SYNC", "cleanup orphans failed: ${it.message}") }
 
         report
     }
