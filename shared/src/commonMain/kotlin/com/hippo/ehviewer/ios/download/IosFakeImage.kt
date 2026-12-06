@@ -15,7 +15,8 @@ package com.hippo.ehviewer.ios.download
 object IosFakeImage {
 
     /** 96×96 纯色 + 对角亮带，一眼能看出是图不是空白。 */
-    private const val PNG_HEX: String =
+    // 字符串拼接不是编译期常量，不能用 const val（Kotlin 会报 initializer 不是常量）
+    private val PNG_HEX: String =
             "89504e470d0a1a0a0000000d49484452000000600000006008020000006d" +
             "fae06f000001314944415478daeddbc10dc2301444c1ed8892b85312274a" +
             "a2243a584bc4899278a414b09a13c8ffe5f9fe0ebfc7eb73d877b63da1d3" +
