@@ -1,0 +1,256 @@
+# 多源下载可行性设计
+
+> 分支 `docs/multi-download`，基于 `origin/main` @ `4dbd737`，写于 2026-12-06。
+> 本文只出方案，不含实现。所有「现状」都是读代码实测的，带文件与行号。
+> 相关：[MULTI-SITE-PLAN.md](MULTI-SITE-PLAN.md)、[HITOMI.md](HITOMI.md)、[HTMANGA-PARSER.md](HTMANGA-PARSER.md)、[PICACG.md](PICACG.md)、[NHENTAI.md](NHENTAI.md)、[DATA-LAYER-PLAN.md](DATA-LAYER-PLAN.md)。
+
+---
+
+## 0. 结论先行
+
+1. **不要给每个源再写一套下载体系**，把「下载」拆成三层：存储层（现成的 `SpiderDen` + `DOWNLOADS`）、取页层（每源一个适配器，回答「第 i 页的地址和请求头是什么」）、驱动层（现成的 `DownloadManager` 单任务队列 + `DownloadService` 前台服务）。缺的只有取页层。
+2. **hitomi、htmanga 零 schema 改动**：两本的整本页表一次就能拿全，直链下载，`DOWNLOADS`/`DOWNLOAD_DIRNAME` 在 M0 就已经是 `(SITE, GID)` 复合主键。
+3. **picacg 也不需要新表**：一本一个任务、任务内按章节串行，章节进度由磁盘目录推断；真要显示「哪几话已下」再占 `v27` 加一个可空列（迁移成本＝一条 `ALTER TABLE ADD COLUMN`）。
+4. **真正的风险不是代码量，是两个「会过期的东西」**：htmanga 的 `verify` 签名当天 00:00 UTC 失效（URL 不能落库）、hitomi 的 gg.js 域名映射 + 必须带 `Referer`。第三是盘占用——现在所有源的页图都在 `cacheDir`，系统随时清。
+5. **工作量**：公共层 3 人日、hitomi 2、htmanga 2、picacg 3、收尾 1。建议顺序：公共层 → hitomi（验证模型）→ htmanga（验签名重试）→ picacg（最复杂）。
+
+---
+
+## 1. 现状盘点（实测）
+
+### 1.1 现在有三条「下载」链路，各干各的
+
+| 链路 | 入口 | 存储 | 索引 | 下载页可见 | 可导出 | 断点 |
+|---|---|---|---|---|---|---|
+| **E 站主链路** | 详情「下载」→ `CommonOperations.startDownload`（`ui/CommonOperations.kt:118`） | `downloadLocation/<dirname>/`（`spider/SpiderDen.kt:620`） | `DOWNLOADS` + `DOWNLOAD_DIRNAME` | ✅ | ✅ | ✅ part 文件续传 |
+| **nhentai 旁路** | 详情页按钮 → `NhentaiDownloads.start`（`nhentai/NhentaiDownloads.kt:84`） | `filesDir/nhentai/downloads/<id>/`（`nhentai/NhentaiDownloads.kt:58`） | `nhentai/downloads.json`（`nhentai/NhentaiDownloads.kt:59`） | ❌ | ❌ | ✅ 存在的页跳过 |
+| **禁漫缓存预热** | 章节页 → `JmDownloader.downloadChapter`（`jm/JmDownloader.kt:15`） | 就是阅读器缓存 `cache/jm4/<本子>/<章节>/` | 无 | ❌ | ❌ | ❌（注释里写明「不是正式下载管理」） |
+
+结论：**nhentai 那条不要再复制第三遍**。它不进下载页、不能多选批量、不能导出，用户第一句就会问「为什么只有 E 站有下载」。多源下载统一走 `DOWNLOADS`。
+
+### 1.2 E 站主链路里，哪些私有、哪些可复用
+
+| 组件 | 职责 | 复用性 |
+|---|---|---|
+| `DownloadManager`（`download/DownloadManager.kt:77`） | 队列、状态机、DB 读写、通知流 | ✅ 通用。内存索引已按 `DownloadKeys.of(site,gid)`（`core/download/DownloadKeys.kt`） |
+| `DownloadService`（`download/DownloadService.kt:61`） | 前台服务、通知、`ACTION_START` 等（:141-162） | ✅ 通用，只转发给 `DownloadManager` |
+| `SpiderDen`（`spider/SpiderDen.kt:77`） | 目录、`00000001.ext` 命名、`.tmp` 原子改名、CBZ 生成、parts 续传 | ✅ 存储部分通用；构造吃 `GalleryInfo`，cache key 用 gid |
+| `CbzArchive` / `ComicInfo`（`spider/CbzArchive.kt`、`spider/ComicInfo.kt`） | 写 CBZ + `ComicInfo.xml` + 写后校验 | ✅ 通用 |
+| `SpiderQueen`（`spider/SpiderQueen.kt:69`） | 页数、页面 URL、H@H 节点、原图兜底、racing、mode | ❌ E 站私有。**页数和 URL 全靠 `EhEngine`**（`SpiderQueen.kt:389` `getPreviewList`、`:417` `getPTokenFromInternet`、`:760` `getOriginalImageUrl`） |
+| `EhEngine` | ptoken / nl / 原图地址 / 画廊列表填充 | ❌ E 站私有 |
+
+也就是说：**下载一条的骨架是通用的，只有「第 i 页的 URL 从哪来」是站点私有的**。
+
+### 1.3 各源现在怎么取图
+
+| 源 | 页表来源 | 图片请求 | 落盘位置 | 过期规则 |
+|---|---|---|---|---|
+| hitomi | `HitomiRepository.detail(id)` 一次给全整本 `pages: List<SourceImage>` | 必须带 `Referer: https://hitomi.la/`；域名从 gg.js 动态取（[HITOMI.md](HITOMI.md)） | `cacheDir/hitomi/<id>/<n>.webp`（`hitomi/HitomiImages.kt:26,31`） | gg.js 映射轮换后旧域名会 404 |
+| htmanga | `HtmangaSource.detail` 先详情再抓阅读页，拿整本图片表 | 无防盗链（带不带 Referer 都 200） | `cacheDir/htmanga/<id>/<n>.<ext>`（`htmanga/HtmangaImages.kt:24,26`） | URL 带 `verify=<当天00:00 UTC>-<40位>`，**当天有效，不能落库**（[HTMANGA-PARSER.md](HTMANGA-PARSER.md) §URL 规律） |
+| picacg | `detail(id, chapter)` 逐话给页表 | 走 `PicacgHttp`（带签名/登录态），假数据走 `PicacgFake` | `cacheDir/picacg/<comicId>-<chapter>/<n>.<ext>`（`picacg/PicacgImages.kt:30`） | 会话 token，401/1005 需重登 |
+| nhentai | `NhentaiApi.Detail` | 多候选 CDN | `filesDir/nhentai/downloads/...` + `cacheDir` | 无 |
+| 禁漫 | `JmCache.chapterOrLoad` | 去乱序 | `cache/jm4/...` | 无 |
+
+**共性**：hitomi / htmanga / picacg 的现有落盘都在 `cacheDir`，只能当缓存用（系统可清、用户可清、设置里「清除缓存」会连带清掉）。正式下载必须落到 `downloadLocation`（用户在设置里选的那个目录，`DownloadManager.kt:957`）。
+
+### 1.4 三个隐性坑（这轮读代码才看清）
+
+1. **`SpiderQueen.sQueenMap` 只按 gid**（`spider/SpiderQueen.kt:514` `private val sQueenMap = mutableMapOf<Long, SpiderQueen>()`，:524 `getOrPut(gid)`）。多源共用这个引擎时，E 站 gid=123 和 hitomi gid=123 会拿到**同一个** queen——正是 `DownloadKeys` 那次修的那个串站问题，在下层还留了一个。多源实现要么按 `site:gid` 改 key，要么非 E 站根本不进 `SpiderQueen`。
+2. **`DOWNLOADS` 的进度字段不落盘**：`speed/remaining/finished/downloaded/total` 全是 `@Ignore`（`core/data/.../model/DownloadInfo.kt:60-72`）。重启后 E 站靠扫目录 + `SPIDER_INFO` 重算；多源也得有自己的「扫目录重算」。
+3. **重启后任务不自动续**：`EhDB.getAllDownloadInfo()` 会把 `STATE_WAIT/STATE_DOWNLOAD` 直接结算成 `STATE_NONE`（`EhDB.kt:544-548`），用户要再点「全部开始」。多源沿用这个行为即可，别自己造自动续传。
+
+---
+
+## 2. 目标架构：三层
+
+```
+┌────────────────────────────────────────────────────────┐
+│ 驱动层  DownloadManager（单任务串行）+ DownloadService    │  ← 现成，改一处分发
+│         EhApplication / 下载页 / 通知 / 多选 / 导出      │
+├────────────────────────────────────────────────────────┤
+│ 取页层  SourceDownloader（按 SiteKey 注册）              │  ← 本批要写的
+│         suspend plan(gid, chapter) -> DownloadPlan       │
+│         plan.pages: List<PageRef>（urls + headers）      │
+├────────────────────────────────────────────────────────┤
+│ 存储层  SpiderDen（目录/命名/part/CBZ）+ DOWNLOADS 表     │  ← 现成
+└────────────────────────────────────────────────────────┘
+```
+
+### 2.1 接口草案（不给实现，只定形状）
+
+```kotlin
+// app 模块，和下载器同层；不进 core：下载是 Android 独有的能力
+interface SourceDownloader {
+    val site: String
+
+    /** 拿到这本（或这一话）的页表。hitomi/htmanga 只调一次；picacg 每话一次。 */
+    suspend fun plan(gid: Long, chapter: String?): DownloadPlan
+}
+
+data class DownloadPlan(
+    val gid: Long,
+    val title: String,
+    val chapters: List<ChapterPlan> = emptyList(),   // 空 = 单话本
+)
+
+data class ChapterPlan(
+    val id: String?,                 // null = 单话本
+    val title: String,
+    val pages: List<SourceImage>,    // 现有模型，urls + headers 够用
+)
+```
+
+**为什么复用 `Source`/`SourceGalleryDetail` 而不是新造接口**：`Source.detail(id, chapter)` 已经统一 `chapters` + `pages`（`core/source/SourceModels.kt:131`），iOS 也吃同一套契约，单测可以 fake。一个 `SourceDownloader` 的实现里 90% 就是「调 detail，把 pages 拿出去」。只有 picacg 的章节表需要多一层，因为它得逐章 `detail(id, chapter)`。
+
+### 2.2 驱动层怎么改（E 站零回归）
+
+`DownloadManager.ensureDownload()`（`download/DownloadManager.kt:211-245`）现在无条件 `SpiderQueen.obtainSpiderQueen(info, MODE_DOWNLOAD, callback)`（`download/DownloadManager.kt:232`）。改成：
+
+```kotlin
+val runner = when (info.site) {
+    SiteKey.EH -> SpiderQueenRunner(...)      // 现有逻辑原样搬进来
+    else -> SourceDownloadRunner(...)          // 新：调 SourceDownloader + SpiderDen 落盘
+}
+```
+
+`TaskListener` / `notifyPageDownload` / `onGetPages` 这套回调签名不用动，新 runner 照着实现就行，下载页和通知都感知不到差别。
+
+---
+
+## 3. 各源方案
+
+### 3.1 hitomi（直链，整本）— 最简单的那个，建议先做
+
+- **页表**：`HitomiRepository.detail(id)` 一次返回整本 `pages: List<SourceImage>`，不需要逐页问服务器。
+- **请求**：每页 `SourceImage.headers` 里已经带 `Referer`（[HITOMI.md](HITOMI.md)），直接交给落盘器。
+- **目录**：`downloadLocation/<dirname>/00000001.webp`，`dirname` 由 `(site,gid)` 生成（`SpiderDen.kt:610-624`）。
+- **断点**：文件存在即跳过；写 `.tmp` 再改名（`HitomiImages.ensure` 已经在用这个手法，可以直接抬成公共工具）。
+- **阅读器**：`HitomiPageLoader` 取页前先查下载目录，命中直接返回本地 `PathSource`（模板见 `NhentaiImages.ensure:115`）。进程被杀也不影响：文件在，重进就在。
+- **离线详情**：把 `SourceGalleryDetail` 序列化一份到下载目录（`detail.json`），离线时详情页不转圈、不用先联网再进阅读器。
+
+风险：gg.js 域名轮换后旧域名 404 → 下载器失败重试用 `HitomiImages` 已有的「刷新一次详情再试」逻辑，不要自己再写一套。
+
+### 3.2 htmanga（直链，签名按天）
+
+- **页表**：`detail` 会先取详情再抓阅读页，拿整本图片表（`HtmangaSource.detail`）。
+- **URL 不能落库**：`verify=<当天 00:00 UTC>-<40位>`，当天有效。断点记录只存「哪些页已落盘」，不存 URL。
+- **跨天续传**：任务（重新）开始时**重新拉一次 detail**，用新签名。这一点必须写进代码注释，否则明年一定会有人把 URL 缓存进 JSON。
+- **失败重试**：单页 404/403 时整本重拉 detail 换签名再试一次（`HtmangaPageLoader` 现在已有这个逻辑，搬到下载器里，别两处各写一份）。
+- 其余同 hitomi。
+
+### 3.3 picacg（章节，最复杂）
+
+- **粒度**：建议 **一本一个下载任务**，任务内按 `chapters` 顺序串行下。理由：一话一个任务会让下载页出现「一本 48 页 12 话 → 12 张卡」，多选/批量/导出全乱。
+- **页表**：`detail(id, chapter)` 每章一次调用（章节表来自第一次不带 chapter 的 detail）。
+- **目录**：`downloadLocation/<dirname>/<两位章节序>-<章节标题>/00000001.jpg`。
+    - 注意：阅读器里的 `PicacgImages` 目前按 `<comicId>-<chapter>` 建目录（`picacg/PicacgImages.kt:30`）。下载目录必须与阅读器的查找规则对齐，否则「下完了但阅读器还去缓存里下」。两个选择：(a) 阅读器加「先按下载目录找」的映射；(b) 下载也用 `<comicId>-<chapter>` 作为子目录名。**建议 (a)**，目录名对人可读，映射只是一行。
+- **进度**：下载页显示「3/12 话 · 24/48 页」。章节状态由磁盘推断（目录在 + 页数够 = 该话完成），不需要新表。真要持久化「哪几话已下」再考虑 `DOWNLOADS` 加可空列，那是 v27 的事。
+- **鉴权**：任务开始前 `PicacgSession.ensureRestored()`，401/1005 重登一次，失败即整任务失败并给出可读原因；`1029` 时钟偏差提示校准，不重试（和现有登录路径一致，见 [PICACG.md](PICACG.md)）。
+
+### 3.4 nhentai / 禁漫（本批不动，但记一笔）
+
+- nhentai 已有可用旁路，**建议在 M5 收尾时收编进 `DOWNLOADS`**，否则下载页永远缺一个站，而且要维护两套索引。
+- 禁漫只有缓存预热，没有页表持久化，本批不纳入。
+
+---
+
+## 4. 目录结构与 CBZ
+
+- **目录名**：`sanitize("$gid-$title")`，存在 `DOWNLOAD_DIRNAME(site,gid)`。两站同 gid 的标题不同就不会撞（`SpiderDen.kt:610-624`）。
+- **文件名**：沿用 `perFilename(index)` → `%08d.ext`（`SpiderDen.kt:608`）。
+- **扩展名**：按 `SourceImage.mimeType` 或 URL 后缀推，写进文件名。htmanga 有 webp/jpg 混杂，**同一本里扩展名可以不同**，阅读器按「任一扩展名找得到就算有」处理（`HitomiImages` 现在只认 `.webp`，多源化要放宽）。
+- **CBZ**：`CbzArchive.write(pages)` + `ComicInfo.xml` 现成（`spider/CbzArchive.kt:101`）。E 站的开关是 `Settings.saveAsCbz`（`Settings.kt:185`）。要决定：这个开关是「全局」还是「E 站专用」。建议全局（用户理解不了「为什么 E 站能存 CBZ、hitomi 不能」）。
+- **导出**：`ExportRunner` 已按 `(site,gid)` 取 `DownloadInfo`（`export/ExportRunner.kt:102`），多源下载后能直接进导出。但 `classify` 的 CBZ 校验里假定的是「文件名 `<gid>.cbz` + STORED + `00000001.png`」（质检上轮踩过），多源导出要补一条按源放宽的校验。
+
+---
+
+## 5. 断点、进度与恢复
+
+三层状态要分清：
+
+| 层 | 载体 | 谁维护 | 重启后 |
+|---|---|---|---|
+| 页级（这页下没下） | 磁盘文件存在性 | 落盘器 | ✅ 天然幂等 |
+| 任务级（这单在哪） | `DOWNLOADS.STATE` | `DownloadManager` | 结算成 `STATE_NONE`，用户再点开始 |
+| 显示级（几/几） | `finished/total`（`@Ignore`） | runner | 重新扫目录算 |
+
+多源 runner 必须自己实现「扫目录算进度」：给定 `dirname` 和页数，数 `00000001..N` 里存在的文件。E 站是靠 `SpiderDen.fileIndex` + `SPIDER_INFO`（`spider/SpiderInfo.kt`），多源没有 spider info，只能扫目录——一本几百页扫一次是可接受的（列表页用缓存的 `finished`，别每次重组都扫）。
+
+---
+
+## 6. 数据层改动
+
+| 表 | 现状 | 本批是否改 | 成本 |
+|---|---|---|---|
+| `DOWNLOADS` | 主键 `(SITE, GID)`，外键→`GALLERIES`，含 `DIRNAME`/`LABEL`/`STATE` | hitomi/htmanga **不改**；picacg 若要先做章节明细才加列 | 0 / 一条 `ALTER TABLE ADD COLUMN`（v27） |
+| `GALLERIES` | 主键 `(SITE, GID)` | **要写最小行**（外键要求） | 0，hitomi 那行已经写好，抬成公共 helper 给 htmanga/picacg 用 |
+| `DOWNLOAD_DIRNAME` | `(SITE, GID)` | 不改 | 0 |
+| `PROGRESS` | 外键→`GALLERIES` | 不改（同 `GALLERIES` 那条） | 0 |
+| WebDAV 同步 | `SyncEntity` 只有 `GALLERY`/`FAVORITE`/`PROGRESS`/`HISTORY`（`core/sync/SyncEngine.kt:21-24`） | **`DOWNLOADS` 不进同步** | 0（只会多几条最小的 `GALLERIES` 行，已认） |
+
+**版本号**：hitomi + htmanga 这批**不占**。picacg 章节明细真要落库时才占 `v27`（现在版本 26，`core/data/.../database/Database.kt:40`）。谁要动 `EhDatabase.version` 先打招呼，别两个分支同时改。
+
+---
+
+## 7. UI 改动
+
+| 位置 | 现状 | 要做什么 |
+|---|---|---|
+| hitomi 详情 | 「下載」点了弹「这一批还没接下载」（`ui/screen/hitomi/HitomiDetailScreen.kt:226`） | 接通，走统一入口 |
+| htmanga 详情 | **没有下载按钮**，只有「开始阅读」（`ui/screen/htmanga/HtmangaDetailScreen.kt:133`） | 加按钮 |
+| picacg 详情 | 同样只有「开始阅读」（`ui/screen/picacg/PicacgDetailScreen.kt:183`） | 加按钮，默认下全部章节；要不要长按选章节看拍板 |
+| 下载页 | 卡片已按 `(site,gid)` 取状态（`ui/main/DownloadCard.kt:90,111`） | 加站点角标；picacg 进度文案「x/y 话」 |
+| 多选/批量/导出 | 现成 | 自动生效 |
+
+---
+
+## 8. 风险清单
+
+| 风险 | 影响 | 对策 |
+|---|---|---|
+| **盘占用** | 下载目录是持久的，一本 300 页 webp 可能 300–800MB | 下载页显示占用；设置里「清理已完成」；下载前提示剩余空间 |
+| **并发/限速** | 现在全局一个任务串行 + 每页 `downloadDelay` 1000ms（`Settings.kt:175`），多源共用 | 保持串行；如要分源限速再加设置，别一开始就搞线程池 |
+| **htmanga 签名过期** | 跨天续传 403/404 | 任务开始时重拉 detail；URL 绝不落库 |
+| **hitomi 域名轮换 / Referer** | 图 404 | 复用现有「刷新 gg.js 再试」逻辑 |
+| **picacg 401/1005/1029** | 下载中途整批失败 | 开任务前 restore，401 重登一次，1029 提示校准 |
+| **`sQueenMap` 只按 gid** | 两站同 gid 共用 queen，状态互相踩 | 非 E 站不进 `SpiderQueen`；要共用就先改 key 为 `site:gid` |
+| **CBZ 导出校验** | 非 E 站导出的 CBZ 被判失败 | 按源放宽 `classify`，补一条测试 |
+| **章节任务粒度** | 下载页被 12 张卡淹没 | 一本一任务（见 §3.3） |
+| **iOS 不一致** | 目录格式定错了，iOS 下载后安卓读不到 | 目录/命名/CBZ 这套格式先写进文档再实现，iOS 照抄；本批 iOS 不做下载 |
+
+---
+
+## 9. 工作量拆分与顺序
+
+| 阶段 | 内容 | 估时 | 建议 owner |
+|---|---|---|---|
+| **M1 公共层** | `SourceDownloader` 注册表 + 通用落盘器（part/rename/CBZ 复用）+ `GALLERIES` 最小行 helper + `DownloadManager` 按站点分发（E 站零回归）+ 下载页角标与扫目录算进度 | 3 人日 | 书虫（下载与阅读器同一块） |
+| **M2 hitomi** | 整本下载、断点、阅读器优先本地、离线 detail.json、详情按钮 | 2 人日 | 书虫 |
+| **M3 htmanga** | 同上 + 签名重试与跨天续传 | 2 人日 | 书虫 |
+| **M4 picacg** | 章节任务、进度文案、鉴权、与 `PicacgImages` 的目录对齐 | 3 人日 | 渔夫（章节模型是他的） |
+| **M5 收尾** | 导出校验、批量/多选回归、清理入口、nhentai 是否收编、文档 | 1 人日 | 书虫 |
+
+依赖：M2/M3 依赖 M1；M4 依赖 M1 且和渔夫的 `chapters` 契约同步。E 站回归必须每阶段跑一次（下载、暂停、续传、导出）。
+
+---
+
+## 10. 待拍板
+
+1. **picacg 粒度**：一本一任务（我建议）还是一话一任务？
+2. **picacg 目录**：`<dirname>/<章节序>-<标题>/` + 阅读器映射（我建议），还是直接复用 `<comicId>-<chapter>`？
+3. **CBZ 开关**：`save_as_cbz` 全局生效（我建议），还是只有 E 站？
+4. **离线详情**：要不要把 detail JSON 落到下载目录（多占几百 KB/本，换离线可用）？
+5. **nhentai 收编**：本批把 JSON 索引那套迁进 `DOWNLOADS`，还是留在 M5？
+6. **谁做 picacg**：章节模型在渔夫手上，要不要按上面的 owner 分？
+
+---
+
+## 11. 验收方式（每源都要跑）
+
+- 断网重开能读（文件都在本地，不联网）
+- 杀掉进程 → 重进 → 断点续传（已下的页不重下）
+- htmanga：跨天续传（改系统时间或等一天），签名过期后自动重拉
+- 导出：下载页多选 → 导出 CBZ → 目标目录文件 SHA 与源一致
+- 下载页：状态、进度、暂停/继续/删除（删文件与保留文件两种）
+- 盘占用：设置里显示与实际 `du` 对得上
+- 回归：E 站下载全链路（单本、批量、暂停续传、导出）行为不变
