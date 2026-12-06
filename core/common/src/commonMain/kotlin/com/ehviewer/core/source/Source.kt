@@ -22,6 +22,10 @@ interface Source {
     /**
      * 详情：一次拿全，[SourceGalleryDetail.pages] 按阅读顺序排好。
      * id 是字符串，因为不同源的主键类型不一致（hitomi 是数字，JM/picacg 不是）。
+     *
+     * [chapter] 只对「一本书多话」的源有意义（picacg、禁漫）：传 `SourceChapter.id` 取那一话的页；
+     * 传 null 取默认话（一般是第 1 话）。没有章节概念的源忽略这个参数，`chapters` 也会是空列表——
+     * 老调用方只传 id，行为不变。
      */
-    suspend fun detail(id: String): SourceGalleryDetail
+    suspend fun detail(id: String, chapter: String? = null): SourceGalleryDetail
 }

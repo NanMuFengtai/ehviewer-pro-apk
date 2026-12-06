@@ -113,6 +113,28 @@ data class SourceGalleryDetail(
     val relatedIds: List<String> = emptyList(),
     val uploader: String? = null,
     val rating: Float? = null,
+    /**
+     * 「一本书多话」的源（picacg、禁漫）才有，按阅读顺序排。
+     *
+     * 没有章节概念的源（hitomi、nhentai、E 站）留空，[pages] 就是全部页；
+     * 有章节时 [pages] 是**当前话**的页，具体哪话由 `Source.detail(id, chapter)` 的 `chapter` 指定。
+     */
+    val chapters: List<SourceChapter> = emptyList(),
+)
+
+/**
+ * 一本书里的一话。
+ *
+ * [id] 是该源自己认的章节标识（picacg 是 `order`，禁漫是 chapter id），原样回传给
+ * `Source.detail(id, chapter)` 就行，不要在 UI 层解释。
+ */
+data class SourceChapter(
+    val id: String,
+    val title: String = "",
+    /** 阅读顺序，从 0 开始；等于列表下标，方便 UI 直接显示「第 N 话」。 */
+    val index: Int = 0,
+    /** 这一话多少页；源不提供时为 null（要拉页表才知道）。 */
+    val pageCount: Int? = null,
 )
 
 /** 一页列表结果。 */

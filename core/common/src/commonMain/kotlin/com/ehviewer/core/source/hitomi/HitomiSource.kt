@@ -100,7 +100,8 @@ class HitomiSource(
         }
     }
 
-    override suspend fun detail(id: String): SourceGalleryDetail = guard {
+    /** hitomi 没有「话」的概念，`chapter` 忽略（[SourceChapter] 列表永远是空的）。 */
+    override suspend fun detail(id: String, chapter: String?): SourceGalleryDetail = guard {
         val galleryId = id.trim().toLongOrNull()
             ?: throw SourceException.Parse("hitomi 画廊 id 不是数字：${id.take(40)}")
         val model = api.gallery(galleryId)
