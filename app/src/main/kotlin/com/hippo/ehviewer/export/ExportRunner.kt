@@ -138,6 +138,11 @@ object ExportRunner {
     }
 
     private fun classify(error: Throwable): String {
+        com.hippo.ehviewer.util.AppLog.e(
+            "EXPORT_DIAG",
+            "export failed ${error.javaClass.name}: ${error.message}",
+            error,
+        )
         val message = error.message.orEmpty()
         return when {
             error is IllegalStateException && message.contains("Missing CBZ source") -> ExportReason.NO_SOURCE
