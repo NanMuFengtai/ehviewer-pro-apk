@@ -135,8 +135,22 @@ jobs:
           mkdir -p .private-signing
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > .private-signing/androidkey.jks
           printf 'storePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' "$STORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > .private-signing/signing.properties
+      - name: Start local WebDAV test server
+        if: steps.snapshot.outputs.build == 'true'
+        run: |
+          python3 tools/webdav-test-server/server.py --port 18080 > /tmp/webdav-test.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:18080/__health > /dev/null; then
+              echo "webdav test server ready"
+              exit 0
+            fi
+            sleep 0.5
+          done
+          echo "::error::WebDAV test server did not start"; cat /tmp/webdav-test.log; exit 1
       - name: Check, test, lint and build
         if: steps.snapshot.outputs.build == 'true'
+        env:
+          WEBDAV_TEST_URL: http://127.0.0.1:18080
         run: >-
           ./gradlew :build-logic:convention:check spotlessCheck
           :app:testDebugUnitTest
