@@ -93,6 +93,8 @@ class EhSyncStore(private val historyLimit: Int) : SyncSource, SyncSink {
         "pages" to gallery.pages,
         "language" to gallery.simpleLanguage,
         "favSlot" to gallery.favoriteSlot,
+        // picacg 的完整 id：不带的话换设备后拿 60 bit 前缀当 id 去请求，必然 404
+        "gidText" to gallery.gidText,
     )
 
     private fun galleryFromPayload(site: String, gid: Long, payload: kotlinx.serialization.json.JsonObject?) = GalleryEntity(
@@ -110,6 +112,7 @@ class EhSyncStore(private val historyLimit: Int) : SyncSource, SyncSink {
         simpleLanguage = payload.stringOf("language"),
         favoriteSlot = payload.longOf("favSlot", -2L).toInt(),
         site = site,
+        gidText = payload.stringOf("gidText"),
     )
 }
 

@@ -42,6 +42,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ehviewer.core.database.model.DownloadInfo
 import com.ehviewer.core.i18n.R
+import com.ehviewer.core.model.SiteKey
 import com.ehviewer.core.ui.component.CrystalCard
 import com.ehviewer.core.ui.component.GalleryListCardRating
 import com.ehviewer.core.ui.util.TransitionsVisibilityScope
@@ -161,12 +162,14 @@ fun DownloadCard(
                 Column {
                     // Place the rating near the uploader text as there's more visual space
                     GalleryListCardRating(rating = info.rating, modifier = Modifier.padding(top = 1.dp, bottom = 3.dp))
-                    val categoryColor = EhUtils.getCategoryColor(info.category)
-                    val categoryText = EhUtils.getCategory(info.category).uppercase()
+                    // 分类位对非 E 站显示站点名：picacg 的 category 是 0，套 E 站分类枚举会显示 UNKNOWN
+                    val isEh = info.site == SiteKey.EH
+                    val categoryColor = if (isEh) EhUtils.getCategoryColor(info.category) else MaterialTheme.colorScheme.secondaryContainer
+                    val categoryText = if (isEh) EhUtils.getCategory(info.category).uppercase() else siteLabel(info.site)
                     Text(
                         text = categoryText,
                         modifier = Modifier.clip(ShapeDefaults.Small).background(categoryColor).padding(vertical = 2.dp, horizontal = 8.dp),
-                        color = EhUtils.getCategoryTextColor(categoryColor),
+                        color = if (isEh) EhUtils.getCategoryTextColor(categoryColor) else MaterialTheme.colorScheme.onSecondaryContainer,
                         style = MaterialTheme.typography.labelLarge,
                     )
                 }
@@ -189,4 +192,14 @@ fun DownloadCard(
             }
         }
     }
+}
+
+/** 下载页分类位对非 E 站显示的短名。 */
+private fun siteLabel(site: String): String = when (site) {
+    SiteKey.PICACG -> "哔咔"
+    SiteKey.HITOMI -> "hitomi"
+    SiteKey.HTMANGA -> "绅士漫画"
+    SiteKey.NHENTAI -> "nhentai"
+    SiteKey.JM -> "禁漫"
+    else -> site
 }
