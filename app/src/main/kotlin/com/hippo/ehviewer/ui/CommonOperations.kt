@@ -374,7 +374,22 @@ suspend fun removeFromFavorites(galleryInfo: GalleryInfo) = doModifyFavorites(
 )
 
 context(_: DestinationsNavigator)
-fun navToReader(info: BaseGalleryInfo, page: Int = -1) = navToReader(ReaderScreenArgs.Gallery(info, page))
+fun navToReader(info: BaseGalleryInfo, page: Int = -1) {
+    // 下载页/详情页都可能给出非 E 站的条目：按站点挑对应的阅读器参数。
+    // 以前一律当 E 站（Gallery），多源下载的书点开就是 E 站阅读器，报 ptoken 错误。
+    val gidText = (info as? com.ehviewer.core.database.model.GalleryEntity)?.gidText
+    val args = when (info.site) {
+        SiteKey.HITOMI -> ReaderScreenArgs.Hitomi(info.gid.toString(), page.coerceAtLeast(0))
+        SiteKey.HTMANGA -> ReaderScreenArgs.Htmanga(info.gid.toString(), page.coerceAtLeast(0))
+        SiteKey.PICACG -> ReaderScreenArgs.Picacg(
+            gidText ?: com.ehviewer.core.source.picacg.PicacgId.prefixOf(info.gid),
+            chapter = "1",
+            page = page.coerceAtLeast(0),
+        )
+        else -> ReaderScreenArgs.Gallery(info, page)
+    }
+    navToReader(args)
+}
 
 context(_: DestinationsNavigator)
 fun navToReader(path: String) = navToReader(ReaderScreenArgs.Archive(path))

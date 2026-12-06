@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ehviewer.core.source.SourceGallery
 import com.ehviewer.core.source.SourceGalleryDetail
+import com.hippo.ehviewer.picacg.PicacgDownloads
 import com.hippo.ehviewer.picacg.PicacgRepository
 import com.hippo.ehviewer.picacg.picacgErrorText
 import com.hippo.ehviewer.util.AppLog
@@ -53,8 +54,17 @@ class PicacgDetailViewModel(private val id: String) : ViewModel() {
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                error = picacgErrorText(e)
-                AppLog.w(TAG, "detail $id failed", e)
+                // 网络挂了但这一本下载过：用本地的章节表和页表顶上，下载页点进来照样能读
+                val local = runCatching { PicacgDownloads.localDetail(id, chapter) }.getOrNull()
+                if (local != null) {
+                    detail = local
+                    related = emptyList()
+                    error = null
+                    AppLog.i(TAG, "detail $id from local (${local.chapters.size} chapters)")
+                } else {
+                    error = picacgErrorText(e)
+                    AppLog.w(TAG, "detail $id failed", e)
+                }
             } finally {
                 loading = false
             }

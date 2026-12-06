@@ -23,6 +23,12 @@ data class DownloadManifest(
     /** 站点自己的作品 id（picacg 是 24 位十六进制），统一用字符串。 */
     val galleryId: String,
     val title: String,
+    /**
+     * 多话源这一话的 id（picacg 的 `"1".."n"`）；单话源为 null。
+     *
+     * v1 的可选字段：老文件没有就是 null，阅读器按目录名前缀兜底。
+     */
+    val chapterId: String? = null,
     val pages: List<ManifestPage>,
     /** 写这份清单的时间；htmanga 的 URL 按天有效，超过一天就别当网络地址用了。 */
     val savedAt: Long = 0,
@@ -65,8 +71,12 @@ object DownloadManifests {
         val file = dir / FILE_NAME
         if (!file.exists()) return null
         val text = file.openInputStream().use { it.readBytes().decodeToString() }
+        parse(text)
+    }.getOrNull()
+
+    /** 解析清单文本；版本不认识返回 null（宁可回网络，也不要拿旧字段解释新文件）。 */
+    fun parse(text: String): DownloadManifest? = runCatching {
         val manifest = json.decodeFromString(DownloadManifest.serializer(), text)
-        // 不认识的版本当没有：宁可回网络，也不要拿旧字段解释新文件
         manifest.takeIf { it.version == CURRENT_VERSION }
     }.getOrNull()
 
