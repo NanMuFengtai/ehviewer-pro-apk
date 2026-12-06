@@ -77,6 +77,7 @@ fun DetailScreen(
     onRead: (Site, Long, String, List<PageRef>) -> Unit,
     onTagClick: (String) -> Unit = {},
     onOpenRelated: (Site, Long, String, String) -> Unit = { _, _, _, _ -> },
+    autoScrollToRelated: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     var eh by remember { mutableStateOf<EhDetail?>(null) }
@@ -148,10 +149,18 @@ fun DetailScreen(
                 error != null -> Box(Modifier.fillMaxSize(), Alignment.Center) {
                     Text("加载失败：$error", color = MaterialTheme.colorScheme.error)
                 }
-                else -> Column(
-                    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
+                else -> {
+                    val scrollState = rememberScrollState()
+                    // 冒烟用：相关推荐在页面最底部，截图拿不到，加载完自动滚到底
+                    LaunchedEffect(related, autoScrollToRelated) {
+                        if (autoScrollToRelated && related.isNotEmpty()) {
+                            scrollState.animateScrollTo(scrollState.maxValue)
+                        }
+                    }
+                    Column(
+                        modifier = Modifier.fillMaxSize().verticalScroll(scrollState).padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
                     AsyncImage(
                         model = cover,
                         contentDescription = title,
@@ -315,6 +324,7 @@ fun DetailScreen(
                             onOpenRelated(site, item.id, item.token, item.title)
                         },
                     )
+                    }
                 }
             }
         }

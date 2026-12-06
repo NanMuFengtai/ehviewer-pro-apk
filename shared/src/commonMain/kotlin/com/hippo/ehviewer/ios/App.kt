@@ -285,6 +285,8 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                 onOpenRelated = { si, id, token, title ->
                     screen = Screen.Detail(si, id, token, title)
                 },
+                // 冒烟要截「相关推荐」那一行，它在页面最底部，需要自动滚下去
+                autoScrollToRelated = route == "nh-related",
                 modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
             )
         }
