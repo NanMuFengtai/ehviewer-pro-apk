@@ -95,7 +95,6 @@ fun AnimatedVisibilityScope.NhentaiHistoryScreen(navigator: DestinationsNavigato
                             NhentaiHistory.clear()
                         }
                     },
-                    shapes = IconButtonDefaults.shapes(),
                 ) {
                     Icon(imageVector = Icons.Default.Delete, contentDescription = stringResource(R.string.nhentai_clear_history))
                 }
@@ -183,7 +182,7 @@ private fun NhentaiHistoryRow(entry: NhentaiHistoryEntry, onClick: () -> Unit, o
             )
         }
         Spacer(Modifier.width(4.dp))
-        IconButton(onClick = onRemove, modifier = Modifier.size(40.dp), shapes = IconButtonDefaults.shapes()) {
+        IconButton(onClick = onRemove, modifier = Modifier.size(40.dp)) {
             Icon(imageVector = Icons.Default.Close, contentDescription = stringResource(R.string.delete))
         }
     }

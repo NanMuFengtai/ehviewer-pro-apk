@@ -141,7 +141,6 @@ fun AnimatedVisibilityScope.NhentaiAccountScreen(navigator: DestinationsNavigato
                 actions = {
                     IconButton(
                         onClick = { showTokenDialog = true },
-                        shapes = IconButtonDefaults.shapes(),
                     ) {
                         Icon(imageVector = Icons.Default.Key, contentDescription = stringResource(R.string.nhentai_token_title))
                     }

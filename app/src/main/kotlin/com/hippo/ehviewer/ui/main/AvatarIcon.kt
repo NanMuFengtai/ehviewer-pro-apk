@@ -178,7 +178,6 @@ fun AvatarIcon() {
                     }
                 }
             },
-            shapes = IconButtonDefaults.shapes(),
         ) {
             val avatar by Settings.avatar.collectAsState()
             AnimatedContent(targetState = avatar == null) { noAvatar ->
@@ -212,7 +211,6 @@ fun AvatarIcon() {
                     EhUtils.signOut()
                 }
             },
-            shapes = IconButtonDefaults.shapes(),
         ) {
             Icon(imageVector = Icons.Default.NoAccounts, contentDescription = null)
         }

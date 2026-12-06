@@ -126,15 +126,14 @@ fun AnimatedVisibilityScope.HitomiListScreen(
                                 ),
                             )
                         },
-                        shapes = IconButtonDefaults.shapes(),
                     ) {
                         Text(text = "⇄", style = MaterialTheme.typography.titleMedium)
                     }
                 }
-                IconButton(onClick = { vm.reload() }, shapes = IconButtonDefaults.shapes()) {
+                IconButton(onClick = { vm.reload() }) {
                     Icon(imageVector = Icons.Default.Refresh, contentDescription = "刷新")
                 }
-                IconButton(onClick = { domainDialog = true }, shapes = IconButtonDefaults.shapes()) {
+                IconButton(onClick = { domainDialog = true }) {
                     Icon(imageVector = Icons.Default.Settings, contentDescription = "hitomi 域名")
                 }
             }

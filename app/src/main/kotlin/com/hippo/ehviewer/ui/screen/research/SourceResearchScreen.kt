@@ -122,7 +122,7 @@ fun AnimatedVisibilityScope.SourceResearchScreen(
                 },
                 navigationIcon = { NavigationIcon() },
                 actions = {
-                    IconButton(onClick = { vm.retry() }, shapes = IconButtonDefaults.shapes()) {
+                    IconButton(onClick = { vm.retry() }) {
                         Icon(imageVector = Icons.Default.Refresh, contentDescription = "重试")
                     }
                 },

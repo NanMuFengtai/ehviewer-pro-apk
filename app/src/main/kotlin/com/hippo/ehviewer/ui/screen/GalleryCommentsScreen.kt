@@ -491,7 +491,6 @@ fun AnimatedVisibilityScope.GalleryCommentsScreen(gid: Long, navigator: Destinat
                     )
                     IconButton(
                         onClick = { launchIO { sendComment() } },
-                        shapes = IconButtonDefaults.shapes(),
                         modifier = Modifier.align(Alignment.CenterVertically).padding(16.dp),
                     ) {
                         Icon(

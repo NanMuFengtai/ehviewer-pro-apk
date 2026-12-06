@@ -52,9 +52,9 @@ object FavouriteStatusRouter {
 
     @Stable
     @Composable
-    inline fun <R> collectAsState(initial: GalleryInfo, crossinline transform: @DisallowComposableCalls (Int) -> R) = remember {
-        globalFlow.transform { info -> if (initial.gid == info.gid) emit(transform(info.favoriteSlot)) }
-    }.collectAsState(transform(initial.favoriteSlot))
+    inline fun <R> collectAsState(initial: GalleryInfo, crossinline transform: @DisallowComposableCalls (GalleryInfo) -> R) = remember {
+        globalFlow.transform { info -> if (initial.gid == info.gid) emit(transform(info)) }
+    }.collectAsState(transform(initial))
 
     @Composable
     fun Observe(list: LazyPagingItems<out GalleryInfo>) {
@@ -62,7 +62,10 @@ object FavouriteStatusRouter {
         launchInVM {
             collect { info ->
                 realList.forEach { item ->
-                    if (item.gid == info.gid) item.favoriteSlot = info.favoriteSlot
+                    if (item.gid == info.gid) {
+                        item.favoriteSlot = info.favoriteSlot
+                        item.localFavorited = info.localFavorited
+                    }
                 }
             }
         }

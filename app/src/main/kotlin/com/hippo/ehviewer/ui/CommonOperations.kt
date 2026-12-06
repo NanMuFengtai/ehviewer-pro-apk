@@ -194,7 +194,7 @@ suspend fun modifyFavorites(galleryInfo: GalleryInfo): Boolean {
 
     if (!Settings.hasSignedIn.value) {
         // 站点支持网络收藏但没登录：先提示，再只动本地
-        android.widget.Toast.makeText(appCtx, "网络收藏夹需要登录，当前只切换本地收藏", android.widget.Toast.LENGTH_SHORT).show()
+        toastOnMain("网络收藏夹需要登录，当前只切换本地收藏")
         return doModifyFavorites(galleryInfo, FavChoice.ToggleLocal)
     }
 
@@ -261,7 +261,7 @@ suspend fun modifyFavorites(galleryInfo: GalleryInfo): Boolean {
             )
             val plan = FavoriteTransfer.toNetwork(transferState, target, signedIn = true)
             if (!plan.allowed) {
-                android.widget.Toast.makeText(appCtx, transferFailureText(plan.failure), android.widget.Toast.LENGTH_SHORT).show()
+                toastOnMain(transferFailureText(plan.failure))
                 false
             } else {
                 doModifyFavorites(galleryInfo, FavChoice.Network(target), note)
@@ -270,7 +270,7 @@ suspend fun modifyFavorites(galleryInfo: GalleryInfo): Boolean {
         FavMenuAction.TransferToLocal -> {
             val plan = FavoriteTransfer.toLocal(transferState, signedIn = true)
             if (!plan.allowed) {
-                android.widget.Toast.makeText(appCtx, transferFailureText(plan.failure), android.widget.Toast.LENGTH_SHORT).show()
+                toastOnMain(transferFailureText(plan.failure))
                 false
             } else {
                 doModifyFavorites(galleryInfo, FavChoice.ToggleLocal, note)
@@ -286,6 +286,13 @@ private sealed interface FavMenuAction {
     data class Network(val slot: Int) : FavMenuAction
     data object TransferToNetwork : FavMenuAction
     data object TransferToLocal : FavMenuAction
+}
+
+/** 收藏流程跑在 IO 线程，Toast 必须在主线程弹，否则 `Can't toast on a thread that has not called Looper.prepare()`。 */
+private fun toastOnMain(message: String) {
+    val show = { android.widget.Toast.makeText(appCtx, message, android.widget.Toast.LENGTH_SHORT).show() }
+    val main = android.os.Looper.getMainLooper()
+    if (android.os.Looper.myLooper() == main) show() else android.os.Handler(main).post(show)
 }
 
 private fun transferFailureText(failure: FavoriteTransfer.Failure?): String = when (failure) {

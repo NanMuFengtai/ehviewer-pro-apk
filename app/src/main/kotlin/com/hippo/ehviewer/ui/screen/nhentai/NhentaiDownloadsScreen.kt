@@ -205,7 +205,7 @@ private fun NhentaiDownloadRow(item: NhentaiDownload, active: Boolean, onClick: 
             }
         }
         Spacer(Modifier.width(4.dp))
-        IconButton(onClick = onDelete, modifier = Modifier.size(40.dp), shapes = IconButtonDefaults.shapes()) {
+        IconButton(onClick = onDelete, modifier = Modifier.size(40.dp)) {
             Icon(imageVector = Icons.Default.Delete, contentDescription = stringResource(R.string.delete))
         }
     }
