@@ -5,6 +5,7 @@ import com.ehviewer.core.source.SourceId
 import com.ehviewer.core.source.hitomi.HitomiSource
 import com.ehviewer.core.source.htmanga.HtmangaEndpoints
 import com.ehviewer.core.source.htmanga.HtmangaSource
+import com.ehviewer.core.source.picacg.PicacgSource
 import com.hippo.ehviewer.ios.net.DarwinSourceHttp
 import com.hippo.ehviewer.ios.net.DiagLog
 import com.hippo.ehviewer.ios.net.LoggingSourceHttp
@@ -17,8 +18,12 @@ import com.hippo.ehviewer.ios.store.Prefs
  * 传输层永远是 [DarwinSourceHttp]；具体的源实现由 core 提供，这里只负责
  * 「把 core 的实例塞进 [CoreSources]」，不在这边写任何解析逻辑。
  *
- * hitomi（2026-12-06 接入）：实现在 `core/common/.../source/hitomi/`，
- * 构造签名 `HitomiSource(http, fallbackDomain: String?, defaultLanguage: String)`。
+ * - hitomi（2026-12-06 接入）：`core/common/.../source/hitomi/`
+ * - 绅士漫画（2026-12-06 接入）：`core/common/.../source/htmanga/`
+ * - picacg（2026-12-07 接入）：`core/common/.../source/picacg/`，
+ *   `SourceHttp` 用 Darwin，登录态用 [IosPicacgSession]。
+ *   没登录也能构造，`list/detail` 时由 core 抛 `Unauthorized`（登录闸门），
+ *   界面上就是「哔咔需要登录」。
  */
 object IosSources {
     /**
@@ -29,12 +34,19 @@ object IosSources {
      */
     val http: SourceHttp = OfflineGuardHttp(LoggingSourceHttp(DarwinSourceHttp()))
 
+    /** 已装齐三个 core 源？[install] 和 [reinstall] 共用这一个判据。 */
+    private fun allInstalled(): Boolean =
+        CoreSources.has(SourceId.HITOMI) &&
+            CoreSources.has(SourceId.HTMANGA) &&
+            CoreSources.has(SourceId.PICACG)
+
     fun install() {
         // 幂等：App() 每次重组都可能调，已经装过就不再重建（重建会丢掉 core 里的缓存）
-        if (CoreSources.has(SourceId.HITOMI)) return
-        DiagLog.append("[app] start hitomi install")
+        if (allInstalled()) return
+        DiagLog.append("[app] start core source install")
         installHitomi()
         installHtmanga()
+        installPicacg()
     }
 
     /**
@@ -44,8 +56,10 @@ object IosSources {
     fun reinstall() {
         CoreSources.uninstall(SourceId.HITOMI)
         CoreSources.uninstall(SourceId.HTMANGA)
+        CoreSources.uninstall(SourceId.PICACG)
         installHitomi()
         installHtmanga()
+        installPicacg()
     }
 
     /** 绅士漫画（wnacg）：HTML 抓取，域名可配（备用镜像），默认用 core 里的主站。 */
@@ -66,6 +80,20 @@ object IosSources {
                 // 域名兜底：自动发现失败时用设置里手填的（域名会轮换）
                 fallbackDomain = Prefs.getString("hitomi.domain")?.takeIf { it.isNotBlank() },
                 defaultLanguage = Prefs.getString("hitomi.language")?.takeIf { it.isNotBlank() } ?: "all",
+            ),
+        )
+    }
+
+    /**
+     * picacg：解析/签名/错误码全在 core，iOS 只给 [http] 和登录态。
+     * `PicacgFake` 的假数据模式也是 core 的（等渔夫把 Fake 挪进 core 后在这里装），
+     * 这里不复制一份。
+     */
+    private fun installPicacg() {
+        CoreSources.install(
+            PicacgSource(
+                http = http,
+                session = IosPicacgSession,
             ),
         )
     }

@@ -43,6 +43,19 @@ object CoreSources {
     suspend fun detail(id: SourceId, galleryId: String): SourceGalleryDetail =
         sourceOrThrow(id).detail(galleryId)
 
+    /**
+     * 多话源（picacg）按话取详情。
+     *
+     * [chapter] 是 `SourceChapter.id`，null 取默认话（第一话）；
+     * [includeRelated] 传 false 时不额外拉相关推荐（批量下载逐话取页用）。
+     */
+    suspend fun detail(
+        id: SourceId,
+        galleryId: String,
+        chapter: String?,
+        includeRelated: Boolean = true,
+    ): SourceGalleryDetail = sourceOrThrow(id).detail(galleryId, chapter, includeRelated)
+
     private fun sourceOrThrow(id: SourceId): Source =
         installed[id] ?: throw SourceException.Unsupported(SourceCapability.LATEST)
 }
@@ -91,7 +104,9 @@ fun SourceException.userMessage(): String = when (this) {
     is SourceException.Parse -> "站点数据格式变了，暂时解析不了"
     is SourceException.NotFound -> "资源不存在：$what"
     is SourceException.RateLimited -> "请求太频繁，${retryAfterSeconds ?: 3} 秒后再试"
-    is SourceException.Unauthorized -> "需要登录"
+    is SourceException.Unauthorized ->
+        // core 的源会带具体原因（picacg：「哔咔需要登录后才能浏览…」），别把它吞成「需要登录」
+        message?.takeIf { it.isNotBlank() } ?: "需要登录"
     is SourceException.Unsupported -> "这个源不支持该操作（$capability）"
 }
 

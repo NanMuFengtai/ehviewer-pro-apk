@@ -83,7 +83,7 @@ fun DetailScreen(
     token: String,
     fallbackTitle: String,
     onBack: () -> Unit,
-    onRead: (Site, Long, String, List<PageRef>) -> Unit,
+    onRead: (Site, Long, String, String, List<PageRef>) -> Unit,
     onTagClick: (String) -> Unit = {},
     onOpenRelated: (Site, Long, String, String) -> Unit = { _, _, _, _ -> },
     autoScrollToRelated: Boolean = false,
@@ -286,7 +286,7 @@ fun DetailScreen(
                                             PageRef(it.pageUrl, 0, 0, isPageUrl = true)
                                         }
                                         if (pages.isNotEmpty()) {
-                                            onRead(site, galleryId, title, pages)
+                                            onRead(site, galleryId, token, title, pages)
                                         }
                                     }
 
@@ -295,7 +295,7 @@ fun DetailScreen(
                                             PageRef(NhentaiCdn.image(it.path), it.width, it.height)
                                         }
                                         if (pages.isNotEmpty()) {
-                                            onRead(site, galleryId, title, pages)
+                                            onRead(site, galleryId, token, title, pages)
                                         }
                                     }
 
@@ -316,7 +316,7 @@ fun DetailScreen(
                                                         )
                                                     }
                                                     if (refs.isNotEmpty()) {
-                                                        onRead(site, chapterId, album.name, refs)
+                                                        onRead(site, chapterId, chapterId.toString(), album.name, refs)
                                                     } else {
                                                         error = "这一话没有图片"
                                                     }

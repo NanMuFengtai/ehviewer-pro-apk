@@ -6,15 +6,18 @@ import com.ehviewer.core.source.SourceResponse
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.darwin.Darwin
 import io.ktor.client.plugins.HttpTimeout
-import io.ktor.client.request.get
+import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.header
+import io.ktor.client.request.request
+import io.ktor.client.request.setBody
 import io.ktor.client.statement.readRawBytes
+import io.ktor.http.HttpMethod
 import kotlinx.coroutines.CancellationException
 
 /**
  * iOS 的 [SourceHttp]（core 契约）。
  *
- * core 的 hitomi/nhentai 实现只认这个接口，两端各用各的引擎：
+ * core 的 hitomi/绅士漫画/picacg 实现只认这个接口，两端各用各的引擎：
  * Android 是 Ktor OkHttp，这里是 Ktor Darwin（NSURLSession），网络栈和系统一致，
  * 走系统 VPN/分流时行为和 Safari 相同，不需要 App 内自己做代理。
  *
@@ -23,6 +26,9 @@ import kotlinx.coroutines.CancellationException
  * - 非 2xx 不抛异常，原样把状态码交给 core 去映射（404→NotFound、403→Http）；
  * - 只有连不上/超时/TLS 失败才抛 [SourceException.Network]；
  * - [SourceException] 会带上底层信息，便于在日志里看出来是 DNS 还是 TLS。
+ *
+ * POST：只有 picacg 的登录/搜索用得到（`SourceHttp.post` 的默认实现是 Unsupported）。
+ * body 原样发字节，由 core 负责 JSON。
  */
 class DarwinSourceHttp(
     /** 所有请求都会带的头：UA 和 Referer 缺一个就可能 403/404。 */
@@ -34,11 +40,38 @@ class DarwinSourceHttp(
         url: String,
         headers: Map<String, String>,
         range: LongRange?,
+    ): SourceResponse = execute(url, headers, range) {
+        method = HttpMethod.Get
+    }
+
+    override suspend fun post(
+        url: String,
+        headers: Map<String, String>,
+        body: ByteArray,
+    ): SourceResponse = execute(url, headers, range = null) {
+        method = HttpMethod.Post
+        setBody(body)
+    }
+
+    private suspend fun execute(
+        url: String,
+        headers: Map<String, String>,
+        range: LongRange?,
+        configure: HttpRequestBuilder.() -> Unit,
     ): SourceResponse {
         val response = try {
-            client.get(url) {
-                defaultHeaders.forEach { (name, value) -> header(name, value) }
-                headers.forEach { (name, value) -> header(name, value) }
+            client.request(url) {
+                // 默认头只在调用方没给同名头时补。
+                // picacg 自己带 `user-agent: okhttp/3.8.1`，追加成两个 UA 会被服务端拒；
+                // hitomi 的请求头里没有 UA，这里照旧补 Chrome UA。
+                defaultHeaders.forEach { (name, value) ->
+                    if (headers.keys.none { it.equals(name, ignoreCase = true) }) header(name, value)
+                }
+                headers.forEach { (name, value) ->
+                    // Host 交给 NSURLSession 按 URL 算，手填容易和实际连接对不上
+                    // （Android 的 PicacgHttp 也跳过 host）
+                    if (!name.equals("host", ignoreCase = true)) header(name, value)
+                }
                 if (range != null) {
                     // 契约要求头名小写；这里只在发送时统一，取值仍由 core 用 header() 读
                     header("Range", "bytes=${range.first}-${range.last}")
@@ -49,13 +82,17 @@ class DarwinSourceHttp(
                     // OkHttp 是自动在 Range 请求上去掉 Accept-Encoding 的，所以 Android 侧没这个问题。
                     header("Accept-Encoding", "identity")
                 }
+                configure()
             }
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
             // Ktor 在 Darwin 上把 NSURLError 包成 Throwable，这里必须全部收掉，
             // 不能让 IOException 一类的东西漏到 core 之外。
-            throw SourceException.Network("GET $url 失败：${t.message ?: t::class.simpleName}", t)
+            throw SourceException.Network(
+                "${if (range != null) "GET" else "请求"} $url 失败：${t.message ?: t::class.simpleName}",
+                t,
+            )
         }
 
         val bytes = try {

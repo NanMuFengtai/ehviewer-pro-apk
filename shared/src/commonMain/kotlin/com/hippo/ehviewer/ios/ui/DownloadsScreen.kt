@@ -234,6 +234,8 @@ fun DownloadsScreen(
 private fun Site.toSourceIdOrNull(): SourceId? = when (this) {
     Site.HITOMI -> SourceId.HITOMI
     Site.HTMANGA -> SourceId.HTMANGA
+    // 哔咔有多话下载：planOf 会逐话取页，目录由 ChapterLayout 补零
+    Site.PICACG -> SourceId.PICACG
     else -> null
 }
 

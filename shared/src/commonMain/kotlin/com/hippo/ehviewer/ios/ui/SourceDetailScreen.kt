@@ -28,6 +28,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +41,7 @@ import com.ehviewer.core.source.SourceException
 import com.ehviewer.core.source.SourceGalleryDetail
 import com.ehviewer.core.source.SourceId
 import com.ehviewer.core.source.SourceTag
+import com.ehviewer.core.source.picacg.PicacgId
 import com.hippo.ehviewer.ios.source.CoreSources
 import com.hippo.ehviewer.ios.source.IosRelated
 import com.hippo.ehviewer.ios.source.ListEntry
@@ -49,6 +51,7 @@ import com.hippo.ehviewer.ios.source.groupByNamespace
 import com.hippo.ehviewer.ios.source.userMessage
 import com.hippo.ehviewer.ios.store.LocalFavoritesStore
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * core 源的详情页。
@@ -64,7 +67,7 @@ fun SourceDetailScreen(
     galleryIdText: String,
     fallbackTitle: String,
     onBack: () -> Unit,
-    onRead: (Site, Long, String, List<PageRef>) -> Unit,
+    onRead: (Site, Long, String, String, List<PageRef>) -> Unit,
     onTagClick: (String) -> Unit = {},
     onOpenRelated: (Site, Long, String, String) -> Unit = { _, _, _, _ -> },
     autoScrollToRelated: Boolean = false,
@@ -73,16 +76,22 @@ fun SourceDetailScreen(
     var detail by remember { mutableStateOf<SourceGalleryDetail?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
+    // picacg 多话：当前选中的那一话（null = 源默认话，一般是第 1 话）。
+    // 别的源没有章节概念，这两个值一直是空/初始值，不影响原来的行为。
+    var chapterId by remember(sourceId, galleryIdText) { mutableStateOf<String?>(null) }
+    var loadingChapter by remember { mutableStateOf(false) }
     // hitomi 的相关推荐：core 详情里带 relatedIds，逐个取详情补封面
     var related by remember { mutableStateOf<List<ListEntry>>(emptyList()) }
     // 本地收藏：这两个源没有账号体系，只有本地这一条轴（和 Android 的 hitomi/htmanga 一致）
     var localFav by remember(sourceId, galleryIdText) {
         mutableStateOf(LocalFavoritesStore.isFavorite(site, galleryIdText.toLongOrNull() ?: 0L))
     }
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(sourceId, galleryIdText) {
         loading = true
         error = null
+        chapterId = null
         runCatching { CoreSources.detail(sourceId, galleryIdText) }
             .onSuccess { detail = it }
             .onFailure { e ->
@@ -195,6 +204,81 @@ fun SourceDetailScreen(
                             TagSection(tagGroups, onTagClick)
                         }
 
+                        // 哔咔多话：一章一个 chip。点一话直接取那一话的页表并进阅读器
+                        // （和 Android 的章节表一致：点第几话就落在第几话第 1 页）。
+                        // 单话源 `chapters` 为空，这一段不出现。
+                        val chapters = d?.chapters.orEmpty()
+                        if (chapters.size > 1) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    if (loadingChapter) "共 ${chapters.size} 話 · 载入中…" else "共 ${chapters.size} 話",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    chapters.forEach { ch ->
+                                        val selected = (chapterId ?: chapters.first().id) == ch.id
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(50))
+                                                .background(
+                                                    if (selected) MaterialTheme.colorScheme.primary
+                                                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                                )
+                                                .clickable(enabled = !loadingChapter) {
+                                                    scope.launch {
+                                                        loadingChapter = true
+                                                        runCatching {
+                                                            CoreSources.detail(
+                                                                sourceId,
+                                                                galleryIdText,
+                                                                ch.id,
+                                                                includeRelated = false,
+                                                            )
+                                                        }.onSuccess { fresh ->
+                                                            detail = d?.copy(pages = fresh.pages, chapters = fresh.chapters)
+                                                            chapterId = ch.id
+                                                            val refs = fresh.pages.map { img ->
+                                                                PageRef(
+                                                                    url = img.primaryUrl,
+                                                                    width = img.width,
+                                                                    height = img.height,
+                                                                    headers = img.headers,
+                                                                )
+                                                            }
+                                                            if (refs.isNotEmpty()) {
+                                                                val readId = if (sourceId == SourceId.PICACG) {
+                                                                    runCatching { PicacgId.toLongGid(galleryIdText) }
+                                                                        .getOrDefault(0L)
+                                                                } else {
+                                                                    galleryIdText.toLongOrNull() ?: 0L
+                                                                }
+                                                                onRead(site, readId, galleryIdText, title, refs)
+                                                            }
+                                                        }.onFailure { e ->
+                                                            error = (e as? SourceException)?.userMessage()
+                                                                ?: (e.message ?: e.toString())
+                                                        }
+                                                        loadingChapter = false
+                                                    }
+                                                }
+                                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                                        ) {
+                                            Text(
+                                                "${ch.index + 1}. ${ch.title.ifBlank { "第 ${ch.index + 1} 話" }}",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = if (selected) MaterialTheme.colorScheme.onPrimary
+                                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         // 下载（M2）：core 的源才有取页器，E 站/禁漫/ nhentai 不显示
                         DownloadActionBar(
                             sourceId = sourceId,
@@ -210,8 +294,16 @@ fun SourceDetailScreen(
                         ) {
                             // 有进度就显示「續讀 N」——key 和阅读器共用 ReadProgress，
                             // 点下去阅读器自己按同一个 key 落位，这里只负责文案
-                            val resumeId = galleryIdText.toLongOrNull() ?: 0L
-                            val resumeLabel = ReadProgress.resumeLabel(site, resumeId, pageCount)
+                            // picacg 的 id 是 24 位十六进制，取前 60 bit 当进度/收藏的 Long；
+                            // 其它源仍按数字 id 解析
+                            val resumeId = if (sourceId == SourceId.PICACG) {
+                                runCatching { PicacgId.toLongGid(galleryIdText) }.getOrDefault(0L)
+                            } else {
+                                galleryIdText.toLongOrNull() ?: 0L
+                            }
+                            // 多话源这里显示「当前这一话」的页数；单话源等于总页数
+                            val readCount = pageRefs.size.takeIf { it > 0 } ?: pageCount
+                            val resumeLabel = ReadProgress.resumeLabel(site, resumeId, readCount)
                             androidx.compose.material3.OutlinedButton(
                                 onClick = {
                                     localFav = LocalFavoritesStore.toggle(
@@ -231,6 +323,7 @@ fun SourceDetailScreen(
                                         onRead(
                                             site,
                                             resumeId,
+                                            galleryIdText,
                                             title,
                                             pageRefs,
                                         )
@@ -239,9 +332,9 @@ fun SourceDetailScreen(
                             ) {
                                 Text(
                                     if (resumeLabel != null) {
-                                        "$resumeLabel（共 $pageCount 页）"
+                                        "$resumeLabel（共 $readCount 页）"
                                     } else {
-                                        "开始阅读（$pageCount 页）"
+                                        "开始阅读（$readCount 页）"
                                     },
                                 )
                             }
