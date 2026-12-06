@@ -78,10 +78,12 @@ import com.hippo.ehviewer.nhentai.NhentaiSession
 import com.hippo.ehviewer.ui.DrawerHandle
 import com.hippo.ehviewer.ui.Screen
 import com.hippo.ehviewer.ui.destinations.NhentaiAccountScreenDestination
+import com.hippo.ehviewer.ui.destinations.NhentaiDetailScreenDestination
 import com.hippo.ehviewer.ui.destinations.NhentaiListScreenDestination
 import com.hippo.ehviewer.ui.destinations.ReaderScreenDestination
 import com.hippo.ehviewer.ui.main.NavigationIcon
 import com.hippo.ehviewer.ui.reader.ReaderScreenArgs
+import com.hippo.ehviewer.ui.screen.related.NhentaiRelatedRow
 import com.hippo.ehviewer.util.AppLog
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
@@ -164,6 +166,11 @@ fun AnimatedVisibilityScope.NhentaiDetailScreen(
                         onRead = { index ->
                             navigator.navigate(ReaderScreenDestination(ReaderScreenArgs.Nhentai(current.id, index)))
                         },
+                        related = vm.related,
+                        onOpenRelated = { item ->
+                            NhentaiDetailCache.warm(item.id)
+                            navigator.navigate(NhentaiDetailScreenDestination(NhentaiDetailArgs(item.id)))
+                        },
                         onTagClick = { tag ->
                             navigator.navigate(
                                 NhentaiListScreenDestination(
@@ -211,6 +218,8 @@ private fun NhentaiDetailGrid(
     onDownload: () -> Unit,
     onRead: (Int) -> Unit,
     onTagClick: (NhentaiApi.Tag) -> Unit,
+    related: List<NhentaiApi.GalleryItem>,
+    onOpenRelated: (NhentaiApi.GalleryItem) -> Unit,
 ) {
     LazyVerticalGrid(
         columns = GridCells.Fixed(3),
@@ -298,6 +307,11 @@ private fun NhentaiDetailGrid(
                     read = lastPage > 0 && index <= lastPage,
                     onClick = { onRead(index) },
                 )
+            }
+        }
+        if (related.isNotEmpty()) {
+            item(key = "related", span = { GridItemSpan(maxLineSpan) }) {
+                NhentaiRelatedRow(items = related, onOpen = onOpenRelated)
             }
         }
     }

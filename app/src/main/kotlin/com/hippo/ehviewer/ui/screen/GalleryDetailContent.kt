@@ -39,6 +39,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -74,6 +75,7 @@ import com.ehviewer.core.database.model.DownloadInfo
 import com.ehviewer.core.database.model.Filter
 import com.ehviewer.core.database.model.FilterMode
 import com.ehviewer.core.i18n.R
+import com.ehviewer.core.model.BaseGalleryInfo
 import com.ehviewer.core.model.GalleryComment
 import com.ehviewer.core.model.GalleryDetail
 import com.ehviewer.core.model.GalleryInfo
@@ -134,6 +136,8 @@ import com.hippo.ehviewer.ui.main.TorrentList
 import com.hippo.ehviewer.ui.modifyFavorites
 import com.hippo.ehviewer.ui.navToReader
 import com.hippo.ehviewer.ui.openBrowser
+import com.hippo.ehviewer.ui.screen.related.EhRelatedLoader
+import com.hippo.ehviewer.ui.screen.related.EhRelatedRow
 import com.hippo.ehviewer.ui.startDownload
 import com.hippo.ehviewer.ui.tools.DialogState
 import com.hippo.ehviewer.ui.tools.awaitConfirmationOrCancel
@@ -259,6 +263,12 @@ fun GalleryDetailContent(
     }
 
     val previews = galleryDetail?.collectPreviewItems()
+    // 相关推荐：E 站没有官方接口，用画师/标签搜列表近似；加载失败静默不显示
+    val related = rememberInVM(galleryDetail?.gid ?: -1L) { mutableStateOf<List<BaseGalleryInfo>?>(null) }
+    LaunchedEffect(galleryDetail?.gid) {
+        val detail = galleryDetail ?: return@LaunchedEffect
+        if (related.value == null) related.value = EhRelatedLoader.load(detail)
+    }
     when {
         !windowSizeClass.isExpanded -> FastScrollLazyVerticalGrid(
             columns = GridCells.Fixed(thumbColumns),
@@ -320,6 +330,17 @@ fun GalleryDetailContent(
             }
             if (galleryDetail != null && previews != null) {
                 galleryPreview(galleryDetail, previews) { navToReader(galleryDetail.galleryInfo, it) }
+            }
+            if (galleryDetail != null) {
+                item(
+                    key = "related",
+                    // 用 maxLineSpan 而不是 maxCurrentLineSpan：预览在最后一行只占了两个格子，
+                    // maxCurrentLineSpan 会变成 1，整行就挤在第三个格子里
+                    span = { GridItemSpan(maxLineSpan) },
+                    contentType = "related",
+                ) {
+                    EhRelatedRow(items = related.value.orEmpty(), onOpen = { navigate(it.asDst()) })
+                }
             }
         }
         else -> FastScrollLazyVerticalGrid(
@@ -389,6 +410,17 @@ fun GalleryDetailContent(
             }
             if (galleryDetail != null && previews != null) {
                 galleryPreview(galleryDetail, previews) { navToReader(galleryDetail.galleryInfo, it) }
+            }
+            if (galleryDetail != null) {
+                item(
+                    key = "related",
+                    // 用 maxLineSpan 而不是 maxCurrentLineSpan：预览在最后一行只占了两个格子，
+                    // maxCurrentLineSpan 会变成 1，整行就挤在第三个格子里
+                    span = { GridItemSpan(maxLineSpan) },
+                    contentType = "related",
+                ) {
+                    EhRelatedRow(items = related.value.orEmpty(), onOpen = { navigate(it.asDst()) })
+                }
             }
         }
     }
