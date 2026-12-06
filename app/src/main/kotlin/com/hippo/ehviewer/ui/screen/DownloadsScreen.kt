@@ -272,6 +272,15 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
         remember { mutableStateListOf() }
     }
 
+    // 自愈：allInfoList 是 DownloadManager 初始化时一次性从库里读的。如果那一读发生在 EhDB
+    // 就绪/迁移完成之前，拿回的是空列表，下载页此后一直空着（重启也一样）。首帧发现「已初始化
+    // 但一条都没有」就重读一次库；读到东西才刷新列表，读到还是空就保持原样。
+    LaunchedEffect(DownloadManager.isInitialized) {
+        if (!DownloadManager.isInitialized || DownloadManager.downloadInfoList.isNotEmpty()) return@LaunchedEffect
+        DownloadManager.reload()
+        if (DownloadManager.downloadInfoList.isNotEmpty()) invalidateKey = !invalidateKey
+    }
+
     val newLabel = stringResource(R.string.new_label_title)
     val renameLabel = stringResource(R.string.rename_label_title)
     val labelsStr = stringResource(R.string.download_labels)
