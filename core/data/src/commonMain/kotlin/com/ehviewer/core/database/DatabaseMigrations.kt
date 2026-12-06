@@ -313,3 +313,30 @@ val MIGRATION_25_26_STATEMENTS: List<String> = listOf(
         "`TARGET_URI` TEXT NOT NULL, `POLICY` INTEGER NOT NULL, `STATE` INTEGER NOT NULL, " +
         "`ITEMS_JSON` TEXT NOT NULL, `CREATED_AT` INTEGER NOT NULL, `UPDATED_AT` INTEGER NOT NULL)",
 )
+
+/**
+ * 26 → 27：给 `GALLERIES` / `DOWNLOADS` / `PROGRESS` 各加一列 `GID_TEXT`（可空）。
+ *
+ * 起因：picacg 的 id 是 24 位十六进制（Mongo ObjectId），装不进 `(SITE, GID: Long)` 主键。
+ * 方案是「`GID` = 前 15 位十六进制（60 bit），`GID_TEXT` = 完整 id」，主键、外键、进度都不动。
+ *
+ * 三张表都加，是因为下载条目和阅读进度也要能表达「这一行属于哪本 picacg 书」：
+ * - `GALLERIES`：元数据（下载页跳详情要读它）；
+ * - `DOWNLOADS`：下载条目（picacg 一本一任务）；
+ * - `PROGRESS`：阅读进度（按 (site, gid) 记，完整 id 放 GID_TEXT 便于反查）。
+ *
+ * E 站旧数据一行不动：新列可空，旧行是 NULL，读取侧 `gidText ?: gid.toString()` 兜底。
+ * 只 `ALTER TABLE ADD COLUMN`，不重建表、不碰 FTS、不碰外键。
+ */
+class Schema26to27 : Migration(26, 27) {
+    override fun migrate(connection: SQLiteConnection) {
+        MIGRATION_26_27_STATEMENTS.forEach { connection.execSQL(it) }
+    }
+}
+
+/** 同 [MIGRATION_23_24_STATEMENTS]：public 是为了让主机测试跑同一份 SQL。 */
+val MIGRATION_26_27_STATEMENTS: List<String> = listOf(
+    "ALTER TABLE `GALLERIES` ADD COLUMN `GID_TEXT` TEXT",
+    "ALTER TABLE `DOWNLOADS` ADD COLUMN `GID_TEXT` TEXT",
+    "ALTER TABLE `PROGRESS` ADD COLUMN `GID_TEXT` TEXT",
+)

@@ -376,17 +376,21 @@ DTO 形状对不上，那才是账号到位后最该先看的东西。
 - 单章取页失败只跳过该话，记在 `skipped` 里，结束后能告诉用户「缺哪几话」；
   整本一页都取不到才判整任务失败。
 
-### 11.5 阻塞项：GID 是 Long，picacg 的 id 是 24 位十六进制
+### 11.5 id 与主键：`GID` 取 60 bit 前缀 + `GID_TEXT` 存完整 id（v27，已批准）
 
 `DOWNLOADS` / `GALLERIES` / `PROGRESS` 的主键都是 `(SITE, GID: Long)`，
-而 picacg 的 `comic.id` 是 `5f7a1b2c…` 这种字符串，**装不进 Long**。两条路：
+而 picacg 的 `comic.id` 是 `5f7a1b2c…` 这种 24 位十六进制字符串，装不进 Long。
+码匠批的方案（**已实现**）：
 
-| 方案 | 做法 | 代价 |
-| --- | --- | --- |
-| **A（推荐）** | `DOWNLOADS`/`GALLERIES`/`PROGRESS` 各加一列 `GID_TEXT`（可空），picacg 写真 id、`GID` 填 0 | 三条 `ALTER TABLE ADD COLUMN`，占 v27，E 站数据不动 |
-| B | `GID` 全线改成 TEXT | 迁移大，E 站/同步/导出都要跟着改 |
+- `GID` = 完整 id 的**前 15 位十六进制**（60 bit，落在正数区间）；
+- `GID_TEXT` = 完整 id，三张表各加一列（可空，Room v27，E 站旧行全是 NULL）；
+- **`GID_TEXT` 是事实来源**：下载页跳详情、发请求都读它；`GID` 只用来做键；
+- 碰撞概率 2^-60（同站两本前 15 位相同），真撞了 `GID_TEXT` 也能区分；
+- 换算在 core：`PicacgId.toLongGid(galleryId)` / `isValid` / `prefixOf`，
+  非法 id 直接抛 `SourceException.Parse`，**不许**把 0 当 gid 写进表（那种行会跟别人的下载打架）。
 
-在码匠拍板前，`PicacgDownloadPlan` 只带 `galleryId: String`，不假设 Long。
+迁移语句：`MIGRATION_26_27_STATEMENTS`（三条 `ALTER TABLE ADD COLUMN`），
+注册在 `EhDB.openDatabase()`。读取侧规则：`gidText ?: gid.toString()`。
 
 ### 11.6 现状（本轮）
 
@@ -396,6 +400,15 @@ DTO 形状对不上，那才是账号到位后最该先看的东西。
 - 单测 `PicacgDownloaderTest` 6 条（fake http + 内测假数据）：章节顺序、章节间不串页、
   单章失败可跳过且原因可读、整本失败抛异常、未登录给登录提示、目录名可排序且无非法字符。
 - M1 合入后：把 `plan()` 的返回换成 `SourceDownloader` 的 `DownloadPlan`，取页逻辑不动。
-- 已知多余请求：每话那次 `detail` 会顺带拉一次相关推荐（`PicacgSource.detail` 的容错逻辑），
-  等 core 暴露「只取页表」的入口再省。
+- **多打的推荐请求已省掉**：`Source.detail` 加了 `includeRelated: Boolean = true`（契约加法，
+  hitomi/htmanga/nhentai 保持默认行为），下载取页传 `false`，一本 12 话少 12 次 `/recommendation`。
 - 未做：落盘/CBZ/进度写库/阅读器映射/真实链路联调（账号未到）。
+
+### 11.7 v27 迁移与测试
+
+- 实体加列：`GalleryEntity.gidText`、`DownloadEntity.gidText`、`ProgressInfo.gidText`（都放在**最后**，
+  因为 `ALTER TABLE ADD COLUMN` 只能追加，Room 的 schema 校验按声明顺序比）；
+- `DownloadRow` / `DownloadsDao.rows()` 带上 `GID_TEXT`；`DownloadInfo.gidText` 给 UI 用
+  （`GalleryInfo` 接口不认识这一列，单独暴露一个属性）；
+- 测试：`PicacgIdTest` 7 条（大小写、只取前 15 位、非法串、全 0、前缀补零、碰撞面）、
+  `Migration26to27Test` 5 条（空库列定义、E 站旧行为 NULL、picacg 行写入读回、FTS 仍可检索、外键仍生效）。

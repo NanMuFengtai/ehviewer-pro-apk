@@ -116,7 +116,7 @@ class PicacgSource(
         }
     }
 
-    override suspend fun detail(id: String, chapter: String?): SourceGalleryDetail = guard {
+    override suspend fun detail(id: String, chapter: String?, includeRelated: Boolean): SourceGalleryDetail = guard {
         requireSignedIn()
         val comic = api.comic(id)
         val chapters = PicacgMapper.episodes(api.episodeTitles(id))
@@ -125,8 +125,12 @@ class PicacgSource(
             throw SourceException.Parse("picacg 没有第 $order 话（共 ${chapters.size} 话）")
         }
         val pages = api.episodePages(id, order)
-        // 相关推荐失败不该让整个详情页挂掉
-        val related = runCatching { api.recommendation(id) }.getOrElse { emptyList() }
+        // 相关推荐失败不该让整个详情页挂掉；批量下载逐话取页时传 false，省掉这一次请求
+        val related = if (includeRelated) {
+            runCatching { api.recommendation(id) }.getOrElse { emptyList() }
+        } else {
+            emptyList()
+        }
         PicacgMapper.detail(comic, pages, chapters).copy(relatedIds = related.map { it.id })
     }
 

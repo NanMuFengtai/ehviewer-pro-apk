@@ -27,6 +27,7 @@ import com.ehviewer.core.database.Schema17to18
 import com.ehviewer.core.database.Schema23to24
 import com.ehviewer.core.database.Schema24to25
 import com.ehviewer.core.database.Schema25to26
+import com.ehviewer.core.database.Schema26to27
 import com.ehviewer.core.database.getDatabasePath
 import com.ehviewer.core.database.model.DownloadArtist
 import com.ehviewer.core.database.model.DownloadDirname
@@ -76,7 +77,7 @@ object EhDB {
         val backup = backupBeforeMigration()
         return try {
             roomDb<EhDatabase>(DB_NAME) {
-                addMigrations(Schema17to18(), Schema23to24(), Schema24to25(), Schema25to26())
+                addMigrations(Schema17to18(), Schema23to24(), Schema24to25(), Schema25to26(), Schema26to27())
             }
         } catch (t: Throwable) {
             val dir = quarantineUnmigratableDatabase(t, backup)
