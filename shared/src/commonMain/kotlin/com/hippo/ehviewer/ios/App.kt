@@ -63,6 +63,7 @@ import coil3.compose.setSingletonImageLoaderFactory
 import coil3.network.ktor3.KtorNetworkFetcherFactory
 import coil3.request.crossfade
 import com.ehviewer.core.source.QueryMode
+import com.ehviewer.core.source.picacg.PicacgId
 import com.ehviewer.core.source.SourceId
 import com.ehviewer.core.source.SourceQuery
 import com.ehviewer.core.source.search.QueryMapping
@@ -76,6 +77,7 @@ import com.hippo.ehviewer.ios.download.IosDownloader
 import com.hippo.ehviewer.ios.download.PagesManifest
 import com.hippo.ehviewer.ios.net.IosLog
 import com.hippo.ehviewer.ios.source.CoreSources
+import com.hippo.ehviewer.ios.source.coreSourceId
 import com.hippo.ehviewer.ios.source.NhentaiApi
 import com.hippo.ehviewer.ios.source.ReadProgress
 import com.hippo.ehviewer.ios.source.Site
@@ -97,6 +99,8 @@ import com.hippo.ehviewer.ios.ui.PageRef
 import com.hippo.ehviewer.ios.ui.ReaderPrefs
 import com.hippo.ehviewer.ios.ui.ReaderScreen
 import com.hippo.ehviewer.ios.ui.ResearchNoticeBar
+import com.hippo.ehviewer.ios.ui.FakeImageFetcher
+import com.hippo.ehviewer.ios.ui.FakeImageMapper
 import com.hippo.ehviewer.ios.ui.ResearchSheet
 import com.hippo.ehviewer.ios.ui.SettingsScreen
 import com.hippo.ehviewer.ios.ui.SourceDetailScreen
@@ -114,6 +118,13 @@ sealed interface Screen {
         /** 多话本：当前第几话（0 基）与章节名；单话本留空。 */
         val chapterIndex: Int = 0,
         val chapterTitles: List<String> = emptyList(),
+        /**
+         * 下载目录/清单用的字符串 gallery id。
+         *
+         * picacg 的 id 装不进 [id]，下载目录是按完整 24 位十六进制登记的；
+         * 空串表示「和 [id] 一样」（hitomi/绅漫 的老行为）。
+         */
+        val token: String = "",
     ) : Screen
 
     data object Login : Screen
@@ -169,6 +180,17 @@ private fun navItemsOf(site: Site): List<NavEntry> = when (site) {
         NavEntry("设置", Icons.Default.Settings),
     )
 
+    // 哔咔：必须登录、一本书多话。没有账号时列表/详情会给「需要登录」；
+    // 本地收藏/下载/历史照旧，和别的 core 源一样
+    Site.PICACG -> listOf(
+        NavEntry("主页", Icons.Default.Home),
+        NavEntry("热门", Icons.Default.Whatshot),
+        NavEntry("本地收藏", Icons.Default.FavoriteBorder),
+        NavEntry("下载", Icons.Default.Download),
+        NavEntry("历史", Icons.Default.History),
+        NavEntry("设置", Icons.Default.Settings),
+    )
+
     // 绅士漫画：没有账号/收藏，也没有热门榜，分类在列表页的 chips 里切
     Site.HTMANGA -> listOf(
         NavEntry("主页", Icons.Default.Home),
@@ -197,6 +219,10 @@ fun App() {
         val offline = smokeOffline()
         val builder = ImageLoader.Builder(context)
             .components {
+                // picacg 假数据的 fake-image: 地址：Mapper 先把它换成 FakeImageData，
+                // 否则 Ktor 的 String→Url Mapper 会把它当成 URL 交给 NSURLSession（-1002）
+                add(FakeImageMapper())
+                add(FakeImageFetcher.Factory())
                 if (!offline) add(KtorNetworkFetcherFactory())
             }
             .crossfade(true)
@@ -488,6 +514,83 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
         )
     }
 
+    // DSH_SMOKE_ROUTE=picacg-*：哔咔。列表/详情/阅读/下载全走 core 的 `PicacgFake`
+    // （不需要账号），gate 故意用真源验登录闸门。
+    LaunchedEffect(route) {
+        if (route == null || !route.startsWith("picacg")) return@LaunchedEffect
+        site = Site.PICACG
+        navIndex = 0
+        screen = Screen.Main
+        // gate：未登录进列表，应该看到「哔咔需要登录后才能浏览」；list：假数据 6 本
+        if (route == "picacg-gate" || route == "picacg-list") return@LaunchedEffect
+
+        val page = runCatching {
+            CoreSources.list(
+                SourceId.PICACG,
+                SourceQuery(mode = QueryMode.LATEST, page = 0, pageSize = 20),
+            )
+        }.getOrNull()
+        val first = page?.galleries?.firstOrNull()
+        if (first == null) {
+            IosLog.append("[smoke] picacg list failed route=$route")
+            return@LaunchedEffect
+        }
+        IosLog.append("[smoke] picacg list=${page.galleries.size} first=${first.id} ${first.title}")
+        val gid = runCatching { PicacgId.toLongGid(first.id) }.getOrDefault(0L)
+
+        when (route) {
+            "picacg-detail" -> screen = Screen.Detail(Site.PICACG, gid, first.id, first.title)
+
+            "picacg-read", "picacg-chapter" -> {
+                val chapter = if (route == "picacg-chapter") "2" else null
+                val d = runCatching {
+                    CoreSources.detail(SourceId.PICACG, first.id, chapter, includeRelated = false)
+                }.getOrNull() ?: return@LaunchedEffect
+                val refs = d.pages.map { img ->
+                    PageRef(url = img.primaryUrl, width = img.width, height = img.height, headers = img.headers)
+                }
+                IosLog.append(
+                    "[smoke] picacg read chapter=${chapter ?: "1"} pages=${refs.size} chapters=${d.chapters.size}",
+                )
+                screen = Screen.Reader(
+                    site = Site.PICACG,
+                    id = gid,
+                    title = d.gallery.title,
+                    pages = refs,
+                    chapterIndex = if (chapter == "2") 1 else 0,
+                    chapterTitles = d.chapters.map { it.title },
+                    token = first.id,
+                )
+            }
+
+            "picacg-download" -> {
+                // 每轮从干净目录跑：2 话 × 12 页，假图直接写盘（不走网络）
+                DownloadStore.remove(Site.PICACG, first.id)
+                val state = IosDownloader.download(Site.PICACG, SourceId.PICACG, first.id)
+                val chapters = DownloadStore.chapters(Site.PICACG, first.id)
+                IosLog.append(
+                    "[smoke] picacg download $state chapters=${chapters.size} " +
+                        "dirs=${chapters.joinToString(",") { it.dir.name }} " +
+                        "chapterIds=${chapters.joinToString(",") { it.manifest.chapterId ?: "null" }}",
+                )
+                // 下完直接读本地第一话：章节行应显示「共 2 話」，证明下载目录 + 清单能被阅读器接上
+                val refs = chapterReaderPages(Site.PICACG, first.id, 0)
+                screen = if (refs != null) {
+                    Screen.Reader(
+                        site = Site.PICACG,
+                        id = gid,
+                        title = DownloadStore.titleOf(Site.PICACG, first.id),
+                        pages = refs,
+                        chapterTitles = chapters.map { it.manifest.title },
+                        token = first.id,
+                    )
+                } else {
+                    Screen.Downloads(Site.PICACG)
+                }
+            }
+        }
+    }
+
     // DSH_SMOKE_ROUTE=nh-related：取 nhentai 热门第一本进详情，验「相关推荐」那一行
     // （nhentai 不需要登录，runner 上能直接跑；E 站要能访问 e-hentai.org 才验得到）
     LaunchedEffect(route) {
@@ -548,10 +651,10 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
     }
 
     when (val s = screen) {
-        is Screen.Detail -> if (s.site == Site.HITOMI || s.site == Site.HTMANGA) {
+        is Screen.Detail -> if (s.site.coreSourceId != null) {
             // core 契约的通用详情页（SourceGalleryDetail），和 E/N/禁 那套分开
             SourceDetailScreen(
-                sourceId = if (s.site == Site.HITOMI) SourceId.HITOMI else SourceId.HTMANGA,
+                sourceId = s.site.coreSourceId!!,
                 site = s.site,
                 galleryIdText = s.token.ifBlank { s.id.toString() },
                 fallbackTitle = s.title,
@@ -560,9 +663,10 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                     screen = detailParent ?: Screen.Main
                     detailParent = null
                 },
-                onRead = { si, id, title, pages ->
+                onRead = { si, id, token, title, pages ->
                     readerParent = s
-                    screen = Screen.Reader(si, id, title, pages)
+                    // token 是下载目录/清单的字符串 id（picacg 的 24 位十六进制装不进 Long）
+                    screen = Screen.Reader(si, id, title, pages, token = token)
                 },
                 onTagClick = { tag ->
                     screen = Screen.Main
@@ -576,6 +680,7 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                     screen = Screen.Detail(si, id, token, title)
                 },
                 autoScrollToRelated = route == "hitomi-related" || route == "htmanga-related" ||
+                    route == "picacg-related" ||
                     route == "hitomi-resume" || route == "hitomi-fav" || route == "hitomi-unfav" ||
                     route == "hitomi-dl-detail",
                 modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
@@ -591,9 +696,10 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                     screen = detailParent ?: Screen.Main
                     detailParent = null
                 },
-                onRead = { si, id, title, pages ->
+                onRead = { si, id, token, title, pages ->
                     readerParent = s
-                    screen = Screen.Reader(si, id, title, pages)
+                    // token 是下载目录/清单的字符串 id（picacg 的 24 位十六进制装不进 Long）
+                    screen = Screen.Reader(si, id, title, pages, token = token)
                 },
                 onTagClick = { tag ->
                     screen = Screen.Main
@@ -612,28 +718,33 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
             )
         }
 
-        is Screen.Reader -> ReaderScreen(
-            site = s.site,
-            galleryId = s.id,
-            title = s.title,
-            pageRefs = s.pages,
-            // 离线对照组：不许读本地文件，只能走网络（断了就该报错）
-            allowLocalFiles = route != "hitomi-net-offline",
-            chapterIndex = s.chapterIndex,
-            chapterTitles = s.chapterTitles,
-            onSelectChapter = { index ->
-                val refs = chapterReaderPages(s.site, s.id.toString(), index)
-                if (refs != null) {
-                    screen = s.copy(pages = refs, chapterIndex = index)
-                }
-            },
-            // 返回详情（进阅读器前记了父页面）；从冒烟直接进阅读器时回主列表
-            onBack = {
-                screen = readerParent ?: Screen.Main
-                readerParent = null
-            },
-            modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
-        )
+        is Screen.Reader -> {
+            // 找下载目录用字符串 id（picacg 是 24 位十六进制），进度仍用 Long
+            val readerKey = s.token.ifBlank { s.id.toString() }
+            ReaderScreen(
+                site = s.site,
+                galleryId = s.id,
+                galleryKey = readerKey,
+                title = s.title,
+                pageRefs = s.pages,
+                // 离线对照组：不许读本地文件，只能走网络（断了就该报错）
+                allowLocalFiles = route != "hitomi-net-offline",
+                chapterIndex = s.chapterIndex,
+                chapterTitles = s.chapterTitles,
+                onSelectChapter = { index ->
+                    val refs = chapterReaderPages(s.site, readerKey, index)
+                    if (refs != null) {
+                        screen = s.copy(pages = refs, chapterIndex = index)
+                    }
+                },
+                // 返回详情（进阅读器前记了父页面）；从冒烟直接进阅读器时回主列表
+                onBack = {
+                    screen = readerParent ?: Screen.Main
+                    readerParent = null
+                },
+                modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
+            )
+        }
 
         is Screen.Login -> LoginScreen(
             onBack = { screen = Screen.Settings },
@@ -732,10 +843,10 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                         ResearchNoticeBar(notice) { researchNotice = null }
                     }
                     Box(modifier = Modifier.weight(1f)) {
-                        if (site == Site.HITOMI || site == Site.HTMANGA) {
-                            // core 契约那套列表（hitomi / 绅士漫画），E/N/禁 保持原来的手写实现
+                        if (site.coreSourceId != null) {
+                            // core 契约那套列表（hitomi / 绅士漫画 / 哔咔），E/N/禁 保持原来的手写实现
                             SourceListScreen(
-                                sourceId = if (site == Site.HITOMI) SourceId.HITOMI else SourceId.HTMANGA,
+                                sourceId = site.coreSourceId!!,
                                 site = site,
                                 mode = mode,
                                 title = pageTitle,

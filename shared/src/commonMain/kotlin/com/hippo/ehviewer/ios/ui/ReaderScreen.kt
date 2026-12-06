@@ -61,6 +61,14 @@ fun ReaderScreen(
     pageRefs: List<PageRef>,
     onBack: () -> Unit,
     /**
+     * 下载目录的键（字符串 gallery id）。
+     *
+     * 一般等于 `galleryId.toString()`；picacg 的 id 是 24 位十六进制、装不进 Long，
+     * 下载目录用的是完整字符串（`GID_TEXT`），所以阅读器得能分开「进度用的 Long」和
+     * 「找目录用的字符串」。别的源不传就是老行为。
+     */
+    galleryKey: String = galleryId.toString(),
+    /**
      * 是否优先读下载目录里的本地文件（默认 true）。
      *
      * 只有冒烟的「离线对照组」会传 false：那一路故意不带本地路径、只能走网络，
@@ -92,9 +100,9 @@ fun ReaderScreen(
 
     val vertical = !horizontal
     // 本地优先：这本已经下载完就直接读盘（离线也能看），没下完的一页不改、照旧走网络
-    val pages = remember(pageRefs, site, galleryId, allowLocalFiles, chapterIndex) {
+    val pages = remember(pageRefs, site, galleryId, galleryKey, allowLocalFiles, chapterIndex) {
         val local = if (allowLocalFiles) {
-            DownloadStore.chapterLocalPages(site, galleryId.toString(), chapterIndex)
+            DownloadStore.chapterLocalPages(site, galleryKey, chapterIndex)
         } else {
             null
         }

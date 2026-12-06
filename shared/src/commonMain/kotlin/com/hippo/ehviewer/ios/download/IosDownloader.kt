@@ -7,6 +7,8 @@ import com.ehviewer.core.download.DownloadPlan
 import com.ehviewer.core.download.extension
 import com.ehviewer.core.download.normalizeExtension
 import com.ehviewer.core.source.SourceId
+import com.ehviewer.core.source.SourceImage
+import com.ehviewer.core.source.picacg.PicacgFake
 import com.hippo.ehviewer.ios.net.AppHttp
 import com.hippo.ehviewer.ios.net.IosLog
 import com.hippo.ehviewer.ios.source.CoreSources
@@ -119,24 +121,41 @@ object IosDownloader {
     // ---------- 取页：core 源 → DownloadPlan ----------
 
     /**
-     * 把 core 的详情翻译成下载计划（单话源一个 chapter）。
+     * 把 core 的详情翻译成下载计划。
      *
-     * 等 picacg 在 iOS 接上时，这里按章节 id 循环调 `Source.detail(id, chapter)` 再拼多个
-     * [ChapterPlan] 就行，其余（目录、清单、断点、重试）都不用动。
+     * 单话源（hitomi/绅漫）一个 `id=null` 的 chapter；多话源（picacg）按阅读顺序逐话取页表，
+     * 每话是独立的 [ChapterPlan]（带 `SourceChapter.id`，阅读器/进度都按它对上）。
+     *
+     * **子目录名故意不填**：交给 core 的 [ChapterLayout] 补零（`01`/`02`），
+     * iOS 不再自己写一套 `01-标题` 的拼法。章节名写进 `pages.json` 的 `title`，
+     * 阅读器按 `chapterId` 匹配；目录名只当路径。
      */
     private suspend fun planOf(sourceId: SourceId, galleryId: String): Pair<String, DownloadPlan> {
         val detail = CoreSources.detail(sourceId, galleryId)
         val title = detail.gallery.title.ifBlank { "#$galleryId" }
-        val pages = detail.pages.map { image ->
-            DownloadPage(
-                url = image.primaryUrl,
-                headers = image.headers,
-                // 扩展名规则交给 core：iOS 不另写一套
-                ext = normalizeExtension(image.mimeType),
+        if (detail.chapters.isEmpty()) {
+            return title to DownloadPlan(
+                chapters = listOf(ChapterPlan(id = null, pages = detail.pages.map(::toDownloadPage))),
             )
         }
-        return title to DownloadPlan(chapters = listOf(ChapterPlan(id = null, pages = pages)))
+        // 多话：逐话取页。某一话取失败就让整本失败——下一半留个残本，比明确失败更难查。
+        val chapters = detail.chapters.map { chapter ->
+            val one = CoreSources.detail(sourceId, galleryId, chapter.id, includeRelated = false)
+            ChapterPlan(
+                id = chapter.id,
+                title = chapter.title.ifBlank { null },
+                pages = one.pages.map(::toDownloadPage),
+            )
+        }
+        return title to DownloadPlan(chapters = chapters)
     }
+
+    private fun toDownloadPage(image: SourceImage): DownloadPage = DownloadPage(
+        url = image.primaryUrl,
+        headers = image.headers,
+        // 扩展名规则交给 core：iOS 不另写一套
+        ext = normalizeExtension(image.mimeType),
+    )
 
     private suspend fun runDownload(
         site: Site,
@@ -271,6 +290,17 @@ object IosDownloader {
 
     /** 一页：3 次尝试，退避 1s / 3s；成功写成 `.part` 再原子改名。 */
     private suspend fun fetchToFile(page: DownloadPage, target: Path): Boolean {
+        // picacg 假数据：地址是 fake-image:，不是 http(s)，直接写端内生成的 PNG。
+        // 这条只会在 `PicacgFake` 的假数据模式下出现，真实源永远走网络。
+        if (PicacgFake.isFakeImage(page.url)) {
+            return runCatching {
+                val fs = FileSystem.SYSTEM
+                val tmp = (target.parent ?: target) / (target.name + ".part")
+                fs.write(tmp) { write(IosFakeImage.png(page.url)) }
+                fs.atomicMove(tmp, target)
+                true
+            }.getOrElse { false }
+        }
         var lastError: String? = null
         for (attempt in 0 until 3) {
             try {

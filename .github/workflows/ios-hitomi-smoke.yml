@@ -169,6 +169,15 @@ jobs:
           shoot multi-chapter-end multi-chapter-end 55
           shoot multi-chapter-2 multi-chapter-2 55
           shoot multi-chapter-2page multi-chapter-2page 55
+          # picacg（哔咔）：走 core 的 PicacgFake，不需要账号。
+          # gate=未登录的登录闸门，list=列表 6 本，detail=2 話章节行，
+          # read/chapter=按话阅读（不串话），download=多话下载 + 本地章节行
+          shoot picacg-gate picacg-gate 45
+          shoot picacg-list picacg-list 55
+          shoot picacg-detail picacg-detail 55
+          shoot picacg-read picacg-read 55
+          shoot picacg-chapter picacg-chapter 55
+          shoot picacg-download picacg-download 120
           # nhentai 详情 + 相关推荐（E 站在 runner 上不一定通，先只验 nhentai）
           shoot nh-related nh-related 45
           # hitomi 详情的相关推荐（core 的 relatedIds → 逐个取详情）

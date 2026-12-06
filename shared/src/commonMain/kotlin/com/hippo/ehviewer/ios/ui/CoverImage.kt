@@ -34,6 +34,17 @@ fun CoverImage(
         Box(modifier = modifier.background(androidx.compose.material3.MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)))
         return
     }
+    // picacg 假数据：fake-image: 不能走盘缓存/网络，直接交给 Coil（FakeImageMapper 认得）
+    if (com.ehviewer.core.source.picacg.PicacgFake.isFakeImage(url)) {
+        HeaderImage(
+            url = url,
+            headers = headers,
+            contentDescription = contentDescription,
+            contentScale = contentScale,
+            modifier = modifier,
+        )
+        return
+    }
     var bytes by remember(url, headers) { mutableStateOf<ByteArray?>(null) }
     var failed by remember(url, headers) { mutableStateOf(false) }
 
