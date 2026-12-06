@@ -114,9 +114,11 @@ fun DetailScreen(
                     nh = NhentaiApi.detail(galleryId)
                 }
                 Site.JMCOMIC -> jm = JmSource.album(galleryId)
-                // hitomi 不走这个页面（App 里路由到 SourceDetailScreen），这里只保证 when 穷尽
+                // hitomi / 绅漫 / 哔咔 不走这个页面（App 里路由到 SourceDetailScreen），
+                // 这里只保证 when 穷尽
                 Site.HITOMI -> Unit
                 Site.HTMANGA -> Unit
+                Site.PICACG -> Unit
             }
         }.onFailure { error = it.message ?: it.toString() }
         loading = false

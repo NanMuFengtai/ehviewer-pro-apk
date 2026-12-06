@@ -76,6 +76,7 @@ import com.hippo.ehviewer.ios.download.IosDownloader
 import com.hippo.ehviewer.ios.download.PagesManifest
 import com.hippo.ehviewer.ios.net.IosLog
 import com.hippo.ehviewer.ios.source.CoreSources
+import com.hippo.ehviewer.ios.source.coreSourceId
 import com.hippo.ehviewer.ios.source.NhentaiApi
 import com.hippo.ehviewer.ios.source.ReadProgress
 import com.hippo.ehviewer.ios.source.Site

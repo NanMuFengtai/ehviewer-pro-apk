@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -29,21 +30,29 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.ehviewer.core.source.SourceException
 import com.ehviewer.core.source.SourceId
+import com.ehviewer.core.source.picacg.PicacgSource
+import com.hippo.ehviewer.ios.source.CoreSources
+import com.hippo.ehviewer.ios.source.IosPicacgSession
 import com.hippo.ehviewer.ios.source.Site
+import com.hippo.ehviewer.ios.source.userMessage
 import com.hippo.ehviewer.ios.source.installedSourceIds
 import com.hippo.ehviewer.ios.source.refreshPlatformSources
 import com.hippo.ehviewer.ios.store.Account
 import com.hippo.ehviewer.ios.store.HistoryStore
 import com.hippo.ehviewer.ios.store.Prefs
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -77,6 +86,11 @@ fun SettingsScreen(
                     " · N站 " + (if (Account.isNhentaiLoggedIn()) "已登录" else "未登录") +
                     " · 禁漫 " + (if (Account.isJmLoggedIn()) "已登录" else "未登录"),
             )
+
+            HorizontalDivider()
+
+            SectionTitle("哔咔")
+            PicacgAccountSection()
 
             HorizontalDivider()
 
@@ -250,6 +264,88 @@ private fun SettingRow(text: String, onClick: () -> Unit) {
             .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
         Text(text, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+/**
+ * 哔咔账号：登录/退出。
+ *
+ * 登录本身走 core 的 `PicacgSource.signIn`（签名/错误映射都在那边），
+ * iOS 只负责收 token 并交给 [IosPicacgSession]（落 Prefs，冷启动可用）。
+ * 这版不存密码，所以没有 401 自动重登；401 由列表/详情显示「需要登录」。
+ */
+@Composable
+private fun PicacgAccountSection() {
+    var email by remember { mutableStateOf(IosPicacgSession.email.orEmpty()) }
+    var password by remember { mutableStateOf("") }
+    var dialogOpen by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    SettingRow(
+        if (IosPicacgSession.signedIn) "哔咔账号：已登录（点此退出）" else "哔咔账号：未登录（点此登录）",
+    ) {
+        if (IosPicacgSession.signedIn) {
+            IosPicacgSession.signOut()
+        } else {
+            error = null
+            dialogOpen = true
+        }
+    }
+    SmallLine("哔咔必须登录才能浏览；多话本下载会自动按章分目录。")
+
+    if (dialogOpen) {
+        AlertDialog(
+            onDismissRequest = { if (!busy) dialogOpen = false },
+            title = { Text("登录哔咔") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = email,
+                        onValueChange = { email = it },
+                        label = { Text("邮箱") },
+                        singleLine = true,
+                    )
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        label = { Text("密码") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                    )
+                    error?.let {
+                        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !busy && email.isNotBlank() && password.isNotBlank(),
+                    onClick = {
+                        busy = true
+                        error = null
+                        scope.launch {
+                            val source = CoreSources.get(SourceId.PICACG) as? PicacgSource
+                            runCatching {
+                                val s = source ?: throw IllegalStateException("哔咔源没有注册")
+                                s.signIn(email.trim(), password)
+                            }.onSuccess { token ->
+                                IosPicacgSession.signIn(token, email)
+                                password = ""
+                                dialogOpen = false
+                            }.onFailure { e ->
+                                error = (e as? SourceException)?.userMessage() ?: (e.message ?: e.toString())
+                            }
+                            busy = false
+                        }
+                    },
+                ) { Text(if (busy) "登录中…" else "登录") }
+            },
+            dismissButton = {
+                TextButton(onClick = { dialogOpen = false }) { Text("取消") }
+            },
+        )
     }
 }
 
