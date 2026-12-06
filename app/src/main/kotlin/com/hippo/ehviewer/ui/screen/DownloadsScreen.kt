@@ -130,6 +130,7 @@ import com.hippo.ehviewer.ui.main.DownloadCard
 import com.hippo.ehviewer.ui.main.GalleryInfoGridItem
 import com.hippo.ehviewer.ui.navToDetail
 import com.hippo.ehviewer.ui.navToReader
+import com.hippo.ehviewer.ui.navToReaderChapter
 import com.hippo.ehviewer.ui.showMoveDownloadLabelList
 import com.hippo.ehviewer.ui.tools.DialogState
 import com.hippo.ehviewer.ui.tools.awaitConfirmationOrCancel
@@ -771,6 +772,11 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
                                 info = info,
                                 selectMode = selectMode,
                                 showProgress = showProgress,
+                                onOpenChapter = { chapterId ->
+                                    // 多话本：章节表里点一话 → 直接进那一话第 1 页
+                                    launchIO { EhDB.putHistoryInfo(info) }
+                                    navToReaderChapter(info, chapterId)
+                                },
                                 modifier = Modifier.height(height),
                                 interactionSource = interactionSource,
                             )

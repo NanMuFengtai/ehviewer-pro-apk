@@ -73,6 +73,8 @@ fun DownloadCard(
     info: DownloadInfo,
     selectMode: Boolean,
     showProgress: Boolean,
+    /** 章节表里点一话：参数是该话的章节 id（清单里的 chapterId），由调用方进阅读器。 */
+    onOpenChapter: (String) -> Unit = {},
     modifier: Modifier = Modifier,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
 ) = CrystalCard(modifier = modifier, onClick = onClick, onLongClick = onLongClick, interactionSource = interactionSource) {
@@ -216,7 +218,11 @@ fun DownloadCard(
         }
         if (showChapterList) {
             chapterSummary?.let { summary ->
-                DownloadChaptersDialog(summary = summary, onDismiss = { showChapterList = false })
+                DownloadChaptersDialog(
+                    summary = summary,
+                    onDismiss = { showChapterList = false },
+                    onOpenChapter = if (selectMode) null else onOpenChapter,
+                )
             }
         }
     }
@@ -224,7 +230,11 @@ fun DownloadCard(
 
 /** 多话本的章节表：每话名字 + 本地页数，全部来自下载目录里的清单。 */
 @Composable
-private fun DownloadChaptersDialog(summary: DownloadChapterSummary, onDismiss: () -> Unit) {
+private fun DownloadChaptersDialog(
+    summary: DownloadChapterSummary,
+    onDismiss: () -> Unit,
+    onOpenChapter: ((String) -> Unit)? = null,
+) {
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
@@ -236,12 +246,22 @@ private fun DownloadChaptersDialog(summary: DownloadChapterSummary, onDismiss: (
         text = {
             Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
                 summary.chapters.forEachIndexed { index, chapter ->
+                    val chapterId = chapter.id
                     Text(
                         text = "${index + 1}. ${chapter.title} — ${chapter.pages} 頁",
                         style = MaterialTheme.typography.bodyMedium,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(vertical = 4.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            // 点一下直接进那一话的第 1 页；没有章节 id 的老目录不响应
+                            .clickable(enabled = chapterId != null && onOpenChapter != null) {
+                                if (chapterId != null) {
+                                    onDismiss()
+                                    onOpenChapter?.invoke(chapterId)
+                                }
+                            }
+                            .padding(vertical = 4.dp),
                     )
                 }
             }

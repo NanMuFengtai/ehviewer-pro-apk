@@ -289,6 +289,11 @@ fileIndex，改动比收益大，等 M4 真需要再说。
   卡片保持原来的「6P」，不多一行；
 - 缺清单的话目录不算话（和阅读器查找规则一致：宁可不显示，也不拿别的话凑数）。
 
+章节表的每一行都能点：**直接进那一话的第 1 页**。章节 id（清单里的 `chapterId`）原样交给阅读器，
+定位复用 `ChapterStore.find(chapter)`，不在这里做「第几项 = 第几话」的换算
+（`ui/ChapterReaderArgs.kt` 的 `readerArgsForChapter`，单测 `ChapterReaderArgsTest` 钉住
+「点第 2 话 → `chapter="2"`」）；没有章节 id 的老目录行不可点，多选态下也不响应。
+
 单测 `DownloadChaptersTest` 5 条（多话解析、标题兜底目录名、缺清单返回 null、单话源不触发、目录不存在）。
 
 ### 7.1 下载页「库里有行、页面却是空的」
