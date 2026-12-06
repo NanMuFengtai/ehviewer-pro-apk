@@ -178,25 +178,6 @@ object DownloadManager : CoroutineScope {
         }
     }
 
-    /**
-     * 从库里重读下载列表与标签表，替换内存索引。
-     *
-     * 只在「启动时抓到空表」或「导入数据库之后」用：[allInfoList] 是 `<clinit>` 里一次性读的，
-     * 如果那一读抢在 EhDB 就绪前发生、拿回空列表，之后无论怎么进下载页都看不到卡片，
-     * 重启也一样（每次启动都会重演同一次竞争）。重读给「自愈」留一条路。
-     */
-    suspend fun reload() = command {
-        val downloads = EhDB.getAllDownloadInfo()
-        allInfoList.clear()
-        allInfoList.addAll(downloads)
-        mAllInfoMap.clear()
-        downloads.forEach { mAllInfoMap[downloadKey(it)] = it }
-        val labels = EhDB.getAllDownloadLabelList()
-        labelList.clear()
-        labelList.addAll(labels)
-        logcat { "reload: ${downloads.size} downloads, ${labels.size} labels" }
-    }
-
     fun containLabel(label: String?): Boolean {
         if (label == null) {
             return false

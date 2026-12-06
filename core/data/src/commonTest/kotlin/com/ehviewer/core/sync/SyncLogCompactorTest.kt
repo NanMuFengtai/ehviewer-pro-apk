@@ -30,12 +30,11 @@ class SyncLogCompactorTest {
     private fun gallerySlot(gid: Long) = "gallery|eh:$gid"
 
     /** 造「同一本被反复写」的日志：每条 op 一个 slot，或者每 slot 多次写。 */
-    private fun churn(slots: Int, perSlot: Int, startSeq: Long = 1_000): List<SyncOp> =
-        (0 until slots).flatMap { i ->
-            (0 until perSlot).map { j ->
-                op(startSeq + i * perSlot + j, gallerySlot(900_000L + i), title = "v$j")
-            }
+    private fun churn(slots: Int, perSlot: Int, startSeq: Long = 1_000): List<SyncOp> = (0 until slots).flatMap { i ->
+        (0 until perSlot).map { j ->
+            op(startSeq + i * perSlot + j, gallerySlot(900_000L + i), title = "v$j")
         }
+    }
 
     @Test
     fun `压实前后每个 slot 的赢家不变`() {
