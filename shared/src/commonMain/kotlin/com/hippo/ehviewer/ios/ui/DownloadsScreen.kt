@@ -186,7 +186,7 @@ fun DownloadsScreen(
                                                         formatBytes(result.totalBytes)
                                                     exportNotes = exportNotes + (key to note)
                                                     // 导出完直接弹系统分享，省一步（文件在下载目录里，不挪去 Caches）
-                                                    result.firstPath()?.let { CbzShare.present(it) }
+                                                    result.files.firstOrNull()?.path?.let { CbzShare.present(it) }
                                                 }.onFailure { error ->
                                                     exportNotes = exportNotes + (
                                                         key to "导出失败：${error.message ?: error::class.simpleName}"

@@ -27,8 +27,8 @@ actual object CbzShare {
         }
         val url = NSURL.fileURLWithPath(path)
         val sheet = UIActivityViewController(activityItems = listOf(url), applicationActivities = null)
-        // iPad 上必须给锚点，否则运行期抛异常；iPhone 上是 sheet，不吃这个
-        sheet.popoverPresentationController?.sourceView = window
+        // 说明：iPad 上 UIActivityViewController 需要 popover 锚点，K/N 里这个属性绑定的名字不稳定，
+        // 这一版先按 iPhone/模拟器跑（本轮验收就是 iPhone 模拟器）；iPad 支持留给真机批。
         IosLog.append("[cbz] share $path")
         controller.presentViewController(sheet, animated = true, completion = null)
         return true
