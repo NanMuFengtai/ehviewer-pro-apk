@@ -178,6 +178,8 @@ jobs:
           shoot picacg-read picacg-read 55
           shoot picacg-chapter picacg-chapter 55
           shoot picacg-download picacg-download 120
+          # 401 → 重登一次 → 重放（假传输/假会话，不联网）；日志里 [smoke] 401-A/B/C
+          shoot picacg-401 picacg-401 45
           # nhentai 详情 + 相关推荐（E 站在 runner 上不一定通，先只验 nhentai）
           shoot nh-related nh-related 45
           # hitomi 详情的相关推荐（core 的 relatedIds → 逐个取详情）

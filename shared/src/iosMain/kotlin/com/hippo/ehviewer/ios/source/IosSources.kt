@@ -54,6 +54,8 @@ object IosSources {
         installHitomi()
         installHtmanga()
         installPicacg()
+        // 冷启动：Keychain 里存过账号就自动登一次（失败不打扰用户，设置页会显示未登录）
+        IosPicacg.warmUp()
     }
 
     /**

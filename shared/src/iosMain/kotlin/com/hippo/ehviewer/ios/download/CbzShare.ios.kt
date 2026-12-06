@@ -3,16 +3,24 @@
 package com.hippo.ehviewer.ios.download
 
 import com.hippo.ehviewer.ios.net.IosLog
+import kotlinx.cinterop.useContents
+import platform.CoreGraphics.CGRectMake
 import platform.Foundation.NSURL
 import platform.UIKit.UIActivityViewController
 import platform.UIKit.UIApplication
-import platform.UIKit.UIWindow
+import platform.UIKit.UIPopoverArrowDirectionUnknown
 import platform.UIKit.UIViewController
+import platform.UIKit.UIWindow
 
 /**
  * iOS 的分享面板实现（`UIActivityViewController`）。
  *
  * 文件路径就是下载目录里的 CBZ，分享面板负责「存储到文件」或发给别的 App。
+ *
+ * **iPad**：`UIActivityViewController` 在 iPad 上是 popover，present 前必须给
+ * `sourceView` + `sourceRect`，否则直接崩（`UIPopoverPresentationController` 要求锚点）。
+ * 这里把锚点定在宿主 view 的下缘中间，箭头方向不限。iPhone 上
+ * `popoverPresentationController` 为 null，这段不生效，行为不变。
  */
 actual object CbzShare {
 
@@ -27,9 +35,22 @@ actual object CbzShare {
         }
         val url = NSURL.fileURLWithPath(path)
         val sheet = UIActivityViewController(activityItems = listOf(url), applicationActivities = null)
-        // 说明：iPad 上 UIActivityViewController 需要 popover 锚点，K/N 里这个属性绑定的名字不稳定，
-        // 这一版先按 iPhone/模拟器跑（本轮验收就是 iPhone 模拟器）；iPad 支持留给真机批。
-        IosLog.append("[cbz] share $path")
+        val hostView = controller.view
+        if (hostView != null) {
+            sheet.popoverPresentationController?.let { popover ->
+                val bounds = hostView.bounds
+                popover.sourceView = hostView
+                popover.sourceRect = CGRectMake(
+                    bounds.useContents { size.width } / 2.0,
+                    bounds.useContents { size.height } - 1.0,
+                    0.0,
+                    0.0,
+                )
+                // 不限方向：iPad 上分屏/横竖屏都能落在屏幕内
+                popover.permittedArrowDirections = UIPopoverArrowDirectionUnknown
+            }
+        }
+        IosLog.append("[cbz] share $path ipadAnchor=${sheet.popoverPresentationController != null}")
         controller.presentViewController(sheet, animated = true, completion = null)
         return true
     }
