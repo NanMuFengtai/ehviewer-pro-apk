@@ -112,6 +112,9 @@ jobs:
           shoot hitomi-detail hitomi-detail 40
           shoot hitomi-read hitomi-reader 45
           shoot hitomi-search hitomi-search 45
+          # 进度：预置第 6 页（0-based 5）→ 详情应显示「續讀 6」；另一条直接进阅读器应落 6/18
+          shoot hitomi-resume hitomi-resume 50
+          shoot hitomi-resume-read hitomi-resume-read 45
           # nhentai 详情 + 相关推荐（E 站在 runner 上不一定通，先只验 nhentai）
           shoot nh-related nh-related 45
           # hitomi 详情的相关推荐（core 的 relatedIds → 逐个取详情）

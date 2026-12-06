@@ -45,6 +45,7 @@ import com.hippo.ehviewer.ios.source.JmSource
 import com.hippo.ehviewer.ios.source.ListEntry
 import com.hippo.ehviewer.ios.source.NhentaiApi
 import com.hippo.ehviewer.ios.source.NhentaiCdn
+import com.hippo.ehviewer.ios.source.ReadProgress
 import com.hippo.ehviewer.ios.source.Site
 import kotlinx.coroutines.launch
 
@@ -125,6 +126,12 @@ fun DetailScreen(
         ?: jm?.let { JmSource.coverUrl(it.albumId) }
         ?: ""
     val pageCount = eh?.item?.pages ?: nh?.num_pages ?: jm?.pageCount ?: 0
+    // 多话的源（禁漫）按章节记进度：阅读器拿到的 galleryId 就是章节 id，
+    // 这里必须用同一个 id，否则「續讀」显示的是专辑的进度、点进去却落在别的话
+    val progressId = when {
+        jm != null -> jm!!.series.firstOrNull()?.chapterId?.takeIf { it > 0 } ?: jm!!.albumId
+        else -> galleryId
+    }
     val tagGroups: List<Pair<String, List<Pair<String, String>>>> = when {
         eh != null -> eh!!.tagGroups.map { (ns, tags) -> ns to tags.map { it.namespace to it.name } }
         nh != null -> listOf("tag" to nh!!.tags.map { it.type to it.name })
@@ -268,6 +275,7 @@ fun DetailScreen(
                                 }
                             },
                         ) { Text(if (favorited) "已收藏" else "收藏") }
+                        val resumeLabel = ReadProgress.resumeLabel(site, progressId, pageCount)
                         Button(
                             onClick = {
                                 when {
@@ -318,7 +326,15 @@ fun DetailScreen(
                                     }
                                 }
                             },
-                        ) { Text("开始阅读（$pageCount 页）") }
+                        ) {
+                            Text(
+                                if (resumeLabel != null) {
+                                    "$resumeLabel（共 $pageCount 页）"
+                                } else {
+                                    "开始阅读（$pageCount 页）"
+                                },
+                            )
+                        }
                     }
 
                     RelatedRow(

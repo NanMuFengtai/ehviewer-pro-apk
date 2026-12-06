@@ -43,6 +43,7 @@ import com.ehviewer.core.source.SourceTag
 import com.hippo.ehviewer.ios.source.CoreSources
 import com.hippo.ehviewer.ios.source.IosRelated
 import com.hippo.ehviewer.ios.source.ListEntry
+import com.hippo.ehviewer.ios.source.ReadProgress
 import com.hippo.ehviewer.ios.source.Site
 import com.hippo.ehviewer.ios.source.groupByNamespace
 import com.hippo.ehviewer.ios.source.userMessage
@@ -186,19 +187,31 @@ fun SourceDetailScreen(
                             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                             horizontalArrangement = Arrangement.End,
                         ) {
+                            // 有进度就显示「續讀 N」——key 和阅读器共用 ReadProgress，
+                            // 点下去阅读器自己按同一个 key 落位，这里只负责文案
+                            val resumeId = galleryIdText.toLongOrNull() ?: 0L
+                            val resumeLabel = ReadProgress.resumeLabel(site, resumeId, pageCount)
                             Button(
                                 enabled = pageRefs.isNotEmpty(),
                                 onClick = {
                                     if (pageRefs.isNotEmpty()) {
                                         onRead(
                                             site,
-                                            galleryIdText.toLongOrNull() ?: 0L,
+                                            resumeId,
                                             title,
                                             pageRefs,
                                         )
                                     }
                                 },
-                            ) { Text("开始阅读（$pageCount 页）") }
+                            ) {
+                                Text(
+                                    if (resumeLabel != null) {
+                                        "$resumeLabel（共 $pageCount 页）"
+                                    } else {
+                                        "开始阅读（$pageCount 页）"
+                                    },
+                                )
+                            }
                         }
 
                         RelatedRow(
