@@ -1,9 +1,11 @@
 package com.hippo.ehviewer.download.source
 
 import com.ehviewer.core.database.model.DownloadInfo
+import com.ehviewer.core.util.logcat
 import com.hippo.ehviewer.download.downloadLocation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import logcat.LogPriority
 import okio.Path
 
 /** 下载页上的一话：章节 id（阅读器用它定位）+ 章节名 + 本地页数。 */
@@ -31,7 +33,11 @@ object DownloadChapters {
         val store = ChapterStore(root, io)
         // 根目录自己有清单 = 单话源布局，没有「话」这一层
         if (store.single() != null) return null
-        val chapters = runCatching { store.chapters() }.getOrNull().orEmpty()
+        val chapters = runCatching { store.chapters() }.onFailure {
+            // 清单字段写错（比如 chapterId 写成数字）会让整份清单解析失败。以前这里是静默的，
+            // 设备上「字段类型写错」和「根本没有话目录」长得一模一样；打一行能分开。
+            logcat(LogPriority.WARN) { "chapters($root) failed: ${it.javaClass.simpleName}: ${it.message}" }
+        }.getOrNull().orEmpty()
         if (chapters.isEmpty()) return null
         return DownloadChapterSummary(
             chapters.map { local ->
