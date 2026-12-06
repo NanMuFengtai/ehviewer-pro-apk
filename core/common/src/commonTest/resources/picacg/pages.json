@@ -1,0 +1,85 @@
+{
+  "code": 200,
+  "message": "success",
+  "data": {
+    "pages": {
+      "docs": [
+        {
+          "media": {
+            "fileServer": "https://img.example.invalid",
+            "path": "pages/5f7a1b2c3d4e5f6a7b8c9d0e/p1.jpg"
+          }
+        },
+        {
+          "media": {
+            "fileServer": "https://img.example.invalid",
+            "path": "pages/5f7a1b2c3d4e5f6a7b8c9d0e/p2.jpg"
+          }
+        },
+        {
+          "media": {
+            "fileServer": "https://img.example.invalid",
+            "path": "pages/5f7a1b2c3d4e5f6a7b8c9d0e/p3.jpg"
+          }
+        },
+        {
+          "media": {
+            "fileServer": "https://img.example.invalid",
+            "path": "pages/5f7a1b2c3d4e5f6a7b8c9d0e/p4.jpg"
+          }
+        },
+        {
+          "media": {
+            "fileServer": "https://img.example.invalid",
+            "path": "pages/5f7a1b2c3d4e5f6a7b8c9d0e/p5.jpg"
+          }
+        },
+        {
+          "media": {
+            "fileServer": "https://img.example.invalid",
+            "path": "pages/5f7a1b2c3d4e5f6a7b8c9d0e/p6.jpg"
+          }
+        },
+        {
+          "media": {
+            "fileServer": "https://img.example.invalid",
+            "path": "pages/5f7a1b2c3d4e5f6a7b8c9d0e/p7.jpg"
+          }
+        },
+        {
+          "media": {
+            "fileServer": "https://img.example.invalid",
+            "path": "pages/5f7a1b2c3d4e5f6a7b8c9d0e/p8.jpg"
+          }
+        },
+        {
+          "media": {
+            "fileServer": "https://img.example.invalid",
+            "path": "pages/5f7a1b2c3d4e5f6a7b8c9d0e/p9.jpg"
+          }
+        },
+        {
+          "media": {
+            "fileServer": "https://img.example.invalid",
+            "path": "pages/5f7a1b2c3d4e5f6a7b8c9d0e/p10.jpg"
+          }
+        },
+        {
+          "media": {
+            "fileServer": "https://img.example.invalid",
+            "path": "pages/5f7a1b2c3d4e5f6a7b8c9d0e/p11.jpg"
+          }
+        },
+        {
+          "media": {
+            "fileServer": "https://img.example.invalid",
+            "path": "pages/5f7a1b2c3d4e5f6a7b8c9d0e/p12.jpg"
+          }
+        }
+      ],
+      "total": 12,
+      "page": 1,
+      "pages": 1
+    }
+  }
+}

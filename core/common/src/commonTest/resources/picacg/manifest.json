@@ -1,0 +1,107 @@
+{
+  "recordedAt": "2026-12-06T06:50:49Z",
+  "source": "sample-fake",
+  "base": "https://picaapi.picacomic.com",
+  "appVersion": "2.2.1.3.3.4",
+  "appBuildVersion": "45",
+  "channel": "3",
+  "imageQuality": "original",
+  "comicId": "5f7a1b2c3d4e5f6a7b8c9d0e",
+  "chapterCount": 2,
+  "searchKeyword": "sample",
+  "sanitize": {
+    "keys": [
+      "email",
+      "password",
+      "phone",
+      "token",
+      "uid"
+    ],
+    "imageParams": [
+      "auth",
+      "auth_key",
+      "expire",
+      "expires",
+      "key",
+      "nonce",
+      "policy",
+      "sig",
+      "signature",
+      "token",
+      "ts",
+      "x-amz-credential",
+      "x-amz-security-token",
+      "x-amz-signature"
+    ],
+    "replacements": 0
+  },
+  "fixtures": [
+    {
+      "file": "sign-in.json",
+      "method": "POST",
+      "path": "auth/sign-in",
+      "note": "登录：data.token"
+    },
+    {
+      "file": "categories.json",
+      "method": "GET",
+      "path": "categories",
+      "note": "分类列表"
+    },
+    {
+      "file": "comics-latest.json",
+      "method": "GET",
+      "path": "comics?page=1&s=dd",
+      "note": "最新（s=dd）第 1 页"
+    },
+    {
+      "file": "comics-category.json",
+      "method": "GET",
+      "path": "comics?page=1&c=%E5%A5%B3%E8%A3%9D&s=dd",
+      "note": "分类：女裝"
+    },
+    {
+      "file": "comics-search.json",
+      "method": "POST",
+      "path": "comics/advanced-search?page=1",
+      "note": "关键词搜索"
+    },
+    {
+      "file": "comic.json",
+      "method": "GET",
+      "path": "comics/5f7a1b2c3d4e5f6a7b8c9d0e",
+      "note": "详情：data.comic"
+    },
+    {
+      "file": "eps.json",
+      "method": "GET",
+      "path": "comics/5f7a1b2c3d4e5f6a7b8c9d0e/eps?page=1",
+      "note": "章节列表第 1 页"
+    },
+    {
+      "file": "pages.json",
+      "method": "GET",
+      "path": "comics/5f7a1b2c3d4e5f6a7b8c9d0e/order/1/pages?page=1",
+      "note": "第 1 话页表第 1 页"
+    },
+    {
+      "file": "recommendation.json",
+      "method": "GET",
+      "path": "comics/5f7a1b2c3d4e5f6a7b8c9d0e/recommendation",
+      "note": "相关推荐"
+    },
+    {
+      "file": "leaderboard.json",
+      "method": "GET",
+      "path": "comics/leaderboard?tt=H24&ct=VC",
+      "note": "24h 排行"
+    },
+    {
+      "file": "random.json",
+      "method": "GET",
+      "path": "comics/random",
+      "note": "随机推荐"
+    }
+  ],
+  "note": "样本夹具（fake 形状，非真实录制）。账号到位后用 record.py 真录会覆盖同一批文件；manifest.source 会从 sample-fake 变成 recorded。"
+}

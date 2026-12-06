@@ -1,0 +1,23 @@
+{
+  "code": 200,
+  "message": "success",
+  "data": {
+    "eps": {
+      "docs": [
+        {
+          "title": "第 2 话 後編",
+          "_id": "e2",
+          "order": 2
+        },
+        {
+          "title": "第 1 话 前編",
+          "_id": "e1",
+          "order": 1
+        }
+      ],
+      "total": 2,
+      "page": 1,
+      "pages": 1
+    }
+  }
+}

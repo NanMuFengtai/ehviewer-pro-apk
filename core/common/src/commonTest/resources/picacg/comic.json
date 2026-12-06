@@ -1,0 +1,35 @@
+{
+  "code": 200,
+  "message": "success",
+  "data": {
+    "comic": {
+      "_id": "5f7a1b2c3d4e5f6a7b8c9d0e",
+      "title": "样本本子 1",
+      "author": "sample-artist",
+      "chineseTeam": "样本汉化组",
+      "description": "样本夹具，只用来验证解析与映射，不是真实内容。",
+      "tags": [
+        "巨乳",
+        "校服"
+      ],
+      "categories": [
+        "女裝"
+      ],
+      "likesCount": 1200,
+      "commentsCount": 12,
+      "pagesCount": 48,
+      "epsCount": 2,
+      "isFavourite": false,
+      "isLiked": false,
+      "updated_at": "2026-12-05T10:00:00.000Z",
+      "thumb": {
+        "fileServer": "https://img.example.invalid",
+        "path": "covers/5f7a1b2c3d4e5f6a7b8c9d0e.jpg"
+      },
+      "_creator": {
+        "_id": "000000000000000000000001",
+        "name": "sample-uploader"
+      }
+    }
+  }
+}
