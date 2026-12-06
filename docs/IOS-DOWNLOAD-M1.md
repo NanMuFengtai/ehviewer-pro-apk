@@ -91,6 +91,31 @@ fetcher/缓存也关了，**对照组还是出图**——查 `sim-log` 看到进
 能显示就只可能是读盘，显示不出来就是真的没读盘。`DSH_SMOKE_OFFLINE` 保留作为额外一层，
 但证据不依赖它。
 
+**实拍**（`run 47661545341` SUCCESS，产物 `out/m1d/`）：
+
+| 截图 | 结果 |
+|---|---|
+| `download-hitomi.png` | 下载完直接进阅读器，1/6 正常出图 |
+| `hitomi-read-local.png`（426 KB） | 探针 URL + `localPath` → **图照常出来** = 读的是下载目录里的文件 |
+| `hitomi-net-offline.png`（23 KB） | 探针 URL、无本地路径、不许读本地 → **整页空白** = 没有本地文件就什么也没有 |
+
+产物里的下载目录：
+
+```
+downloads/hitomi/4383139-ISH BARBARIA/00000001.webp … 00000006.webp + pages.json
+```
+
+`pages.json` 内容（节选，字段顺序就是 schema）：
+
+```json
+{"version":1,"site":"hitomi","galleryId":"4383139","title":"ISH BARBARIA",
+ "pages":[{"url":"https://w2…webp","headers":{"user-agent":"…","referer":"https://hitomi.la/"},"ext":"webp"}, …]}
+```
+
+**`[smoke] offline=false` 是这轮的一个重要发现**：不管 workflow 怎么传
+`SIMCTL_CHILD_DSH_SMOKE_OFFLINE=1`，App 里读到的都是 false（诊断日志里能直接看到）。
+所以**别信这个开关**，要证明「读的是本地文件」用探针 URL。
+
 workflow 还会把 `<container>/Library/Application Support/downloads` 整份拷进 `artifacts/downloads/`，
 打印文件列表、`pages.json` 内容、`xattr`（看备份排除标记）——这是「文件真的落盘」的硬证据，
 因为 Application Support 不在 Documents 里，`simctl get_app_container` 之外看不到。
