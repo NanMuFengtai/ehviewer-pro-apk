@@ -67,6 +67,12 @@ data class PageRef(
      * E/N/禁 三个站留空即可。
      */
     val headers: Map<String, String> = emptyMap(),
+    /**
+     * 本地文件绝对路径（这本已经下载完时填）。
+     *
+     * 有它就直接读盘，不联网——`DSH_SMOKE_OFFLINE=1` 的冒烟就是靠这条证明「读的是本地文件」。
+     */
+    val localPath: String? = null,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)

@@ -8,6 +8,7 @@ import com.ehviewer.core.source.htmanga.HtmangaSource
 import com.hippo.ehviewer.ios.net.DarwinSourceHttp
 import com.hippo.ehviewer.ios.net.DiagLog
 import com.hippo.ehviewer.ios.net.LoggingSourceHttp
+import com.hippo.ehviewer.ios.net.OfflineGuardHttp
 import com.hippo.ehviewer.ios.store.Prefs
 
 /**
@@ -20,8 +21,13 @@ import com.hippo.ehviewer.ios.store.Prefs
  * 构造签名 `HitomiSource(http, fallbackDomain: String?, defaultLanguage: String)`。
  */
 object IosSources {
-    /** 全 App 复用一个 Ktor Darwin 客户端，复用连接、共用超时。 */
-    val http: SourceHttp = LoggingSourceHttp(DarwinSourceHttp())
+    /**
+     * 全 App 复用一个 Ktor Darwin 客户端，复用连接、共用超时。
+     *
+     * 外面多包一层 [OfflineGuardHttp]：冒烟时设 `DSH_SMOKE_OFFLINE=1` 就拒绝一切联网，
+     * 用来证明「页面能出来 = 读的是下载目录里的本地文件」。
+     */
+    val http: SourceHttp = OfflineGuardHttp(LoggingSourceHttp(DarwinSourceHttp()))
 
     fun install() {
         // 幂等：App() 每次重组都可能调，已经装过就不再重建（重建会丢掉 core 里的缓存）

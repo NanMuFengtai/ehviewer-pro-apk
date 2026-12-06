@@ -66,6 +66,9 @@ import com.ehviewer.core.source.SourceId
 import com.ehviewer.core.source.SourceQuery
 import com.ehviewer.core.source.search.QueryMapping
 import com.ehviewer.core.source.search.ResearchSource
+import com.hippo.ehviewer.ios.download.DownloadStore
+import com.hippo.ehviewer.ios.download.IosDownloader
+import com.hippo.ehviewer.ios.download.PagesManifest
 import com.hippo.ehviewer.ios.source.CoreSources
 import com.hippo.ehviewer.ios.source.NhentaiApi
 import com.hippo.ehviewer.ios.source.ReadProgress
@@ -162,6 +165,8 @@ fun App() {
     Account.load()
     // 把 core 的源装进 iOS（传输层是 Ktor Darwin），必须在任何列表请求之前
     installPlatformSources()
+    // 上次被系统杀掉时状态会停在「下载中」，开 App 先统一改成「已暂停」
+    DownloadStore.markInterruptedAsPaused()
 
     setSingletonImageLoaderFactory { context ->
         ImageLoader.Builder(context)
@@ -345,6 +350,35 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
         }
     }
 
+    // DSH_SMOKE_ROUTE=download-hitomi：M1 还没有下载 UI，直接调引擎把 4383139（6 页）下下来，
+    // 然后进阅读器截图。文件清单由 workflow 在产物里列（Application Support 不在 Documents 里）。
+    LaunchedEffect(route) {
+        if (route != "download-hitomi") return@LaunchedEffect
+        // 每轮从干净状态跑，避免上一轮的断点让「下完 6 页」看起来像没下
+        DownloadStore.remove(Site.HITOMI, "4383139")
+        IosDownloader.download(Site.HITOMI, SourceId.HITOMI, "4383139")
+        val refs = localReaderPages(Site.HITOMI, "4383139")
+        if (refs != null) {
+            screen = Screen.Reader(Site.HITOMI, 4383139L, DownloadStore.titleOf(Site.HITOMI, "4383139"), refs)
+        }
+    }
+
+    // DSH_SMOKE_ROUTE=hitomi-read-local：不联网，页表从下载目录的 pages.json 还原，
+    // 每页带 localPath。配合 DSH_SMOKE_OFFLINE=1 跑 —— 图还能出来就证明读的是本地文件。
+    LaunchedEffect(route) {
+        if (route != "hitomi-read-local") return@LaunchedEffect
+        val refs = localReaderPages(Site.HITOMI, "4383139", withLocalPath = true) ?: return@LaunchedEffect
+        screen = Screen.Reader(Site.HITOMI, 4383139L, DownloadStore.titleOf(Site.HITOMI, "4383139"), refs)
+    }
+
+    // DSH_SMOKE_ROUTE=hitomi-net-offline：对照组。同样断网、同样页表，
+    // 但故意不带 localPath，阅读器只能走网络 —— 应该报错，证明「离线开关真的在拦」。
+    LaunchedEffect(route) {
+        if (route != "hitomi-net-offline") return@LaunchedEffect
+        val refs = localReaderPages(Site.HITOMI, "4383139", withLocalPath = false) ?: return@LaunchedEffect
+        screen = Screen.Reader(Site.HITOMI, 4383139L, DownloadStore.titleOf(Site.HITOMI, "4383139"), refs)
+    }
+
     // DSH_SMOKE_ROUTE=nh-related：取 nhentai 热门第一本进详情，验「相关推荐」那一行
     // （nhentai 不需要登录，runner 上能直接跑；E 站要能访问 e-hentai.org 才验得到）
     LaunchedEffect(route) {
@@ -472,7 +506,7 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
             site = s.site,
             galleryId = s.id,
             title = s.title,
-            pages = s.pages,
+            pageRefs = s.pages,
             // 返回详情（进阅读器前记了父页面）；从冒烟直接进阅读器时回主列表
             onBack = {
                 screen = readerParent ?: Screen.Main
@@ -714,6 +748,31 @@ private fun SiteCapsule(
 // 搜索请求通过这两个全局状态从详情页传回列表页
 private var searchSeq by mutableStateOf(0)
 private var searchRequest by mutableStateOf("")
+
+/**
+ * 冒烟用：不联网，从下载目录里的 `pages.json` 还原阅读器页表。
+ *
+ * [withLocalPath] = true 时每页带本地路径（阅读器读盘）；false 时只给页地址，
+ * 用来当「离线开关对照组」——同样的断网条件，只有不带本地路径的那条才会报错。
+ */
+private fun localReaderPages(
+    site: Site,
+    galleryId: String,
+    withLocalPath: Boolean = true,
+): List<PageRef>? {
+    val dir = DownloadStore.dirPathOf(site, galleryId) ?: return null
+    val manifest = PagesManifest.read(dir) ?: return null
+    val paths = if (withLocalPath) DownloadStore.localPages(site, galleryId) else null
+    return manifest.pages.mapIndexed { index, page ->
+        PageRef(
+            url = page.url,
+            width = 0,
+            height = 0,
+            headers = page.headers,
+            localPath = paths?.getOrNull(index),
+        )
+    }
+}
 
 /**
  * 抽屉顶部插画。Android 用的是一张低多边形熊猫 webp，这里用 Canvas 按同样的构图

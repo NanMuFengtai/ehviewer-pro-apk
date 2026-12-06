@@ -1,0 +1,185 @@
+package com.hippo.ehviewer.ios.download
+
+import com.hippo.ehviewer.ios.net.AppJson
+import com.hippo.ehviewer.ios.source.Site
+import com.hippo.ehviewer.ios.store.Prefs
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import okio.FileSystem
+import okio.Path
+import okio.Path.Companion.toPath
+
+/**
+ * 下载状态。数值和 Android 的下载状态语义对齐（0 无 / 1 等待 / 2 下载中 / 3 暂停 / 4 完成 / 5 失败），
+ * 方便以后两端口径一致（虽然 iOS 不写 Room，状态只在本机）。
+ */
+enum class DownloadState(val code: Int, val label: String) {
+    NONE(0, "未下载"),
+    WAIT(1, "等待"),
+    DOWNLOADING(2, "下载中"),
+    PAUSED(3, "已暂停"),
+    FINISHED(4, "已完成"),
+    ERROR(5, "失败"),
+    ;
+
+    companion object {
+        fun of(code: Int?): DownloadState = entries.firstOrNull { it.code == code } ?: NONE
+    }
+}
+
+/**
+ * iOS 的下载状态与目录索引。
+ *
+ * 全放 [Prefs]（iOS 不碰 Room，和阅读进度、本地收藏同一个取舍）：
+ * `download.dir.<SITE>.<gid>` 目录名、`download.state.*` 状态、`download.done/total.*` 进度、
+ * `download.title.*` 标题、`download.index` 枚举用索引（读取时自愈）。
+ *
+ * 目录名的绝对路径由 [DownloadDirs.root] + 索引里的相对目录拼出来，**不存绝对路径**：
+ * iOS 的容器路径在安装/升级时可能变（模拟器和真机都见过），存相对目录才不会一升级就全失联。
+ */
+object DownloadStore {
+    private const val INDEX = "download.index"
+
+    data class Entry(
+        val site: Site,
+        val galleryId: String,
+        val title: String,
+        val state: DownloadState,
+        val done: Int,
+        val total: Int,
+        val dir: String,
+    )
+
+    private fun key(prefix: String, site: Site, galleryId: String) = "$prefix.${site.name}.$galleryId"
+
+    private fun dirKey(site: Site, galleryId: String) = key("download.dir", site, galleryId)
+    private fun stateKey(site: Site, galleryId: String) = key("download.state", site, galleryId)
+    private fun doneKey(site: Site, galleryId: String) = key("download.done", site, galleryId)
+    private fun totalKey(site: Site, galleryId: String) = key("download.total", site, galleryId)
+    private fun titleKey(site: Site, galleryId: String) = key("download.title", site, galleryId)
+
+    /** 下载目录的绝对路径；没登记过就是 null。 */
+    fun dirOf(site: Site, galleryId: String): String? =
+        Prefs.getString(dirKey(site, galleryId))
+            ?.takeIf { it.isNotBlank() }
+            ?.let { "${DownloadDirs.root()}/$it" }
+
+    fun dirPathOf(site: Site, galleryId: String): Path? = dirOf(site, galleryId)?.toPath()
+
+    fun register(site: Site, galleryId: String, title: String, relativeDir: String) {
+        Prefs.putString(dirKey(site, galleryId), relativeDir)
+        Prefs.putString(titleKey(site, galleryId), title)
+        val keys = index().toMutableList()
+        val token = "${site.name}|$galleryId"
+        if (token !in keys) {
+            keys.add(0, token)
+            Prefs.putString(INDEX, AppJson.encodeToString(keys))
+        }
+    }
+
+    fun stateOf(site: Site, galleryId: String): DownloadState =
+        DownloadState.of(Prefs.getString(stateKey(site, galleryId))?.toIntOrNull())
+
+    fun setState(site: Site, galleryId: String, state: DownloadState) {
+        Prefs.putString(stateKey(site, galleryId), state.code.toString())
+    }
+
+    fun progressOf(site: Site, galleryId: String): Pair<Int, Int> {
+        val done = Prefs.getString(doneKey(site, galleryId))?.toIntOrNull() ?: 0
+        val total = Prefs.getString(totalKey(site, galleryId))?.toIntOrNull() ?: 0
+        return done to total
+    }
+
+    fun setProgress(site: Site, galleryId: String, done: Int, total: Int) {
+        Prefs.putString(doneKey(site, galleryId), done.toString())
+        Prefs.putString(totalKey(site, galleryId), total.toString())
+    }
+
+    fun titleOf(site: Site, galleryId: String): String =
+        Prefs.getString(titleKey(site, galleryId)).orEmpty()
+
+    private fun index(): List<String> {
+        val raw = Prefs.getString(INDEX) ?: return emptyList()
+        return runCatching { AppJson.decodeFromString<List<String>>(raw) }.getOrDefault(emptyList())
+    }
+
+    /** 全部下载（新登记的在前）；顺手剔掉目录已经不在的条目。 */
+    fun all(): List<Entry> {
+        val kept = ArrayList<String>(index().size)
+        val result = ArrayList<Entry>(index().size)
+        for (token in index()) {
+            val siteName = token.substringBefore('|', "")
+            val galleryId = token.substringAfter('|', "")
+            val site = runCatching { Site.valueOf(siteName) }.getOrNull() ?: continue
+            if (galleryId.isBlank()) continue
+            val dir = Prefs.getString(dirKey(site, galleryId)) ?: continue
+            val (done, total) = progressOf(site, galleryId)
+            kept.add(token)
+            result.add(
+                Entry(
+                    site = site,
+                    galleryId = galleryId,
+                    title = titleOf(site, galleryId),
+                    state = stateOf(site, galleryId),
+                    done = done,
+                    total = total,
+                    dir = dir,
+                ),
+            )
+        }
+        if (kept.size != index().size) Prefs.putString(INDEX, AppJson.encodeToString(kept))
+        return result
+    }
+
+    /** 删掉一本下载（默认连文件一起删）。 */
+    fun remove(site: Site, galleryId: String, deleteFiles: Boolean = true) {
+        if (deleteFiles) {
+            dirPathOf(site, galleryId)?.let { path ->
+                runCatching {
+                    if (FileSystem.SYSTEM.exists(path)) FileSystem.SYSTEM.deleteRecursively(path)
+                }
+            }
+        }
+        Prefs.remove(dirKey(site, galleryId))
+        Prefs.remove(stateKey(site, galleryId))
+        Prefs.remove(doneKey(site, galleryId))
+        Prefs.remove(totalKey(site, galleryId))
+        Prefs.remove(titleKey(site, galleryId))
+        Prefs.putString(
+            INDEX,
+            AppJson.encodeToString(index().filterNot { it == "${site.name}|$galleryId" }),
+        )
+    }
+
+    /**
+     * 启动时调用：上次被系统杀掉/强制退出时状态会停在「下载中」，这里统一改成「已暂停」，
+     * 不然下载页会永远显示在下。
+     */
+    fun markInterruptedAsPaused() {
+        for (entry in all()) {
+            if (entry.state == DownloadState.DOWNLOADING || entry.state == DownloadState.WAIT) {
+                setState(entry.site, entry.galleryId, DownloadState.PAUSED)
+            }
+        }
+    }
+
+    /**
+     * 阅读器用：这本下完了吗？下完了返回每页的本地绝对路径（顺序同页表），否则 null。
+     *
+     * 判断依据是 `pages.json` + 文件是否都在，不看状态位：状态可能是「已完成」但用户删了半本文件，
+     * 也可能是「失败」但因为断点是完整的。
+     */
+    fun localPages(site: Site, galleryId: String): List<String>? {
+        val dir = dirPathOf(site, galleryId) ?: return null
+        val manifest = PagesManifest.read(dir) ?: return null
+        if (manifest.pages.isEmpty()) return null
+        val fs = FileSystem.SYSTEM
+        val paths = ArrayList<String>(manifest.pages.size)
+        for ((index, page) in manifest.pages.withIndex()) {
+            val path = dir / DownloadLayout.pageName(index, page.ext)
+            if (!fs.exists(path)) return null
+            paths.add(path.toString())
+        }
+        return paths
+    }
+}
