@@ -1,6 +1,5 @@
-package com.hippo.ehviewer.picacg
+package com.ehviewer.core.source.picacg
 
-import com.ehviewer.core.source.picacg.PicacgId
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject

@@ -2,6 +2,7 @@ package com.hippo.ehviewer.picacg
 
 import com.ehviewer.core.files.exists
 import com.ehviewer.core.source.SourceImage
+import com.ehviewer.core.source.picacg.PicacgFake
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
@@ -44,7 +45,7 @@ object PicacgImages {
         val target = pageFile(galleryId, chapter, index, url)
         if (target.exists()) return@withContext target
         val bytes = if (PicacgFake.isFakeImage(url)) {
-            PicacgFake.pagePng(url.removePrefix(PicacgFake.IMAGE_SCHEME))
+            PicacgFakeImages.pagePng(url.removePrefix(PicacgFake.IMAGE_SCHEME))
         } else {
             PicacgHttp.bytes(url, image.headers)
         }

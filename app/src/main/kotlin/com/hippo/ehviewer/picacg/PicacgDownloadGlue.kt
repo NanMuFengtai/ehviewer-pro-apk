@@ -1,5 +1,6 @@
 package com.hippo.ehviewer.picacg
 
+import com.ehviewer.core.source.picacg.PicacgFake
 import com.hippo.ehviewer.BuildConfig
 import com.hippo.ehviewer.download.source.DownloadTransfer
 
@@ -18,7 +19,7 @@ object PicacgDownloadGlue {
         if (!BuildConfig.DEBUG) return
         DownloadTransfer.fakeImageProvider = { url ->
             if (PicacgFake.isFakeImage(url)) {
-                PicacgFake.pagePng(url.removePrefix(PicacgFake.IMAGE_SCHEME))
+                PicacgFakeImages.pagePng(url.removePrefix(PicacgFake.IMAGE_SCHEME))
             } else {
                 null
             }

@@ -1,20 +1,20 @@
-package com.hippo.ehviewer.picacg
+package com.ehviewer.core.source.picacg
 
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
 import com.ehviewer.core.source.SourceHttp
 import com.ehviewer.core.source.SourceResponse
-import java.io.ByteArrayOutputStream
-import kotlin.math.abs
+import com.ehviewer.core.source.SourceSession
 
 /**
  * 内测用的假数据（只在 debug 包 + 设置开关都满足时生效）。
  *
- * 账号没到位之前，用它把「列表 → 详情 → 章节 → 阅读器」整条 UI 链走通：
- * 所有 JSON 都按真机响应形状拼，图片是本地生成的位图（不联网也能看）。
- * **它不模拟网络失败、限流这些**，那些等真实账号再验。
+ * 放在 core 是为了两端都能用：Android 已经用它把「列表 → 详情 → 章节 → 阅读器」走通，
+ * iOS 在拿到真实账号之前也能靠它验完同样的链路，不用再各写一份夹具。
+ *
+ * 所有 JSON 都按真机响应形状拼；**图片字节这里是空实现**——
+ * 图片格式（PNG/WebP）各端自己生成，Android 在 `PicacgFakeImages`，
+ * iOS 用 UIKit 画一张即可。图片地址的判定（[isFakeImage]）统一在这里。
+ *
+ * 它**不模拟**网络失败、限流这些，那些等真实账号再验。
  */
 object PicacgFake {
 
@@ -28,6 +28,9 @@ object PicacgFake {
      */
     const val IMAGE_SCHEME = "fake-image:"
 
+    /** 假响应用的真实站点主机名：http 实现据此截掉前缀，只留路径。 */
+    const val API_HOST = "picaapi.picacomic.com/"
+
     fun isFakeImage(url: String): Boolean = url.startsWith(IMAGE_SCHEME)
 
     /** 相关推荐的编号起点，避开列表页（页码 × 100 + 序号）用掉的那段。 */
@@ -36,8 +39,6 @@ object PicacgFake {
     /**
      * 假数据的 comic id：**24 位十六进制**，和真实 picacg 一致。
      *
-     * 以前是 `fake-1-0` 这种，`PicacgId.toLongGid` 一校验就抛 Parse，
-     * 假数据下点下载会直接失败、GID_TEXT 那条链路离线验不了。
      * 编号规则：列表 `页码 × 100 + 序号`，推荐 `900000 + 序号`，转十六进制写成**前 8 位**，
      * 后面补 16 个 0。
      *
@@ -155,47 +156,20 @@ object PicacgFake {
         return SourceResponse(status = 200, body = body.encodeToByteArray())
     }
 
-    /** 封面用的位图：一块底色 + 序号，截图里能看出换了一本。 */
-    fun coverBitmap(seed: String): Bitmap {
-        val width = 300
-        val height = 420
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        val hue = (abs(seed.hashCode()) % 360).toFloat()
-        canvas.drawColor(Color.HSVToColor(floatArrayOf(hue, 0.35f, 0.85f)))
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            textSize = 52f
-            textAlign = Paint.Align.CENTER
-        }
-        canvas.drawText(seed.takeLast(8), width / 2f, height / 2f, paint)
-        return bitmap
-    }
-
-    /** 正文页：一张带页码的 PNG，本地生成，不联网。 */
-    fun pagePng(path: String): ByteArray {
-        val width = 720
-        val height = 1080
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        val hue = (abs(path.hashCode()) % 360).toFloat()
-        canvas.drawColor(Color.HSVToColor(floatArrayOf(hue, 0.25f, 0.72f)))
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            textSize = 96f
-            textAlign = Paint.Align.CENTER
-        }
-        canvas.drawText(path, width / 2f, height / 2f, paint)
-        return ByteArrayOutputStream().use { out ->
-            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-            out.toByteArray()
-        }
-    }
+    /** [response] 的取路径版本：完整 URL 进来，截到 [API_HOST] 之后那一段。 */
+    fun responseForUrl(url: String): SourceResponse = response(url.substringAfter(API_HOST, url))
 }
 
 /** [PicacgFake.response] 的传输层包装。 */
 object PicacgFakeHttp : SourceHttp {
-    override suspend fun get(url: String, headers: Map<String, String>, range: LongRange?): SourceResponse = PicacgFake.response(url.substringAfter("picaapi.picacomic.com/", url))
+    override suspend fun get(url: String, headers: Map<String, String>, range: LongRange?): SourceResponse = PicacgFake.responseForUrl(url)
 
-    override suspend fun post(url: String, headers: Map<String, String>, body: ByteArray): SourceResponse = PicacgFake.response(url.substringAfter("picaapi.picacomic.com/", url))
+    override suspend fun post(url: String, headers: Map<String, String>, body: ByteArray): SourceResponse = PicacgFake.responseForUrl(url)
+}
+
+/** 假会话：永远「已登录」，内测用。 */
+object PicacgFakeSession : SourceSession {
+    override val signedIn: Boolean = true
+
+    override suspend fun authHeaders(): Map<String, String> = mapOf("authorization" to PicacgFake.TOKEN)
 }
