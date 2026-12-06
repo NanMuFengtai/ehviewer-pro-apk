@@ -81,7 +81,11 @@ class SyncEngine(
         }
 
         // 2. 拉所有设备的日志
-        val deviceDirs = client.list("$root/devices", depth = 1).filter { it.isCollection }
+        //    PROPFIND depth=1 会把请求的集合本身也列进来（Nextcloud/群晖都这样），
+        //    要把它剔掉，否则 devices 计数会多 1、还会去读 devices/ops.jsonl 这种不存在的路径。
+        val selfPath = "/$root/devices"
+        val deviceDirs = client.list("$root/devices", depth = 1)
+            .filter { it.isCollection && it.path.trimEnd('/') != selfPath.trimEnd('/') }
         val remoteOps = ArrayList<SyncOp>()
         var corrupt = 0
         deviceDirs.forEach { dir ->
