@@ -426,6 +426,15 @@ fun picacgGalleryId(info: BaseGalleryInfo): String? = info.gidText ?: picacgIdPr
 
 private fun picacgIdPrefix(gid: Long): String? = if (gid == 0L) null else com.ehviewer.core.source.picacg.PicacgId.prefixOf(gid)
 
+/**
+ * 从下载页章节表点某一话：直接进阅读器、落在那一话第 1 页。
+ *
+ * 章节 id 原样交给阅读器（picacg 是清单里的 `chapterId`），查找复用 `ChapterStore`；
+ * 没有章节概念的站点（hitomi/绅漫）就是普通从那本第 1 页打开。
+ */
+context(_: DestinationsNavigator)
+fun navToReaderChapter(info: GalleryInfo, chapterId: String) = navToReader(readerArgsForChapter(info.site, info.gid, info.gidText, chapterId))
+
 context(_: DestinationsNavigator)
 fun navToReader(path: String) = navToReader(ReaderScreenArgs.Archive(path))
 

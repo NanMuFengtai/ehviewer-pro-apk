@@ -6,8 +6,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okio.Path
 
-/** 下载页上的一话：章节名 + 本地页数。 */
-data class DownloadChapterLine(val title: String, val pages: Int)
+/** 下载页上的一话：章节 id（阅读器用它定位）+ 章节名 + 本地页数。 */
+data class DownloadChapterLine(val id: String?, val title: String, val pages: Int)
 
 /** 一个下载目录里的章节清单。 */
 data class DownloadChapterSummary(val chapters: List<DownloadChapterLine>) {
@@ -36,6 +36,8 @@ object DownloadChapters {
         return DownloadChapterSummary(
             chapters.map { local ->
                 DownloadChapterLine(
+                    // 清单里的 chapterId；老文件没有就是目录名前缀，都没有就是 null（这行不点）
+                    id = local.id,
                     // 章节名取清单里的 title；老文件没写或为空就用目录名
                     title = local.title.ifBlank { local.dir.name },
                     pages = local.manifest.pages.size,
