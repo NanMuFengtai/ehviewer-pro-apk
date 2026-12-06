@@ -134,6 +134,36 @@ class SyncEngineTest {
     }
 
     @Test
+    fun `库里带 null 字段也不会每轮重推`() = runTest {
+        // 真实库里 galleryPayload 会带一堆可空字段（titleJpn/uploader…），而线上 JSON
+        // 不带 null 键。以前 remember 记的是合并后的 JSON，两边 canonical 永远不等，
+        // 于是每轮同步都把同一批记录重推一遍，seq 一路涨（设备上抓到「固定推 53 条」）。
+        val dav = InMemoryDav()
+        val source = object : SyncSource, SyncSink {
+            override suspend fun snapshot(entity: String): Map<String, Map<String, Any?>> =
+                if (entity == SyncEntity.GALLERY) {
+                    mapOf("gallery|eh:500" to mapOf("title" to "标题", "titleJpn" to null, "rating" to 4.5f))
+                } else {
+                    emptyMap()
+                }
+
+            override suspend fun apply(entity: String, live: Map<String, SyncOp>, tombstones: Map<String, SyncOp>) = Unit
+        }
+        val sync = SyncEngine(
+            client = client(dav),
+            source = source,
+            sink = source,
+            deviceId = "devA",
+            now = { 1_000_000L },
+            localLog = SyncLocalLog(),
+        )
+
+        assertEquals(1, sync.sync(0).pushedOps)
+        assertEquals(0, sync.sync(0).pushedOps)
+        assertEquals(0, sync.sync(0).pushedOps)
+    }
+
+    @Test
     fun `另一台设备的记录会被拉下来落库`() = runTest {
         val dav = InMemoryDav()
         val a = FakeStore().apply { put(SyncEntity.FAVORITE, "eh", 100, mapOf("time" to 111)) }

@@ -109,8 +109,8 @@ class SyncEngine(
             }
         }
 
-        // 4. 记下这次见过什么，下次只推真正变过的
-        localLog.remember(deviceId, merged)
+        // 4. 记下这次落库之后库里的真实状态，下次只推真正变过的
+        localLog.remember(deviceId, source, options)
 
         return SyncReport(
             pushedOps = localOps.size,
