@@ -214,7 +214,7 @@ import moe.tarsin.coroutines.runSuspendCatching
 import splitties.systemservices.clipboardManager
 import splitties.systemservices.connectivityManager
 
-private data class DrawerEntry(
+internal data class DrawerEntry(
     val direction: Direction,
     val label: Int,
     val icon: ImageVector,
@@ -271,11 +271,13 @@ private val hitomiNavItems = arrayOf(
         R.string.hitomi_popular,
         Icons.Default.Whatshot,
     ),
+    DrawerEntry(DownloadsScreenDestination, R.string.downloads, Icons.Default.Download),
     DrawerEntry(SettingsScreenDestination, R.string.settings, Icons.Default.Settings),
 )
 
 private val htmangaNavItems = arrayOf(
     DrawerEntry(HtmangaListScreenDestination(HtmangaListArgs()), R.string.htmanga_site, Icons.Default.Home),
+    DrawerEntry(DownloadsScreenDestination, R.string.downloads, Icons.Default.Download),
     DrawerEntry(SettingsScreenDestination, R.string.settings, Icons.Default.Settings),
 )
 
@@ -315,9 +317,11 @@ private val picacgBaseNavItems = arrayOf(
         R.string.picacg_category,
         Icons.AutoMirrored.Default.Label,
     ),
+    DrawerEntry(DownloadsScreenDestination, R.string.downloads, Icons.Default.Download),
 )
 
-private fun navItemsOf(site: Int, picacgSignedIn: Boolean = true) = when {
+// internal：抽屉入口该不该有「下载」由单测直接钉（别靠手点）。
+internal fun navItemsOf(site: Int, picacgSignedIn: Boolean = true) = when {
     Sites.isNhentai(site) -> nhentaiNavItems
     Sites.isJm(site) -> jmNavItems
     Sites.isHitomi(site) -> hitomiNavItems
