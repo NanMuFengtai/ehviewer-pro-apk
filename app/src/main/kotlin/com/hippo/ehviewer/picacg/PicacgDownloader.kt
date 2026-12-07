@@ -66,6 +66,18 @@ data class PicacgDownloadPlan(
  * 两次都传 `includeRelated = false`，不再多打每话那次 `/recommendation`。
  */
 class PicacgDownloader(
+    /**
+     * 这本已经**下完整**的话 id 集合。
+     *
+     * 默认查本地下载目录；单测注入假实现，不碰真磁盘。
+     * 只有「整话页面全在」才算完成——下一页就算，续传仍要走 plan 拿页表。
+     *
+     * 参数放在 [source] 前面是为了让 `PicacgDownloader { source(...) }` 这种尾随 lambda
+     * 仍然绑到 source（老调用点不用改）。
+     */
+    private val completedChapters: suspend (galleryId: String) -> Set<String> = {
+        runCatching { PicacgDownloads.completedChapters(it) }.getOrDefault(emptySet())
+    },
     private val source: () -> PicacgSource = { PicacgRepository.source() },
 ) : SourceDownloader {
 
@@ -78,15 +90,22 @@ class PicacgDownloader(
      */
     override suspend fun plan(galleryId: String, chapter: String?): DownloadPlan {
         val full = loadPlan(galleryId)
-        val selected = if (chapter.isNullOrBlank()) {
+        // runner 只传 null（它不知道用户点了哪一话），一次性选择从 [PicacgChapterRequest] 取
+        val requested = chapter?.takeIf { it.isNotBlank() } ?: PicacgChapterRequest.get(galleryId)
+        val candidates = if (requested == null) {
             full.chapters
         } else {
-            val wanted = full.chapters.filter { it.id == chapter }
+            val wanted = full.chapters.filter { it.id == requested }
             if (wanted.isEmpty()) {
-                throw SourceException.Parse("哔咔没有第 $chapter 话（可下的是 ${full.chapters.joinToString { it.id }}）")
+                throw SourceException.Parse(
+                    "哔咔没有第 $requested 话（可下的是 ${full.chapters.joinToString { it.id }}）",
+                )
             }
             wanted
         }
+        // 已经整话下完的直接跳过：整本重复点不会重下一遍，单话重复点就是空计划（runner 会当完成结算）
+        val done = completedChapters(galleryId)
+        val selected = candidates.filterNot { it.id in done }
         return DownloadPlan(
             chapters = selected.map { planned ->
                 ChapterPlan(
