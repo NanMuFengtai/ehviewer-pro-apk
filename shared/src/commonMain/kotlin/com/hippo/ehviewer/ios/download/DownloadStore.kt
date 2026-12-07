@@ -233,6 +233,59 @@ object DownloadStore {
         return all.takeIf { it.isNotEmpty() }
     }
 
+    /**
+     * 已下载的每一话：章节 id → 页数。
+     *
+     * 只算「清单有页、每页文件都在」的话（半截话不算已下载），和 Android 的
+     * `isChapterComplete` 判据一致。单话源的清单没有 `chapterId`，返回空 map。
+     */
+    fun chapterPageCounts(site: Site, galleryId: String): Map<String, Int> =
+        chapters(site, galleryId).mapNotNull { chapter ->
+            val id = chapter.manifest.chapterId ?: return@mapNotNull null
+            val pages = pathsOf(chapter.dir, chapter.manifest) ?: return@mapNotNull null
+            id to pages.size
+        }.toMap()
+
+    /** 已整话下完的章节 id（整本下载时用来跳过，单话下载时用来判断「已经下过」）。 */
+    fun downloadedChapterIds(site: Site, galleryId: String): Set<String> =
+        chapterPageCounts(site, galleryId).keys
+
+    /** 磁盘上已下载的页数（各话清单页数之和）；删了某话就跟着变小。 */
+    fun downloadedPageTotal(site: Site, galleryId: String): Int =
+        chapters(site, galleryId).sumOf { chapter -> pathsOf(chapter.dir, chapter.manifest)?.size ?: 0 }
+
+    /**
+     * 删掉某一话（Android 的「删这一话」）。
+     *
+     * 规则和 Android 一致：**一话都不剩时整条下载记录撤掉**（不留 0 页空记录、不留空目录）。
+     * 返回 true 表示还有别的話、记录还在；false 表示整条已撤。
+     */
+    fun removeChapter(site: Site, galleryId: String, chapterId: String): Boolean {
+        val base = dirPathOf(site, galleryId) ?: return false
+        val target = chapters(site, galleryId).firstOrNull { it.manifest.chapterId == chapterId }
+        if (target != null) {
+            runCatching {
+                val fs = FileSystem.SYSTEM
+                // 单话源（清单在根目录）删整本；多话源只删那一话的子目录
+                if (target.dir == base) {
+                    if (fs.exists(base)) fs.deleteRecursively(base)
+                } else if (fs.exists(target.dir)) {
+                    fs.deleteRecursively(target.dir)
+                }
+            }
+        }
+        val left = chapters(site, galleryId).count { pathsOf(it.dir, it.manifest) != null }
+        if (left == 0) {
+            remove(site, galleryId)
+            return false
+        }
+        val pages = downloadedPageTotal(site, galleryId)
+        setProgress(site, galleryId, pages, pages)
+        setState(site, galleryId, DownloadState.FINISHED)
+        IosLog.append("[download] removed chapter $chapterId ${site.name}:$galleryId -> ${left} left, ${pages}P")
+        return true
+    }
+
     /** 只要某一话的本地页（阅读器按章节读盘用）。 */
     fun chapterLocalPages(site: Site, galleryId: String, chapterIndex: Int): List<String>? {
         val chapter = chapters(site, galleryId).getOrNull(chapterIndex) ?: return null

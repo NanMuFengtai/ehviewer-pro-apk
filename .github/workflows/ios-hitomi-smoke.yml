@@ -10,7 +10,8 @@ on:
 jobs:
   hitomi-smoke:
     runs-on: macos-15
-    timeout-minutes: 60
+    # 51 条路由 + 编译约 95–105 分钟；60 分钟会把最后几条（双页/离线）截断，标成 cancelled
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
 
@@ -189,6 +190,11 @@ jobs:
           # RTL/LTR 自动点边缘：第二话首屏点有效翻页方向，应到 2/3 而不是跳话
           shoot multi-chapter-2-rtl-tap multi-chapter-2-rtl-tap 60
           shoot multi-chapter-2-ltr-tap multi-chapter-2-ltr-tap 60
+          # 按话下载：只下第 2 话 → 再下第 1 话 → 删第 2 话 → 单话本
+          shoot picacg-dl-ch2 picacg-dl-ch2 90
+          shoot picacg-dl-ch1 picacg-dl-ch1 90
+          shoot picacg-dl-del-ch2 picacg-dl-del-ch2 60
+          shoot picacg-single picacg-single 90
           # nhentai 详情 + 相关推荐（E 站在 runner 上不一定通，先只验 nhentai）
           shoot nh-related nh-related 45
           # hitomi 详情的相关推荐（core 的 relatedIds → 逐个取详情）

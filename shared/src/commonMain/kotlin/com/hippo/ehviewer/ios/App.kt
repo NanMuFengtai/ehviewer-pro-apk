@@ -67,6 +67,7 @@ import com.ehviewer.core.source.eh.EhFavoritesApi
 import com.ehviewer.core.source.SourceHttp
 import com.ehviewer.core.source.SourceResponse
 import com.ehviewer.core.source.picacg.PicacgCredentialStore
+import com.ehviewer.core.source.picacg.PicacgFake
 import com.ehviewer.core.source.picacg.PicacgId
 import com.ehviewer.core.source.picacg.PicacgSession
 import com.ehviewer.core.source.SourceId
@@ -730,6 +731,71 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
             chapterIndex = 1,
             chapterTitles = chapters.map { it.title },
         )
+    }
+
+    // DSH_SMOKE_ROUTE=picacg-dl-ch2 / -ch1 / -del-ch2 / -single：按话下载（假数据，不联网）。
+    // 顺序跑出「只下第 2 话 → 再下第 1 话 → 删第 2 话」的卡片变化；single 是单话本回归。
+    LaunchedEffect(route) {
+        if (route !in setOf("picacg-dl-ch2", "picacg-dl-ch1", "picacg-dl-del-ch2", "picacg-single")) {
+            return@LaunchedEffect
+        }
+        site = Site.PICACG
+        navIndex = 0
+        val page = runCatching {
+            CoreSources.list(
+                SourceId.PICACG,
+                SourceQuery(mode = QueryMode.LATEST, page = 0, pageSize = 20),
+            )
+        }.getOrNull()
+        val galleries = page?.galleries.orEmpty()
+        val target = when (route) {
+            "picacg-single" -> galleries.firstOrNull {
+                PicacgFake.numberOf(it.id) in PicacgFake.SINGLE_CHAPTER_NUMBERS
+            }
+
+            else -> galleries.firstOrNull {
+                PicacgFake.numberOf(it.id) !in PicacgFake.SINGLE_CHAPTER_NUMBERS
+            }
+        } ?: run {
+            IosLog.append("[smoke] picacg dl target not found route=$route list=${galleries.size}")
+            return@LaunchedEffect
+        }
+        val gid = runCatching { PicacgId.toLongGid(target.id) }.getOrDefault(0L)
+        when (route) {
+            "picacg-single" -> {
+                DownloadStore.remove(Site.PICACG, target.id)
+                val state = IosDownloader.download(Site.PICACG, SourceId.PICACG, target.id)
+                IosLog.append(
+                    "[smoke] single download $state chapters=${DownloadStore.chapterPageCounts(Site.PICACG, target.id)}",
+                )
+                screen = Screen.Detail(Site.PICACG, gid, target.id, target.title)
+            }
+
+            "picacg-dl-ch2" -> {
+                DownloadStore.remove(Site.PICACG, target.id)
+                val state = IosDownloader.download(Site.PICACG, SourceId.PICACG, target.id, chapterId = "2")
+                IosLog.append(
+                    "[smoke] ch2 download $state chapters=${DownloadStore.chapterPageCounts(Site.PICACG, target.id)}",
+                )
+                screen = Screen.Downloads(Site.PICACG)
+            }
+
+            "picacg-dl-ch1" -> {
+                val state = IosDownloader.download(Site.PICACG, SourceId.PICACG, target.id, chapterId = "1")
+                IosLog.append(
+                    "[smoke] ch1 download $state chapters=${DownloadStore.chapterPageCounts(Site.PICACG, target.id)}",
+                )
+                screen = Screen.Downloads(Site.PICACG)
+            }
+
+            "picacg-dl-del-ch2" -> {
+                DownloadStore.removeChapter(Site.PICACG, target.id, "2")
+                IosLog.append(
+                    "[smoke] del ch2 chapters=${DownloadStore.chapterPageCounts(Site.PICACG, target.id)}",
+                )
+                screen = Screen.Downloads(Site.PICACG)
+            }
+        }
     }
 
     // DSH_SMOKE_ROUTE=eh-fav*：E 站网络收藏夹（假传输，不联网）

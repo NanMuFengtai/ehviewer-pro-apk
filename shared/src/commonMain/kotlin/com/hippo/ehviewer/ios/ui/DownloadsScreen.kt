@@ -106,6 +106,15 @@ fun DownloadsScreen(
             ) {
                 items(entries, key = { "${it.site.name}-${it.galleryId}" }) { entry ->
                     val ui = rememberDownloadUiState(entry.site, entry.galleryId)
+                    // 完成态文案对齐 Android：「2 話 · 24P」；页数取磁盘实际（删过话就变小）。
+                    // 只在完成态算，避免下载中每 500ms 扫一次目录。
+                    val chapterPages = if (ui.state == DownloadState.FINISHED) {
+                        remember(ui.done, ui.total) {
+                            DownloadStore.chapterPageCounts(entry.site, entry.galleryId)
+                        }
+                    } else {
+                        emptyMap()
+                    }
                     ElevatedCard(
                         onClick = {
                             onOpen(
@@ -130,6 +139,12 @@ fun DownloadsScreen(
                             ) {
                                 Text(
                                     text = when {
+                                        ui.state == DownloadState.FINISHED && chapterPages.isNotEmpty() -> {
+                                            // 有 chapterId 的清单就算「话」（单话本也显示 `1 話 · 12P`），
+                                            // 没有 chapterId 的单话源（hitomi/绅漫）才只显示页数
+                                            "${chapterPages.size} 話 · ${chapterPages.values.sum()}P"
+                                        }
+
                                         ui.total > 0 -> "${ui.state.label} ${ui.done}/${ui.total}"
                                         else -> ui.state.label
                                     },

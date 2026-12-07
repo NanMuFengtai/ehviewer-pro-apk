@@ -86,6 +86,26 @@ fun rememberDownloadUiState(site: Site, galleryId: String): DownloadUiState {
 }
 
 /**
+ * 每一话的下载状态：章节 id → 已下载页数（没下完就没有这一项）。
+ *
+ * 和 [rememberDownloadUiState] 同一个取舍：每 500ms 读一次磁盘清单，断点只有一个任务，
+ * 轮询的代价可以忽略。删话/下单话后不用手动通知，下一轮就读到新值。
+ */
+@Composable
+fun rememberChapterDownloadStates(site: Site, galleryId: String): Map<String, Int> {
+    var states by remember(site, galleryId) {
+        mutableStateOf(DownloadStore.chapterPageCounts(site, galleryId))
+    }
+    LaunchedEffect(site, galleryId) {
+        while (true) {
+            states = DownloadStore.chapterPageCounts(site, galleryId)
+            delay(500)
+        }
+    }
+    return states
+}
+
+/**
  * 详情页的下载动作区：下载 / 暂停 / 继续 / 删除 + 进度。
  *
  * 只给 core 的源用（hitomi / 绅士漫画）：E 站要 H@H 和 ptoken，iOS 走的是另一条链路，本批不支持；
