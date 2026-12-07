@@ -50,6 +50,7 @@ import com.ehviewer.core.util.launchUI
 import com.hippo.ehviewer.picacg.PicacgChapterRequest
 import com.hippo.ehviewer.picacg.PicacgHistory
 import com.hippo.ehviewer.picacg.PicacgRepository
+import com.hippo.ehviewer.picacg.continuePoint
 import com.hippo.ehviewer.picacg.picacgGalleryEntity
 import com.hippo.ehviewer.ui.DrawerHandle
 import com.hippo.ehviewer.ui.Screen
@@ -168,6 +169,7 @@ fun AnimatedVisibilityScope.PicacgDetailScreen(
                     detail = detail,
                     related = vm.related,
                     progressOf = { chapter -> PicacgHistory.progressOf(detail.gallery.id, chapter) },
+                    latestChapter = PicacgHistory.latestChapter(detail.gallery.id),
                     onRead = { chapter, page ->
                         navigator.navigate(
                             ReaderScreenDestination(ReaderScreenArgs.Picacg(detail.gallery.id, chapter, page)),
@@ -291,6 +293,7 @@ private fun PicacgDetailContent(
     detail: SourceGalleryDetail,
     related: List<SourceGallery>,
     progressOf: (String) -> Int,
+    latestChapter: String?,
     onRead: (chapter: String, page: Int) -> Unit,
     onOpenRelated: (String) -> Unit,
     onDownload: () -> Unit,
@@ -352,14 +355,30 @@ private fun PicacgDetailContent(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                // 主按钮按「最近读过的那一话」续读，不再固定回第一话
+                val resume = continuePoint(
+                    chapterIds = chapters.map { it.id },
+                    latestChapter = latestChapter,
+                    progressOf = progressOf,
+                )
                 Button(
                     onClick = {
-                        val chapter = firstChapter?.id ?: "1"
-                        onRead(chapter, progressOf(chapter))
+                        if (resume != null) {
+                            onRead(resume.chapterId, resume.page)
+                        } else {
+                            val chapter = firstChapter?.id ?: "1"
+                            onRead(chapter, 0)
+                        }
                     },
                     modifier = Modifier.weight(1f),
                 ) {
-                    Text(text = "开始阅读")
+                    Text(
+                        text = when {
+                            resume == null -> "开始阅读"
+                            resume.resumable -> "续读 第 ${resume.chapterNumber} 话 · 第 ${resume.page + 1} 页"
+                            else -> "开始阅读"
+                        },
+                    )
                 }
                 // 一本一任务：整本（所有话）交给下载器，每话落一个子目录
                 OutlinedButton(onClick = onDownload, modifier = Modifier.weight(1f)) {
