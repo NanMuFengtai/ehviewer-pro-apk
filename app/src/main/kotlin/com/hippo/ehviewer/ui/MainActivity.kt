@@ -94,6 +94,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -144,6 +145,7 @@ import com.hippo.ehviewer.client.data.ListUrlBuilder
 import com.hippo.ehviewer.client.parser.GalleryDetailUrlParser
 import com.hippo.ehviewer.client.parser.GalleryPageUrlParser
 import com.hippo.ehviewer.collectAsState
+import com.hippo.ehviewer.download.DownloadManager
 import com.hippo.ehviewer.download.DownloadService
 import com.hippo.ehviewer.download.downloadLocation
 import com.hippo.ehviewer.nhentai.NhentaiApi
@@ -202,6 +204,7 @@ import com.ramcosta.composedestinations.spec.Direction
 import com.ramcosta.composedestinations.utils.currentDestinationAsState
 import com.ramcosta.composedestinations.utils.rememberDestinationsNavigator
 import eu.kanade.tachiyomi.util.view.setSecureScreen
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
@@ -210,6 +213,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import moe.tarsin.coroutines.runSuspendCatching
 import splitties.systemservices.clipboardManager
 import splitties.systemservices.connectivityManager
@@ -220,6 +224,18 @@ internal data class DrawerEntry(
     val icon: ImageVector,
 )
 
+/**
+ * 抽屉里的「下载」入口。
+ *
+ * E 站和三个多源站点共用同一个下载页，所以入口也只能有一份构造——
+ * 以前是各站数组里各写一行，加徽标时就会漏掉某站。
+ */
+internal fun downloadDrawerEntry() = DrawerEntry(
+    DownloadsScreenDestination,
+    R.string.downloads,
+    Icons.Default.Download,
+)
+
 private val ehNavItems = arrayOf(
     DrawerEntry(HomePageScreenDestination, R.string.homepage, Icons.Default.Home),
     DrawerEntry(SubscriptionScreenDestination, R.string.subscription, EhIcons.Default.Subscriptions),
@@ -227,7 +243,7 @@ private val ehNavItems = arrayOf(
     DrawerEntry(ToplistScreenDestination, R.string.toplist, Icons.Default.FormatListNumbered),
     DrawerEntry(FavouritesScreenDestination, R.string.favourite, Icons.Default.Favorite),
     DrawerEntry(HistoryScreenDestination, R.string.history, Icons.Default.History),
-    DrawerEntry(DownloadsScreenDestination, R.string.downloads, Icons.Default.Download),
+    downloadDrawerEntry(),
     DrawerEntry(SettingsScreenDestination, R.string.settings, Icons.Default.Settings),
 )
 
@@ -271,13 +287,13 @@ private val hitomiNavItems = arrayOf(
         R.string.hitomi_popular,
         Icons.Default.Whatshot,
     ),
-    DrawerEntry(DownloadsScreenDestination, R.string.downloads, Icons.Default.Download),
+    downloadDrawerEntry(),
     DrawerEntry(SettingsScreenDestination, R.string.settings, Icons.Default.Settings),
 )
 
 private val htmangaNavItems = arrayOf(
     DrawerEntry(HtmangaListScreenDestination(HtmangaListArgs()), R.string.htmanga_site, Icons.Default.Home),
-    DrawerEntry(DownloadsScreenDestination, R.string.downloads, Icons.Default.Download),
+    downloadDrawerEntry(),
     DrawerEntry(SettingsScreenDestination, R.string.settings, Icons.Default.Settings),
 )
 
@@ -317,7 +333,7 @@ private val picacgBaseNavItems = arrayOf(
         R.string.picacg_category,
         Icons.AutoMirrored.Default.Label,
     ),
-    DrawerEntry(DownloadsScreenDestination, R.string.downloads, Icons.Default.Download),
+    downloadDrawerEntry(),
 )
 
 // internal：抽屉入口该不该有「下载」由单测直接钉（别靠手点）。
@@ -651,6 +667,32 @@ class MainActivity : AppCompatActivity() {
                                                 .fillMaxWidth()
                                                 .padding(horizontal = 20.dp, vertical = 8.dp),
                                         )
+                                        // 下载徽标：当前站点的进行中数 / 总数，空状态不显示。
+                                        // 数据来自 DownloadManager 的既有索引 + notifyFlow，不新开查询。
+                                        val downloadBadge by produceState<String?>(initialValue = null, visualSite) {
+                                            // DownloadManager 的 object 初始化里有 checkNotMainThread()：
+                                            // 在组合（主线程）里第一次触碰会抛 ExceptionInInitializerError。
+                                            // 所以**第一次触碰也要在后台**——连 isInitialized 都不能在主线程读。
+                                            val siteKey = Sites.keyOf(visualSite)
+                                            suspend fun recompute() {
+                                                value = runCatching {
+                                                    withContext(Dispatchers.Default) {
+                                                        if (!DownloadManager.isInitialized) {
+                                                            null
+                                                        } else {
+                                                            val (downloading, total) =
+                                                                countDrawerDownloads(DownloadManager.downloadInfoList, siteKey)
+                                                            drawerDownloadBadge(downloading, total)
+                                                        }
+                                                    }
+                                                }.getOrNull()
+                                            }
+                                            recompute()
+                                            // 下载状态变化时重算；SharedFlow 没有 replay，丢掉一次会被下一次带回
+                                            runCatching {
+                                                DownloadManager.notifyFlow.collect { recompute() }
+                                            }
+                                        }
                                         // 直接按视觉站点渲染：不做交叉淡化，避免新旧两组列表半透明叠在一起发白
                                         Column {
                                             navItemsOf(visualSite, PicacgRepository.signedIn()).forEach { entry ->
@@ -666,6 +708,19 @@ class MainActivity : AppCompatActivity() {
                                                     modifier = Modifier.padding(horizontal = 12.dp),
                                                     icon = {
                                                         Icon(imageVector = entry.icon, contentDescription = null)
+                                                    },
+                                                    badge = if (entry.direction == DownloadsScreenDestination) {
+                                                        downloadBadge?.let { text ->
+                                                            {
+                                                                Text(
+                                                                    text = text,
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                )
+                                                            }
+                                                        }
+                                                    } else {
+                                                        null
                                                     },
                                                 )
                                             }
