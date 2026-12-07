@@ -956,6 +956,63 @@ Room 迁移失败默认是抛异常 → 崩在启动。所以：
 
 ---
 
+### 5.7 批量导出与清理回归（2026-12-07）
+
+早轮验过「45 本 / 600MB → 41 DONE + 1 FAILED + 3 PENDING」，之后数据层、下载、CBZ 都改过好几轮，这套用当前代码重跑了一遍，顺带补了「打包后删除源图」。
+
+**1. 夹具与入口**
+
+导出要过 SAF 目录选择器，模拟器上点一次七八步、点歪了就分不清是导出的问题还是手抖。所以加了 `ExportHarnessTest`（instrument）：
+
+- `exportBatch`（`-e items site:gid,… -e policy`）
+- `exportCancelAndResume`（`-e cancelAfterMs`）
+- `dumpJob` / `downloadState` / `setExportOptions`
+
+**前置只有一次 SAF 授权**：用系统选择器选过 `Download/EhExport` 之后持久权限就在，之后同一个 tree URI 直接用。
+
+夹具是三本带原图的下载，跨站点跨扩展名（`eh` 3 页 jpg、`hitomi` 2 页 webp、`htmanga` 3 页 jpg），库里的三行是改库插的。
+
+**2. 结果**
+
+| 场景 | 结果 |
+|---|---|
+| 三站混合批量 | `total=3 done=3 failed=0`，1025ms |
+| CBZ 结构 | 全 STORED、`testzip=None`、图片在前 `ComicInfo.xml` 在后、`PageCount` 等于实际页数 |
+| 缺页 | `failed=1 failures={散图缺失=1}`，目标目录空（不留半截） |
+| 失败不删源 | 开着删除开关时导出失败，源目录和下载记录都还在 |
+| 打包后删除源图 | 导出成功后源目录整个消失、`DOWNLOAD` 记录没了（阅读器回落「未下载」） |
+| 取消再续 | 取消点 900ms（已完成两本）：`state=2`、快照 `D,D,P`；续跑补第三本；目录没有 `(2)` 重名 |
+
+**3. 这轮修的两个 bug**
+
+都是同一个模式：**suspend 调用跑在已取消的协程里，一进去就抛**。
+
+- `persist(..., CANCELLED)` → 任务永远停在 RUNNING，界面显示「进行中」，其实是取消了
+- `directory.delete(target)` → 取消时半截 CBZ 删不掉，续跑时又生成一个 `xxx (2).cbz`
+
+两处都包进 `withContext(NonCancellable)`。
+
+**4. 新增：打包后删除源图**
+
+设置 · 下载里一个开关（默认关），只在 CBZ 生成**并校验通过**之后删；导出失败、取消都不删。
+
+实测：`exp-htmanga` 三张图 → 导出成功 → 目录整个没了、`DL present=false`；缺页导出失败时源目录完好。
+
+**5. 顺手修的一处**
+
+非 E 站的 `Web` 字段原来固定写 `https://e-hentai.org/g/...`，hitomi/绅漫的 CBZ 里带着一条 E 站链接是错信息。现在只有 `site == EH` 才写。
+
+**6. 一条误判，记下来**
+
+历史 CBZ（`test1/900001.cbz`，12-06 生成）导出后 ComicInfo 只有 `<Title>`、没有 PageCount，一度以为当前代码写坏了。查下来：`exportAsCbz` 对「下载目录里已有 CBZ」是**直接复制**、不重建元数据——那是旧文件的内容。新生成的三本字段是齐的。**别拿历史产物当当前代码的证据。**
+
+**7. 已知问题**
+
+- **目标目录不可用时文案不准**：把 `Download/EhExport` 整个删掉再导出，返回的是 `cancelled=true`（界面显示「已取消」），而不是「目标目录不可用」。我加的分支本意是把没做的条目标成写失败，但设备上没走到，具体路径没查清。能保证的是源文件不动、目标目录不留垃圾。
+- **磁盘满没有设备证据**：模拟器 /sdcard 几十 GB，造不出来。只有代码里两道闸（开跑前 <100MB 直接标 `NO_SPACE`、`classify` 认 `ENOSPC`），没有实机验证。
+
+---
+
 ## 6. 安全与边界
 
 | 边界 | 处理 |

@@ -20,6 +20,7 @@ import java.io.File
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -58,16 +59,33 @@ object ExportRunner {
      * 跑（或续跑）一个任务。被打断/取消时把队列原样存回去，下次接着跑。
      */
     suspend fun run(context: Context, jobId: Long): ExportResult = withContext(Dispatchers.IO) {
-        val job = EhDB.loadExportJob(jobId) ?: return@withContext ExportResult.missing()
+        val job = EhDB.loadExportJob(jobId) ?: run {
+            com.hippo.ehviewer.util.AppLog.e("EXPORT", "job $jobId 不存在")
+            return@withContext ExportResult.missing()
+        }
         if (job.state != ExportJobState.RUNNING) {
             // 已完成/已取消的任务不重复跑，除非 UI 显式重试（重试会先重置状态）
             return@withContext ExportResult.finished(job)
         }
         val snapshot = runCatching { json.decodeFromString<ExportSnapshot>(job.itemsJson) }
-            .getOrElse { return@withContext ExportResult.missing() }
+            .getOrElse {
+                com.hippo.ehviewer.util.AppLog.e("EXPORT", "快照解析失败 job=$jobId: ${it.message}")
+                return@withContext ExportResult.missing()
+            }
         val queue = ExportQueue.restore(snapshot)
         val directory = SafDirectory(context, Uri.parse(job.targetUri))
-        val existing = runCatching { directory.names().toMutableSet() }.getOrElse { return@withContext ExportResult.missing() }
+        val existing = runCatching { directory.names().toMutableSet() }.getOrElse {
+            // 目标目录不可用（被删、权限丢了、选中的不是目录）。这**不是取消**：
+            // 以前直接返回 missing()，界面上显示成「已取消」，用户以为是自己点的。
+            // 现在把没做的条目逐条标成写失败，导出记录里能看到原因。
+            // 必须先 nextPending() 把状态推成 RUNNING：markFailed 只认 RUNNING 的记录。
+            while (true) {
+                val item = queue.nextPending() ?: break
+                queue.markFailed(item.gid, ExportReason.TARGET_WRITE)
+            }
+            persist(job, queue, ExportJobState.FINISHED)
+            return@withContext ExportResult.done(queue)
+        }
 
         try {
             while (true) {
@@ -77,7 +95,9 @@ object ExportRunner {
             }
         } catch (e: CancellationException) {
             queue.cancel()
-            persist(job, queue, ExportJobState.CANCELLED)
+            // 必须放在 NonCancellable 里：协程已经被取消，suspend 的 persist 一进来就抛，
+            // 任务会永远停在 RUNNING，界面上显示「进行中」、其实是取消了。
+            withContext(NonCancellable) { persist(job, queue, ExportJobState.CANCELLED) }
             throw e
         } catch (t: Throwable) {
             queue.cancel()
@@ -127,8 +147,21 @@ object ExportRunner {
             SpiderDen(info.galleryInfo, dirname).exportAsCbz(uri.toOkioPath())
             existing += target
             queue.markDone(gid, target)
+            // 打包成功且已过校验，才按开关删源图。
+            // 顺序很重要：先 markDone 再删——删除失败不能让一条已经成功的导出变成失败。
+            if (com.hippo.ehviewer.Settings.exportDeleteSource.value) {
+                runCatching { DownloadManager.deleteDownload(item.site, gid, deleteFiles = true) }
+                    .onFailure {
+                        com.hippo.ehviewer.util.AppLog.e(
+                            "EXPORT",
+                            "delete source failed site=${item.site} gid=$gid: ${it.message}",
+                        )
+                    }
+            }
         } catch (e: CancellationException) {
-            runCatching { directory.delete(target) }
+            // 同样要 NonCancellable：delete 是 suspend，在已取消的协程里一进去就抛，
+            // 半截 CBZ 会留在目标目录里——「取消再续」验的就是这个。
+            withContext(NonCancellable) { runCatching { directory.delete(target) } }
             throw e
         } catch (t: Throwable) {
             // 失败不留在目标目录里留半截文件
