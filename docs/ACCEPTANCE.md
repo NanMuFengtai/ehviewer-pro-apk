@@ -1,0 +1,118 @@
+# 很太之家 Pro 验收总表
+
+> 唯一口径。一行一条功能，标「已验 / 代码有未验 / 没做 / 受账号限制」。
+> 「已验」必须写清：谁验的 · 哪台机 · 证据在哪。
+> 机型代号：5554=质检独占、5556=渔夫、5558=仓库、5560=书虫、iOS=果匠 macOS runner。
+> 最后更新：2026-12-07（main 1c6a55e / 180442 / 1.15.378-SNAPSHOT）
+
+状态说明：
+- ✅ **已验**：有设备/实拍证据，能指出文件
+- 🟡 **代码有未验**：实现完成、单测在，缺设备实证
+- ⛔ **受账号限制**：要真实账号才能验，目前没有
+- ⬜ **没做**：还没实现
+
+---
+
+## 第一批 · 新内容源
+
+| 功能 | 状态 | 谁验的 · 机位 · 证据 |
+|---|---|---|
+| hitomi 列表（最新/热门，日/周） | ✅ | 质检·5554·`qa-evidence/09-hitomi-popular-today.png`、`10-hitomi-popular-week.png` |
+| hitomi 详情（页数/语言/标签/上传者） | ✅ | 质检·5554·`qa-evidence/11-detail-4380650.png` |
+| hitomi 阅读（webp 直链 + Referer） | ✅ | 质检·5554·`qa-evidence/12-reader-p1.png`；`docs/HITOMI.md` |
+| hitomi 阅读进度落库（PROGRESS + GALLERIES 最小行） | ✅ | 质检·5554·`docs/QA-MAIN-4DBD737-20261206.md`；`p-base.db`/`p-after.db`/`p-single.db` |
+| hitomi 域名动态发现（`ltn.gold-usergeneratedcontent.net`） | ✅ | 渔夫·5556·`docs/HITOMI.md`;静态域名兜底可用 |
+| hitomi 下载（整本页表 + pages.json + 断点） | ✅ | 书虫/质检·5554·`docs/MULTI-SOURCE-DOWNLOAD.md` §4.1；`files/download/4383994-…/pages.json` |
+| hitomi 断网阅读（飞行模式） | ✅ | 书虫·5556·`docs/MULTI-SOURCE-DOWNLOAD.md` |
+| 绅士漫画 htmanga 列表（最新 20 卡 + 分类切换） | ✅ | 质检·5554·`docs/QA-BATCH2-REGRESSION-20261206.md`（62P/18P/30P…、「同人誌·日語」切换） |
+| htmanga 搜索（`chinese` 9 卡） | ✅ | 质检·5554·同上 |
+| htmanga 详情（`3P · 同人誌／漢化` + 8 标签 + 上传者） | ✅ | 质检·5554·同上 |
+| htmanga 阅读 + 进度 | ✅ | 质检·5554·同上（1/3→2/3、62P 本 1/62→2/62） |
+| htmanga 下载（24P 整本 + pages.json） | ✅ | 质检·5554·`docs/QA-EB55B06-20261206.md`（`410306,'htmanga',STATE=3`） |
+| picacg 登录闸门（未登录不发请求） | ✅ | 质检·5554·`docs/QA-BATCH2-REGRESSION-20261206.md` |
+| picacg 账号页 + 内测假数据开关 | ✅ | 质检·5554·同上 |
+| picacg 列表（6 本假数据 48/54/60/66/72/78P） | ✅ | 质检·5554·同上 |
+| picacg 详情 + 章节（两话、各自进度） | ✅ | 质检·5554·同上（「读到 2 页/4 页」「读到 8 页/4 页」） |
+| picacg 相关推荐卡片化 | ✅ | 渔夫·5556 + 质检·5554·`qa-evidence/picacg-ui/13-detail-related-cards.png` |
+| picacg 真实登录 / 真实接口 | ⛔ | 没账号；`PicacgSession`/401 重放代码在 |
+| picacg 按话下载（只下第 2 话 → `1 話 · 12P`、目录只有 `02/`） | 🟡 | 渔夫·5556 验过（`qa-evidence/picacg-ui/`）；质检这台缺内测开关实物证据，本轮补 |
+| 禁漫 JM（原有，未动） | ✅ | 原著功能；质检·5554 抽查过详情/章节切换 |
+| nhentai（原有，未动） | ✅ | 原著功能；质检·5554 无障碍 |
+
+## 第二批 · 阅读器增强
+
+| 功能 | 状态 | 谁验的 · 机位 · 证据 |
+|---|---|---|
+| 双页（RTL / LTR / coverAlone / 末屏单张） | ✅ | 质检·5554·`docs/QA-BATCH2-REGRESSION-20261206.md`（86 页→44 屏、1/86 封面单独） |
+| 双页贴中线（`TwoPageGlue`，28% 最窄回退） | ✅ | 书虫·5560 + 质检·5554·`core:common` `TwoPageGlueTest` 10 条 |
+| 双页末屏「下一話」浮层（按屏判边界 `lastPagerIndex`） | ✅ | 书虫·5560 + 质检·5554·`docs/QA-7F6B565-20261207.md`（末屏 `2/3` 出浮层→`1/3` 第二话） |
+| RTL 竖条方向（点左缘翻页不跳话） | ✅ | 果匠·iOS + 质检·5554·`docs/QA-D0BEADE-20261207.md`（`2/3 → 3/3` 不跳话） |
+| 章节表（`章節 · N 話 · 共 M 頁`，点行进对应话） | ✅ | 质检·5554·`docs/QA-7F6B565-20261207.md` |
+| 自动衔接（末页等 2 秒进下一话） | 🟡 | 质检·5554 验到「末页不碰屏 → `1/3` + `chapter=2`」；「碰屏取消」「最后一话不跳」「关掉不变」判据不清，本轮重验 |
+| 自动翻页（5 秒一屏 / 点中间暂停 / 末屏停） | ✅ | 质检·5554·`docs/QA-BATCH2-REGRESSION-20261206.md`（46→50→52→54、停 30 秒不动） |
+| 音量键翻页（工具栏可见时不翻，隐藏后翻） | ✅ | 质检·5554·同上（1/117→4/117、音量面板不出现） |
+| 点按区域（预设：左缘 +1 屏 / 右缘 −1 屏） | ✅ | 质检·5554·同上 |
+| 点按区域（自定义 12%：x=162 落中区出菜单、页码不变） | ✅ | 质检·5554·同上 |
+| 亮度自定义（竖滑 0.62、退出恢复、横竖屏保持） | ✅ | 质检·5554·同上 |
+| 亮度跟随系统（滑块拖 0 显示「跟随系统」不黑屏） | ✅ | 质检·5554·同上 |
+| 旧亮度迁移（`custom_brightness` → `reader_brightness`） | ✅ | 质检·5554·`qa-evidence/brightness-mig/` |
+
+## 第三批 · 数据层
+
+| 功能 | 状态 | 谁验的 · 机位 · 证据 |
+|---|---|---|
+| 本地收藏（E/nhentai/hitomi/htmanga 通用开关） | ✅ | 质检·5554·`docs/QA-FIX-5F40BE7-20261206.md`（`LOCAL_FAVORITES` 有行、列表心形同步） |
+| 本地历史（按站点隔离） | ✅ | 质检·5554·`docs/QA-MAIN-4DBD737-20261206.md`（hitomi 不串 E 站） |
+| 收藏按钮点不动（`IconToggleButton` / `shapes`） | ✅ 修复 | 质检·5554 定位 + 码匠 5f40be7；`docs/QA-FIX-5F40BE7-20261206.md` |
+| 收藏后按钮文案读本地轴 | ✅ | 质检·5554·`docs/QA-MAIN-7F9F9BB-20261206.md`（`Local Favorites`、心形实心） |
+| 收藏互转（本地↔网络 10 夹） | 🟡 | 规则 `FavoriteTransferTest` 9 条；设备要登录 E 站 → ⛔ |
+| WebDAV 同步（推/拉/应用/摘要） | ✅ | 质检·5554·`docs/QA-MAIN-4DBD737-20261206.md` 起多轮（推 6/拉 6/应用 6） |
+| WebDAV 冲突处理（`keepLocal`/`keepRemote`） | ✅ | 质检·5554·`docs/QA-9DAE337-20261207.md`（处理后行立刻消失、`pending=false`） |
+| WebDAV 冲突收口不重现（A+C + reanchor + 去重） | ✅ | 质检·5554 + 仓库·5558·`qa-evidence/sync-conflict-resolved/`；`docs/QA-9DAE337-20261207.md` |
+| WebDAV 日志补传（远端空/被删） | ✅ | 仓库·5558·`qa-evidence/sync-restore-own-log/`（「补传了本机日志」） |
+| WebDAV 日志压实（>2000 条或 >4MB） | 🟡 | 仓库·5558 验过（3860→294）；质检这台的 `ops.jsonl` 只有十几条，验不出来 |
+| WebDAV 并发一致性（同 slot 同推 / 落败方一轮收敛 / 同文件多写者） | 🟡 | 仓库·5554+5558·`qa-evidence/sync-concurrency/`；质检未复跑 |
+| 下载页（E 站多源卡片 + 站点标签） | ✅ | 质检·5554·`docs/QA-C13C3B3-20261207.md`（`clinit: loaded 8 downloads`、7 张卡） |
+| 下载页多话章节（`2 話 · 6P` + 章节表） | ✅ | 质检·5554·`docs/QA-7F6B565-20261207.md` |
+| 下载页过滤兜底（失效标签回「全部」、ARTIST 不被误清） | ✅ | 质检·5554·`docs/QA-C13C3B3-20261207.md` + `docs/QA-7F6B565-20261207.md`（`label qa_artist 已不在库里，回「全部」`） |
+| 下载页点卡片按站点进对应阅读器 | ✅ | 质检·5554·`docs/QA-MAIN-7F9F9BB-20261206.md`（picacg → 哔咔阅读器 + 需要登录提示） |
+| 下载页缩略图按站点进对应详情 | 🟡 | 渔夫·5556·`qa-evidence/picacg-ui/24-thumb-to-picacg-detail.png`；质检这台被空页/无账号挡住 |
+| CBZ 导出（Android `archive()`，STORED + ComicInfo 末尾） | ✅ | 质检·5554·`docs/QA-9DAE337-20261207.md`（58 条目、`methods [0]`、`testzip None`） |
+| CBZ 导出（iOS STORED 写入器） | ✅ | 果匠·iOS·`docs/IOS-CBZ.md`（344419 B / 7 条目 / Python 复核） |
+| 搜索栏多选导出 | ✅ | 质检·5554·`docs/QA-BATCH2-REGRESSION-20261206.md`（SAF 写出 `(2).cbz`） |
+| 数据库导出（`VACUUM INTO`） | 🟡 | 仓库·5558·`qa-evidence/db-import-export-recovery/`；质检本轮补一次 |
+| 数据库导入（整库替换 + 行数校验 + 回滚） | 🟡 | 仓库·5558（`imported=66 rows`）；质检本轮补 |
+| 迁移失败恢复（`user_version=99` 起来是空库 + `failed-<ts>/` + 设置页入口） | 🟡 | 仓库·5558·`qa-evidence/db-import-export-recovery/03-settings-recovery-entry.png`；质检本轮补 |
+
+## 第四批 · 细节
+
+| 功能 | 状态 | 谁验的 · 机位 · 证据 |
+|---|---|---|
+| 换源重搜（E→H / E→N / E→漫，含降级提示） | ✅ | 质检·5554·`docs/QA-BATCH2-REGRESSION-20261206.md`（`female:` → nhentai 降级提示） |
+| 相关推荐（E 站整行 8 张、nhentai 8 条、hitomi 8 条） | ✅ | 质检·5554·同上（`EhRelated: related for 4382389: 8`） |
+| htmanga 相关推荐 | ✅ | 果匠·iOS·`docs/IOS-HTMANGA.md` |
+| 搜索栏导出入口（多选态 `导出为归档文件`） | ✅ | 质检·5554·`docs/QA-BATCH2-REGRESSION-20261206.md` |
+| 收藏页删除/编辑 | ✅ | 果匠·iOS·`out/favedit/` |
+| 详情页返回原页（收藏页→详情→返回） | ✅ | 果匠·iOS·`out/favedit/` |
+| 列表/历史卡片心形跟随 | ✅ | 质检·5554·`docs/QA-MAIN-7F9F9BB-20261206.md` |
+
+---
+
+## 附：受账号限制的清单
+
+| 功能 | 缺什么 |
+|---|---|
+| picacg 真实登录 / 真实接口 / 真实下载 / 按话下载全链路 | picacg 账号（或内测假数据开关） |
+| E 站网络收藏夹（10 夹读写） | E-Hentai 账号 |
+| nhentai 网络收藏 | nhentai API 未接 |
+| 收藏互转设备链路 | E 站账号 |
+| iOS 真账号收藏链路 | E 站账号 |
+
+## 附：已知未修的坑
+
+| 问题 | 状态 |
+|---|---|
+| 下载页删话后卡片 P 不刷新 | 渔夫 4abc391 修了，质检未复验 |
+| 迁移失败时 `recovered.db` 要 App 版本不低于它才能导回 | 刻意如此，文档已写 |
+| Keychain 条目不随 iCloud 同步 | iOS 已知限制 |
+| iPad 分享 popover 锚点只保 iPhone 不崩 | 等真机 |
