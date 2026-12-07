@@ -307,6 +307,12 @@ fun ReaderScreen(
             // 碰屏就放掉预取（和 Android 的 NextChapterPrefetchGate.onTouch 同语义）：
             // 用户已经动手了，接着可能翻走或退出，别在后台占着内存
             NextChapterPrefetch.clear("碰屏")
+            // 缩放中单点 = 出/收菜单，不翻页：Android 手势矩阵里验过这条
+            // （缩放中单点中心出菜单、点边不翻页），这边跟着对齐。
+            if (pageZoom.value.zoomed) {
+                barsVisible = !barsVisible
+                return@detectTapGestures
+            }
             val width = size.width.toFloat().takeIf { it > 0f } ?: return@detectTapGestures
             val height = size.height.toFloat().takeIf { it > 0f } ?: return@detectTapGestures
             val action = resolveTapAction(

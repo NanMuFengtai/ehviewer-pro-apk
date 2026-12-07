@@ -37,6 +37,7 @@ object PageZoomRules {
 | 双击 | 加在**同一个** `detectTapGestures` 里（`onDoubleTap` 和 `onTap` 同一条检测器），避免双击顺带触发一次翻页；只在「横向 + 单页」时接管，其它模式传 null —— 单击就没有双击等待的延迟 |
 | 捏合 | `Modifier.pageZoomGestures(pageZoom)`，自己写 `awaitEachGesture`（原因见下） |
 | 缩放中拖动 | 同一个手势循环里的 `calculatePan` → 平移；同时把 pager 的 `userScrollEnabled` 关掉 |
+| 缩放中单点 | 出/收菜单，**不翻页**（和 Android 手势矩阵同一条：缩放中单点中心 = 出菜单、点边不翻页） |
 | 翻页/切话复位 | `remember(pagerState.currentPage, pages)` 持有缩放态：页号变、或整本 `pages` 变（切话）就重新 remember，新页一定是 1f |
 
 **为什么不用现成的 `detectTransformGestures`**：那个 API 一旦识别出手势就无条件 `consume()`，
