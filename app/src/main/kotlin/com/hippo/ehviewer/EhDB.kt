@@ -490,6 +490,24 @@ object EhDB {
             db.galleryDao().listForSync()
         }
 
+    /**
+     * 一次性修复历史脏数据：`SIMPLE_TAGS` 超长的行直接置空。
+     *
+     * 病根是同步解 payload 时用了 `toString().trim('"')`——JSON 转义没被还原，
+     * 每同步一轮多一层反斜杠，几轮后单行能到 2 MB 以上（e2e 在设备上真见过 2.35 MB）。
+     * 那种行会让 `SELECT * FROM GALLERIES` 撞 CursorWindow 上限、整个同步崩死。
+     * 标签是站点元数据，清了下次打开详情会重新拉；留着才是永久隐患。
+     *
+     * 幂等、开销是一次带 WHERE 的 UPDATE，启动时跑一次就够。
+     */
+    suspend fun resetOversizedSimpleTags(maxBytes: Int = 64 * 1024): Int = runCatching {
+        db.galleryDao().clearOversizedSimpleTags(maxBytes)
+    }.onSuccess { cleared ->
+        if (cleared > 0) {
+            logcat(TAG) { "resetOversizedSimpleTags: 清掉 $cleared 行超长标签（> $maxBytes 字节）" }
+        }
+    }.getOrDefault(0)
+
     suspend fun syncFavoriteRows() = db.localFavoritesDao().list()
 
     suspend fun syncHistoryRows() = db.historyDao().list()
