@@ -128,6 +128,10 @@ class PicacgDownloader(
     /** 放进注册表；`EhApplication.onCreate` 调一次。 */
     fun install() {
         SourceDownloaders.register(SiteKey.PICACG, this)
+        // 分话下载时 runner 的 total 只是那一话，整本页数由源自己按本地清单算
+        SourceDownloaders.registerPageTotal(SiteKey.PICACG) { galleryId ->
+            runCatching { PicacgDownloads.bookPageTotal(galleryId) }.getOrDefault(0)
+        }
     }
 
     /**
