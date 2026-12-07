@@ -654,3 +654,41 @@ UI 据此把「网络收藏」那行置灰并写一句「哔咔网络收藏需�
 顺带记一条代价：为了让单测能直接调 `navItemsOf`，把 `navItemsOf` 和 `DrawerEntry`
 从 `private` 放到 `internal`（同模块可见，不进公开 API）。比再写一份「抽屉项清单」当测试替身更稳——
 两份清单迟早漂。
+
+---
+
+## 抽屉「下载」入口的徽标（2026-12-07，`feat/picacg-download`）
+
+三个多源站点和 E 站共用同一个下载页，徽标规则也只留一份（`DownloadDrawerBadge.kt`）：
+
+| 情况 | 显示 |
+|---|---|
+| 有任务在进行中（`STATE_DOWNLOAD` 或排队 `STATE_WAIT`） | `N 下载中` |
+| 没有进行中、但有历史任务 | 总数（`3`） |
+| 一条都没有 | **不显示**（挂个 0 比不显示更吵） |
+
+只数**当前站点**：抽屉是按站点切的，在哔咔抽屉里看到 hitomi 的下载数会莫名其妙，
+和下载页「按站点隔离」也一致。
+
+入口本身也收成一个工厂 `downloadDrawerEntry()`，E 站和三个站点都调它——
+以前是各站数组里各写一行，加徽标时就会漏掉某站（单测 `everyDownloadsEntryUsesTheSameFactory` 钉住）。
+
+### 一个差点把自己绊住的坑：`DownloadManager` 不能在主线程碰
+
+`DownloadManager` 的 object 初始化里有 `runAssertingNotMainThread { ... }`，
+而 `checkNotMainThread()` 是 `check(!isMainThread)`——**在组合（主线程）里第一次触碰它就会抛
+`ExceptionInInitializerError`**，此后对该类的每次访问都是 `NoClassDefFoundError`。
+
+所以徽标的计算必须整个搬到后台，**连 `isInitialized` 这个布尔都不能在主线程读**：
+
+```kotlin
+value = runCatching {
+    withContext(Dispatchers.Default) {
+        if (!DownloadManager.isInitialized) null
+        else drawerDownloadBadge(...)
+    }
+}.getOrNull()
+```
+
+第一版就是直接在 `produceState` 里读 `downloadImageList`，结果抽屉一打开就反复搬异常，
+模拟器（5556）最后卡到连 `screencap` 都超时。这条写在这里，别人再加「抽屉里带数据的东西」时别再踩。
