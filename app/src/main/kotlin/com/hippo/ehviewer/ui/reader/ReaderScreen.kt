@@ -133,6 +133,7 @@ import eu.kanade.tachiyomi.ui.reader.ReaderPageSheetMeta
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingModeType
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -142,6 +143,7 @@ import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import moe.tarsin.snackbar
 import moe.tarsin.string
@@ -318,11 +320,34 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
     }
     val showSeekbar by Settings.showReaderSeekbar.collectAsState()
     val readingMode by Settings.readingMode.collectAsState { resolveReadingMode(it, webtoon) }
-    LaunchedEffect(readingMode) { AppLog.i("READER-MODE", "readingMode=$readingMode webtoon=$webtoon") }
+    // 排查用对照：同一个 pref 用「不带 transform」的方式再订阅一次
+    val rawReadingMode by Settings.readingMode.collectAsState()
+    // 阅读模式的四路对照（排查用，2 秒一行）：state=Composable 的值，raw=同一 pref 的无 transform 订阅，
+    // stored=runBlocking 读盘，flow=另一个独立订阅收到的最后一个值。
+    // 2026-12-07 就是靠这一行发现「改模式不生效」其实是 ReaderHarness 快照捕获了旧值。
+    LaunchedEffect(Unit) {
+        var flowValue = Int.MIN_VALUE
+        val collectJob = launch { Settings.readingMode.valueFlow().collect { flowValue = it } }
+        while (true) {
+            val stored = withContext(Dispatchers.Default) { Settings.readingMode.value }
+            AppLog.i(
+                "READER-MODE",
+                "state=$readingMode raw=$rawReadingMode stored=$stored flow=$flowValue " +
+                    "webtoon=$webtoon settings=${System.identityHashCode(Settings)}",
+            )
+            delay(2000)
+        }
+        collectJob.cancel()
+    }
     val coverAlone by Settings.twoPageCoverAlone.collectAsState()
     val isTwoPageSelected = readingMode == ReadingModeType.TWO_PAGE || readingMode == ReadingModeType.TWO_PAGE_REVERSED
     // 条漫是长条图，塞进双页会被压扁；退回单页显示并提示一次，不改用户设置
     val effectiveReadingMode = if (webtoon && isTwoPageSelected) ReadingModeType.RIGHT_TO_LEFT else readingMode
+    // harness 的 handle 在 DisposableEffect 里创建，闭包会捕获普通 val 的旧值；
+    // 用 State 包一层，读的时候才取最新的（2026-12-07：就是这里让快照一直报旧模式，
+    // 被误判成「改设置不生效」）
+    val effectiveReadingModeNow = rememberUpdatedState(effectiveReadingMode)
+
     LaunchedEffect(webtoon, isTwoPageSelected) {
         if (webtoon && isTwoPageSelected) {
             snackbar("条漫不支持双页模式，已按单页显示")
@@ -830,22 +855,23 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
                     chapterCount = pageLoader.chapters.size,
                     chapterTitle = pageLoader.chapters.getOrNull(pageLoader.currentChapterIndex)?.title.orEmpty(),
                     screen = pagerState.currentPage,
-                    screenCount = twoPage?.screenCount ?: pageLoader.size,
+                    // pagerState.pageCount 就是当前的「屏数」（双页）或页数（单页），实时
+                    screenCount = pagerState.pageCount,
                     atEnd = atEnd,
                     appBarVisible = appbarVisible,
                     countdownMs = autoNextStateNow.value.remainingMs,
                     fired = autoNextStateNow.value.fired,
                     cancelReason = autoNextStateNow.value.cancelReason?.label,
-                    readingMode = effectiveReadingMode.name,
+                    readingMode = effectiveReadingModeNow.value.name,
                     savedPage = pageLoader.startPage,
                 )
 
                 override fun turnToScreen(screen: Int) {
-                    val last = (twoPage?.screenCount ?: pageLoader.size) - 1
+                    val last = pagerState.pageCount - 1
                     harnessScope.launch { pagerState.scrollToPage(screen.coerceIn(0, last.coerceAtLeast(0))) }
                 }
 
-                override fun lastScreen() = turnToScreen((twoPage?.screenCount ?: pageLoader.size) - 1)
+                override fun lastScreen() = turnToScreen(pagerState.pageCount - 1)
 
                 override fun switchChapter(index: Int) {
                     pageLoader.saveProgress()

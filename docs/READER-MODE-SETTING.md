@@ -1,91 +1,84 @@
-# 阅读模式设置「运行中不生效」排查记录（2026-12-07）
+# 阅读模式「运行中不生效」——收口：不是产品 bug，是 harness 快照的测量错误
 
-## 现象
+2026-12-07。上一版这份文档写的是「写入正常、只有运行中不重组，两次修复无效」。
+再查一轮后改判：**功能一直是对的，错在 `ReaderHarness.snapshot()` 读的是旧值。**
 
-在阅读器里改「阅读模式」（设置项 `readingMode`，或者底栏的模式菜单），画面不变；
-退出阅读器再进才生效。重启后设置是正确的，说明写入没问题。
+## 一、结论
 
-## 四条线索的实测结论
+| 环节 | 结论 | 证据 |
+|---|---|---|
+| 写入 | ✅ 正常 | prefs 文件 mtime 随写入更新 |
+| 落盘 / 重启 | ✅ 正常 | `force-stop` 重启后 `mode=TWO_PAGE` |
+| 订阅收到 | ✅ 正常 | `flow=6`（独立 `valueFlow()` 订阅收到新值） |
+| 组合重组 | ✅ 正常 | `state=TWO_PAGE`；截图画面真的变成双页 |
+| 「不生效」的来源 | ❌ harness 快照 | `snapshot()` 闭包捕获了首次组合的 `effectiveReadingMode` |
 
-### 线索 1：fire-and-forget 写入没落盘？——**不成立**
+## 二、三行探针（码匠要的判据）
 
-`PrefDelegate.value` 的 setter 确实是 `edit(blocking = false)`，但落盘是成功的：
-
-```
-# 写之前
--rw------- 512 2026-12-07 14:46 .../moe.tarsin.ehviewer.pro.debug_preferences.preferences_pb
-# 写 readingMode=6，sleep 3 后
--rw------- 512 2026-12-07 17:44 .../moe.tarsin.ehviewer.pro.debug_preferences.preferences_pb
-```
-
-mtime 从 14:46 变成 17:44。而且 `force-stop` 重启后进阅读器是 `mode=TWO_PAGE`（pref 6 生效）——
-**持久化是好的**，重启能读到新值。
-
-### 线索 2：有多个 DataStore 文件？——**只有一个主文件**
+`ReaderScreen` 里每 2 秒打一行，四路并排：
 
 ```
-files/datastore/moe.tarsin.ehviewer.pro.debug_preferences.preferences_pb
-files/datastore/Remembered.preferences_pb
+READER-MODE: state=WEBTOON raw=4 stored=4 flow=4 webtoon=false settings=213885668
+# 写 readingMode=6 之后（200ms 内）
+READER-MODE: state=TWO_PAGE raw=6 stored=6 flow=6 webtoon=false settings=213885668
 ```
 
-`Remembered` 是另一个用途的独立库，`getDateStore(null)` 没有第二份主文件。`shared_prefs/` 里也没有
-`*_preferences.xml`（迁移早就跑完了，不会每次启动覆盖）。
+- `state`：Composable 里 `collectAsState { resolveReadingMode(it, webtoon) }` 的值；
+- `raw`：同一个 pref 用**不带 transform** 的 `collectAsState()` 再订阅一次（对照）；
+- `stored`：`runBlocking { snapshot() }` 读盘；
+- `flow`：另起一个 `valueFlow()` 订阅记下的最后一个值。
 
-### 线索 3：测的是条漫本，选双页本来就不该生效？——**不适用**
+四路一起变，所以「写入 / 订阅 / 组合」三段都通。
 
-夹具是哔咔的多话本，`webtoon=false`。`READER-MODE` 日志里就是 `webtoon=false`；
-`ReaderScreen` 的 `webtoon` 来自 `pageLoader.defaultWebtoon`（false）和标签（info 为 null）。
-条漫 → 双页被强制退回单页（`effectiveReadingMode` 那条）没有参与。
+截图佐证：同一时刻画面从条漫变双页（`out/m1/mode-two-page.png`），底栏点「条漫」后画面回到条漫（`out/m1/mode-webtoon.png`）。
 
-### 线索 4：日志取的是 readingMode 还是 effectiveReadingMode？——**取的是 readingMode 本身**
+## 三、错在哪
 
-我加的是：
+`ReaderHarness.Handle` 是在 `DisposableEffect(pageLoader)` 里创建的，`snapshot()` 里写了：
 
 ```kotlin
-val readingMode by Settings.readingMode.collectAsState { resolveReadingMode(it, webtoon) }
-LaunchedEffect(readingMode) { AppLog.i("READER-MODE", "readingMode=$readingMode webtoon=$webtoon") }
+readingMode = effectiveReadingMode.name   // ← 普通 val，闭包把首次组合的值固化了
 ```
 
-第一句就是 Composable 拿到的值，第二句只在它变化时打。日志停在 `readingMode=WEBTOON` 不再刷新，
-说明**这个 State 没更新**，不是被 `effectiveReadingMode` 的规则盖住。
+`effectiveReadingMode` 每次重组都会重算，但 handle 只在 `pageLoader` 变化时重建，
+所以它一直返回**第一次进阅读器时**的模式。切模式后画面变了、`state` 变了，快照不变。
 
-## 剩下的结论
+同一个坑还有 `screenCount`（`twoPage?.screenCount`，`twoPage` 也是 remember 出来的普通 val）。
 
-写入、落盘、重启读取都正常；**只有「运行中 Composable 不更新」**。
+修法：
 
-同一进程里 `Settings.autoNextChapter`（不带 transform 的 `collectAsState()`）是即时的：
-写 `true` 后倒计时立刻开始。所以 DataStore 的 flow 本身没问题。
+- `readingMode` 改成 `rememberUpdatedState(effectiveReadingMode).value`；
+- `screenCount` / `lastScreen` 改用 `pagerState.pageCount`（pager 的页数就是当前的屏数/页数，天然实时）。
 
-带 transform 的那一版两次尝试都没修好：
+修完 `state` 和画面同步：
 
-1. 原实现 `remember { valueFlow().map { transform(it) } }` —— 不更新；
-2. 改成 `val source = collectAsState(); remember { derivedStateOf { transform(source.value) } }` —— 也不更新（已回退，没留在分支里）。
-
-两个写法都不动，说明问题不在「transform 怎么写」，更可能在
-`ReaderScreen` 这一层的某个环节（`Await` → `key(loader)` → `ReaderScreen` 的组合路径），
-或者 `Settings.readingMode` 这个特定 key 的 flow 在运行中没有把新值送到已有的订阅者。
-
-`Await` 的实现看过，`completed.onSome { content(it) }` 每次重组都会执行，没缓存内容。
-`ReaderModeSetting` 用的 `asMutableState()` 也是基于同一个 `collectAsState()`。
-
-## 影响面与建议的下一步
-
-**影响**：改阅读模式要退出阅读器再进才生效。不影响进度落库、不影响自动衔接/自动翻页/亮度等其他设置。
-
-**下一步（比继续猜更直接）**：在 `ReaderScreen` 里并排打两个值，一次实验就能把范围切成两半：
-
-```kotlin
-LaunchedEffect(Unit) {
-    while (true) {
-        AppLog.i("READER-MODE", "state=$readingMode stored=${Settings.readingMode.value} webtoon=$webtoon")
-        delay(500)
-    }
-}
+```
+MODE 6 -> 6
+STATE ... screen=2/2 mode=TWO_PAGE     ← 双页
+MODE 4 -> 4
+STATE ... screen=2/3 mode=WEBTOON      ← 条漫，立即
 ```
 
-- `stored` 变了而 `state` 不变 → 是 `collectAsState`/组合层的问题（需要看 inline + remember 的展开）；
-- 两个都不变 → 是 `settings.readingMode.value` 这条读取路径（runBlocking snapshot）在运行中读到旧快照，
-  那就跟 DataStore 的 `data.first()` 缓存有关，方向完全不同。
+底栏真实点击路径（不是 harness 写设置）：点「阅读模式」→「条漫」→ 画面变条漫、`state=WEBTOON`。
 
-还没做这一步：这轮时间花在四条线索的澄清和两次修复尝试上，没有再往下挖。
-建议单独排一轮，别再和别的功能混。
+## 四、前一轮四条线索的结论（保留，仍有参考价值）
+
+1. **fire-and-forget 写入没落盘？** 不成立：mtime 会更新，重启后读回新值。
+2. **多个 DataStore 文件？** 只有一个主文件 + `Remembered.preferences_pb`；`shared_prefs/` 里没有残留迁移。
+3. **条漫本选双页本来就不该生效？** 不适用：夹具 `webtoon=false`。
+4. **日志取的是 effectiveReadingMode？** 取的是 `readingMode` 本身；问题不在字段，在快照对象。
+
+## 五、教训（写进组内规范前先记这）
+
+「工具报的旧值」和「功能不生效」在日志里长得一模一样。可观测性通道自己也要有对照：
+
+- 快照里凡是**普通 val**（`remember` 出来的、组合时算出来的），闭包捕获的都是旧值；
+  要实时就得 `rememberUpdatedState`，或者直接读 State 源（`pagerState.pageCount` 这种）。
+- 三路对照（Composable 值 / 读盘值 / 独立订阅值）是判「写入 / 订阅 / 组合」三段哪一段坏了的最快办法，
+  比反复装包试快得多。
+
+## 六、现在的状态
+
+- `ReaderModeSetting`（底栏面板）、`ReaderScreen` 都遵循同一套 `collectAsState`，行为一致；
+- 探针保留（2 秒一行），以后再遇到「设置没生效」先抓这一行，别先怀疑产品代码；
+- 没有产品行为改动：**改模式即时生效，本来就是**。
