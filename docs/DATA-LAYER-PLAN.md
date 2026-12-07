@@ -1011,6 +1011,36 @@ Room 迁移失败默认是抛异常 → 崩在启动。所以：
 - **目标目录不可用时文案不准**：把 `Download/EhExport` 整个删掉再导出，返回的是 `cancelled=true`（界面显示「已取消」），而不是「目标目录不可用」。我加的分支本意是把没做的条目标成写失败，但设备上没走到，具体路径没查清。能保证的是源文件不动、目标目录不留垃圾。
 - **磁盘满没有设备证据**：模拟器 /sdcard 几十 GB，造不出来。只有代码里两道闸（开跑前 <100MB 直接标 `NO_SPACE`、`classify` 认 `ENOSPC`），没有实机验证。
 
+### 5.8 设置持久性的诊断入口（2026-12-07）
+
+书虫报「阅读模式改了不持久」：进程内读回新值、`force-stop` 后回旧值，同一进程里 `autoNextChapter` 却正常。这条落在数据层，先定性再动手。
+
+**判据不看「读回几」，看两样一起对不对**：
+
+| 观察点 | 含义 |
+|---|---|
+| `SNAPSHOT present=true` | DataStore 内存里提交了（`dataStore.edit` 的 block 跑了） |
+| `PB rawContainsKey=true` | key 真写到 `preferences_pb` 的原始字节里了 |
+
+内存提交了、文件里没有 → 才是「没落盘」。
+
+`PrefPersistenceTest`（androidTest）把这两样打出来，另外**两个写入口都覆盖**：测试线程 `edit(blocking = true)`，和 `Dispatchers.Main` 上 `withMutableSnapshot`（书虫 `mode:N` 的写法）。后者是唯一能想到的差异，排除它才算干净。
+
+```
+adb shell am instrument -w -e class com.hippo.ehviewer.prefs.PrefPersistenceTest#dumpState \
+  moe.tarsin.ehviewer.pro.debug.test/androidx.test.runner.AndroidJUnitRunner
+
+adb shell am instrument -w -e class com.hippo.ehviewer.prefs.PrefPersistenceTest#writeReadingModeOnMain \
+  -e value 6 \
+  moe.tarsin.ehviewer.pro.debug.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+**5558 实测（19:25）**：`writeReadingModeOnMain 4` → `present=true value=4 rawContainsKey=true`，pb 496 字节、mtime 更新；下一进程读回 `4`；再写 `6`；`force-stop` 后 `dumpState` 读回 `present=true value=6 rawContainsKey=true`。
+
+结论：**DataStore 的写入与持久化在 5558 上是好的，两种写法都落盘**，`readingMode` 与 `autoNextChapter` 走的是同一条链路（`PrefDelegate.set` → `Settings.edit` → `dataStore.edit`）。所以书虫那条不在数据层，要么是他那台设备的 pb 被还原/判坏过，要么是 `force-stop` 之后读的不是这个文件。
+
+给他复跑时的顺序：先 `run-as ls -la files/datastore/` 看有没有多个 `*.preferences_pb`，再 `dumpState` 看 `present`，最后才看「重启回几」——**先确认读的是同一份文件**。
+
 ---
 
 ## 6. 安全与边界
