@@ -736,7 +736,11 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
     // DSH_SMOKE_ROUTE=picacg-dl-ch2 / -ch1 / -del-ch2 / -single：按话下载（假数据，不联网）。
     // 顺序跑出「只下第 2 话 → 再下第 1 话 → 删第 2 话」的卡片变化；single 是单话本回归。
     LaunchedEffect(route) {
-        if (route !in setOf("picacg-dl-ch2", "picacg-dl-ch1", "picacg-dl-del-ch2", "picacg-single")) {
+        if (route !in setOf(
+                "picacg-dl-ch2", "picacg-dl-ch1", "picacg-dl-del-ch2",
+                "picacg-single", "picacg-single-dl", "picacg-single-read",
+            )
+        ) {
             return@LaunchedEffect
         }
         site = Site.PICACG
@@ -749,7 +753,7 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
         }.getOrNull()
         val galleries = page?.galleries.orEmpty()
         val target = when (route) {
-            "picacg-single" -> galleries.firstOrNull {
+            "picacg-single", "picacg-single-dl", "picacg-single-read" -> galleries.firstOrNull {
                 PicacgFake.numberOf(it.id) in PicacgFake.SINGLE_CHAPTER_NUMBERS
             }
 
@@ -794,6 +798,36 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                     "[smoke] del ch2 chapters=${DownloadStore.chapterPageCounts(Site.PICACG, target.id)}",
                 )
                 screen = Screen.Downloads(Site.PICACG)
+            }
+
+            "picacg-single-dl" -> {
+                // 单话本整本下载后进下载页：卡片应是「1 話 · 12P」
+                DownloadStore.remove(Site.PICACG, target.id)
+                val state = IosDownloader.download(Site.PICACG, SourceId.PICACG, target.id)
+                IosLog.append(
+                    "[smoke] single-dl $state chapters=${DownloadStore.chapterPageCounts(Site.PICACG, target.id)} " +
+                        "total=${DownloadStore.downloadedPageTotal(Site.PICACG, target.id)}",
+                )
+                screen = Screen.Downloads(Site.PICACG)
+            }
+
+            "picacg-single-read" -> {
+                // 读上一条下好的本地 01 话：单话本没有章节行，页码应 1/12
+                val refs = chapterReaderPages(Site.PICACG, target.id, 0)
+                if (refs == null) {
+                    IosLog.append("[smoke] single-read no local pages")
+                    screen = Screen.Downloads(Site.PICACG)
+                } else {
+                    IosLog.append("[smoke] single-read pages=${refs.size}")
+                    screen = Screen.Reader(
+                        site = Site.PICACG,
+                        id = gid,
+                        title = target.title,
+                        pages = refs,
+                        chapterTitles = emptyList(),
+                        token = target.id,
+                    )
+                }
             }
         }
     }

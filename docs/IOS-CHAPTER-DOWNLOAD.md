@@ -75,3 +75,43 @@ dirName = (chapter.index + 1).toString().padStart(2, '0')
 - 同一本同时点两个不同的话，只有最后一个选择生效（一本一任务）；
 - 删到 0 话时卡片整条消失（不是「0 页」），和 Android 一致；
 - 真接口仍未验（需要账号）；假数据的两话本/单话本覆盖了目录与卡片规则。
+
+## 8. 验收证据（run 47752488991，`ALIVE=53 / GONE=0`）
+
+分支 `feat/ios-chdl-evidence`（基于 `dad7b5a` + 两条证据路由 + 一个 main 编译修复）。
+
+| 路由 | 证据 |
+| --- | --- |
+| `picacg-dl-ch2` | 只下第 2 话：下载页 `1 話 · 12P 100%` |
+| `picacg-dl-ch1` | 再下第 1 话：`2 話 · 24P 100%` |
+| `picacg-dl-del-ch2` | 删第 2 话：立刻回 `1 話 · 12P 100%` |
+| `picacg-single` | 单话本详情：`测试本·冬の温泉` 54 页，**没有章节区** |
+| `picacg-single-dl` | 整本下载后：卡片 `1 話 · 12P 100%` |
+| `picacg-single-read` | 读本地：阅读器 `测试本·冬の温泉 (12)`、**1/12** |
+
+落盘（模拟器 Application Support）：
+
+```
+downloads/picacg/000000650000000000000000-测试本·冬の温泉/01/pages.json
+  {"site":"picacg","galleryId":"000000650000000000000000","chapterId":"1",…12 pages}
+downloads/picacg/000000640000000000000000-测试本·図書館の静寂/01/pages.json
+  {"site":"picacg",…,"chapterId":"1",…12 pages}   # 删掉 02 之后只剩 01
+```
+
+日志（`ios-diag.log`）：
+
+```
+[smoke] single download FINISHED chapters={1=12}
+[smoke] single-dl FINISHED chapters={1=12} total=12
+[smoke] single-read pages=12
+```
+
+## 9. 顺带修的 main 编译问题（`c255645`）
+
+`dad7b5a` 在 iOS 上**编不过**：渔夫的换源重搜（43506e5）给 core 的 `ResearchSource` 加了 `PICACG`，
+但 iOS 的 `ui/ResearchSheet.kt` 里 `ResearchSource.toSite()` 的 `when` 没补分支（Kotlin 要求穷尽）。
+修了两处：
+
+- `ResearchSource.toSite()`：`ResearchSource.PICACG -> Site.PICACG`；
+- `Site.toResearchSource()`：`Site.PICACG` 从 `null` 改成 `ResearchSource.PICACG`
+  （否则 iOS 研究页永远不会出现「哔」选项）。
