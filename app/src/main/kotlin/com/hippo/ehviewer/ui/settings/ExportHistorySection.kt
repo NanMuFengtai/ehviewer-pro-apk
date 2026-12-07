@@ -15,6 +15,7 @@ import com.ehviewer.core.export.ExportItemState
 import com.ehviewer.core.export.ExportSnapshot
 import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.R
+import com.hippo.ehviewer.export.ExportFailureGuide
 import com.hippo.ehviewer.export.ExportRunner
 import com.hippo.ehviewer.export.ExportWorker
 import kotlinx.coroutines.launch
@@ -62,9 +63,27 @@ fun ExportHistorySection() {
             summary = buildString {
                 append(target)
                 if (skipped > 0) append(" · 跳过 $skipped")
-                if (failed > 0) append(" · 失败 $failed")
+                if (failed > 0) {
+                    append(" · 失败 $failed")
+                    // 失败原因后面直接跟下一步：磁盘满该清空间、目录没了该重选位置，
+                    // 这几种动作完全不同，不能只写「失败」。
+                    val reasons = items.filter { it.state == ExportItemState.FAILED }
+                        .mapNotNull { it.reason }
+                        .distinct()
+                    if (reasons.isNotEmpty()) {
+                        append("（")
+                        append(reasons.joinToString("；") { ExportFailureGuide.describe(it) })
+                        append("）")
+                    }
+                }
                 append(" · ")
-                append(if (running) "点一下取消".localized() else "点一下重试未完成的".localized())
+                append(
+                    when {
+                        running -> "点一下取消".localized()
+                        done == total && failed == 0 && skipped == 0 -> "全部完成".localized()
+                        else -> "点一下重试未完成的".localized()
+                    },
+                )
             },
         ) {
             scope.launch {
