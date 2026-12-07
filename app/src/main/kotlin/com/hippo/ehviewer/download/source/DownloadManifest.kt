@@ -42,6 +42,13 @@ data class ManifestPage(
     val url: String,
     val headers: Map<String, String> = emptyMap(),
     val ext: String? = null,
+    /**
+     * 落盘字节数（v1 可选字段）。
+     *
+     * 老清单没有这个字段：读的时候 null 就跳过校验，行为与以前一致。
+     * 有它之后，截断的 jpg 不能再被「宽容解码」成灰图当成成功——大小对不上就回网络/出错误页。
+     */
+    val bytes: Long? = null,
 )
 
 /**

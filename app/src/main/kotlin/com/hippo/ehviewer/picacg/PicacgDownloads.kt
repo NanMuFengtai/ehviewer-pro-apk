@@ -117,6 +117,8 @@ object PicacgDownloads {
      */
     suspend fun localDetail(galleryId: String, chapter: String?): SourceGalleryDetail? {
         val store = store(galleryId) ?: return null
+        // 老清单没有字节数：能读到文件大小的补一次（每台设备每个目录一次）
+        withContext(Dispatchers.IO) { store.ensureBytesBackfilled() }
         val chapters = runCatching { store.chapters() }.onFailure {
             AppLog.w(TAG, "localDetail $galleryId: scan failed", it)
         }.getOrDefault(emptyList())
