@@ -43,16 +43,19 @@ import com.ehviewer.core.source.SourceException
 import com.ehviewer.core.source.SourceGalleryDetail
 import com.ehviewer.core.source.SourceId
 import com.ehviewer.core.source.SourceTag
+import com.ehviewer.core.source.picacg.PicacgFake
 import com.ehviewer.core.source.picacg.PicacgId
 import com.hippo.ehviewer.ios.download.DownloadStore
 import com.hippo.ehviewer.ios.download.IosDownloader
 import com.hippo.ehviewer.ios.source.CoreSources
+import com.hippo.ehviewer.ios.source.IosPicacg
 import com.hippo.ehviewer.ios.source.IosRelated
 import com.hippo.ehviewer.ios.source.ListEntry
 import com.hippo.ehviewer.ios.source.ReadProgress
 import com.hippo.ehviewer.ios.source.Site
 import com.hippo.ehviewer.ios.source.groupByNamespace
 import com.hippo.ehviewer.ios.source.userMessage
+import com.hippo.ehviewer.ios.net.IosLog
 import com.hippo.ehviewer.ios.store.LocalFavoritesStore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -75,6 +78,14 @@ fun SourceDetailScreen(
     onTagClick: (String) -> Unit = {},
     onOpenRelated: (Site, Long, String, String) -> Unit = { _, _, _, _ -> },
     autoScrollToRelated: Boolean = false,
+    /**
+     * 冒烟专用（正式包恒 null）：在收藏菜单上做一串确定性动作。
+     *
+     * - `menu`：开菜单；
+     * - `add`：开菜单 → 3.7s 点「加入网络收藏」→ 6.2s 关菜单；
+     * - `unfav-back`：1.5s 移出网络收藏 → 3s 返回（验列表回来要刷新）。
+     */
+    smokeFav: String? = null,
     modifier: Modifier = Modifier,
 ) {
     var detail by remember { mutableStateOf<SourceGalleryDetail?>(null) }
@@ -91,6 +102,96 @@ fun SourceDetailScreen(
         mutableStateOf(LocalFavoritesStore.isFavorite(site, galleryIdText.toLongOrNull() ?: 0L))
     }
     val scope = rememberCoroutineScope()
+
+    // ---------- 收藏两条轴 ----------
+    // 本地收藏 = 这条记录（EhDB 那套，五站共用）；网络收藏 = 站点那边（目前只有哔咔）。
+    // 两条独立的轴，任一条为真按钮就显示「已收藏」。别的源 networkSupported=false，
+    // 这一整块不参与，行为和老版本一致。
+    val networkSupported = sourceId == SourceId.PICACG
+    var netFav by remember(sourceId, galleryIdText) { mutableStateOf(false) }
+    var netBusy by remember { mutableStateOf(false) }
+    var netError by remember { mutableStateOf<String?>(null) }
+    var networkLoggedIn by remember(sourceId) { mutableStateOf(false) }
+    var favMenuOpen by remember { mutableStateOf(false) }
+
+    // 行文案和按钮都吃这两个值，所以菜单关掉后也要能刷出来
+    suspend fun refreshNetworkFav() {
+        if (!networkSupported) return
+        networkLoggedIn = IosPicacg.signedIn()
+        if (!networkLoggedIn) {
+            netFav = false
+            return
+        }
+        netFav = runCatching { IosPicacg.favoriteState(galleryIdText) }
+            .onFailure { IosLog.append("[fav] picacg state failed: ${it.message}") }
+            .getOrDefault(false)
+    }
+
+    fun openFavMenu() {
+        netError = null
+        networkLoggedIn = IosPicacg.signedIn()
+        favMenuOpen = true
+        IosLog.append(
+            "[fav] picacg menu open loggedIn=$networkLoggedIn net=$netFav local=$localFav",
+        )
+    }
+
+    fun toggleNetworkFav(target: Boolean) {
+        if (netBusy) return
+        scope.launch {
+            netBusy = true
+            netError = null
+            runCatching { IosPicacg.setFavorite(galleryIdText, target) }
+                .onSuccess {
+                    netFav = target
+                    IosLog.append("[fav] picacg network=$target id=$galleryIdText")
+                }
+                .onFailure { e ->
+                    // 失败不假装成功：行文案不动，菜单里写明原因
+                    netError = (e as? SourceException)?.userMessage() ?: (e.message ?: e.toString())
+                    IosLog.append("[fav] picacg network failed: $netError")
+                }
+            netBusy = false
+        }
+    }
+
+    LaunchedEffect(sourceId, galleryIdText) { refreshNetworkFav() }
+
+    // 冒烟：在菜单上做一串确定性动作（走的是和点击完全相同的几个函数）
+    LaunchedEffect(smokeFav) {
+        when (smokeFav) {
+            null -> return@LaunchedEffect
+            "menu" -> {
+                delay(1_200)
+                openFavMenu()
+            }
+
+            "add" -> {
+                delay(1_200)
+                openFavMenu()
+                delay(2_500)
+                toggleNetworkFav(true)
+                delay(2_500)
+                favMenuOpen = false
+            }
+
+            // 会话过期：页面已经拿到数据，再把假会话设成未登录，然后开菜单
+            "signedout" -> {
+                delay(2_000)
+                PicacgFake.signedOut = true
+                IosLog.append("[smoke] fav signedOut=true -> open menu")
+                delay(300)
+                openFavMenu()
+            }
+
+            "unfav-back" -> {
+                delay(1_500)
+                toggleNetworkFav(false)
+                delay(1_500)
+                onBack()
+            }
+        }
+    }
 
     LaunchedEffect(sourceId, galleryIdText) {
         loading = true
@@ -124,6 +225,14 @@ fun SourceDetailScreen(
             TopAppBar(
                 title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = { TextButton(onClick = onBack) { Text("返回") } },
+                actions = {
+                    // 哔咔：顶栏也是收藏入口（和 Android 同一位置），点开是两条轴的菜单
+                    if (networkSupported) {
+                        TextButton(onClick = { openFavMenu() }) {
+                            Text(if (localFav || netFav) "已收藏" else "收藏")
+                        }
+                    }
+                },
             )
         },
     ) { padding ->
@@ -340,16 +449,22 @@ fun SourceDetailScreen(
                             val resumeLabel = ReadProgress.resumeLabel(site, resumeId, readCount)
                             androidx.compose.material3.OutlinedButton(
                                 onClick = {
-                                    localFav = LocalFavoritesStore.toggle(
-                                        site = site,
-                                        id = resumeId,
-                                        token = galleryIdText,
-                                        title = title,
-                                        thumb = gallery.cover?.primaryUrl.orEmpty(),
-                                        headers = gallery.cover?.headers.orEmpty(),
-                                    )
+                                    // 哔咔有两条轴，直接切换本地会把「网络收藏」藏起来，
+                                    // 所以这里改成开菜单（和顶栏同一个入口）
+                                    if (networkSupported) {
+                                        openFavMenu()
+                                    } else {
+                                        localFav = LocalFavoritesStore.toggle(
+                                            site = site,
+                                            id = resumeId,
+                                            token = galleryIdText,
+                                            title = title,
+                                            thumb = gallery.cover?.primaryUrl.orEmpty(),
+                                            headers = gallery.cover?.headers.orEmpty(),
+                                        )
+                                    }
                                 },
-                            ) { Text(if (localFav) "已收藏" else "收藏") }
+                            ) { Text(if (localFav || netFav) "已收藏" else "收藏") }
                             Button(
                                 enabled = pageRefs.isNotEmpty(),
                                 onClick = {
@@ -384,6 +499,34 @@ fun SourceDetailScreen(
                 }
             }
         }
+    }
+
+    // 收藏菜单：本地 + 网络两条轴（哔咔才有网络那一条）
+    if (favMenuOpen && networkSupported && gallery != null) {
+        val favId = runCatching { PicacgId.toLongGid(galleryIdText) }.getOrDefault(0L)
+        FavoriteMenu(
+            localFavorited = localFav,
+            networkSupported = true,
+            networkLoggedIn = networkLoggedIn,
+            networkSlot = if (netFav) 0 else null,
+            networkBusy = netBusy,
+            networkError = netError,
+            onDismiss = { favMenuOpen = false },
+            onToggleLocal = {
+                localFav = LocalFavoritesStore.toggle(
+                    site = site,
+                    id = favId,
+                    token = galleryIdText,
+                    title = title,
+                    thumb = gallery?.cover?.primaryUrl.orEmpty(),
+                    headers = gallery?.cover?.headers.orEmpty(),
+                )
+                IosLog.append("[fav] local=$localFav id=$galleryIdText")
+            },
+            onSelectNetworkCategory = {},
+            onRemoveNetwork = { toggleNetworkFav(false) },
+            onToggleNetwork = { toggleNetworkFav(!netFav) },
+        )
     }
 }
 

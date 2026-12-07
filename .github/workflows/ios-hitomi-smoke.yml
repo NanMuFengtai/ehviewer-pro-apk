@@ -198,6 +198,33 @@ jobs:
           shoot multi-chapter-prefetch-tap multi-chapter-prefetch-tap 50
           # 预取完成后退出阅读器：日志应出现 clear reason=退出阅读器
           shoot multi-chapter-prefetch-exit multi-chapter-prefetch-exit 50
+          # 哔咔网络收藏：未登录置灰 / 列表空态 / 列表失败重试 / 列表 3 项
+          shoot picacg-fav-signedout picacg-fav-signedout 45
+          shoot picacg-fav-list-empty picacg-fav-list-empty 45
+          shoot picacg-fav-list-signedout picacg-fav-list-signedout 45
+          shoot picacg-fav-list picacg-fav-list 45
+
+          # 网络收藏的逐步证据：同一进程里连拍（菜单开 → 点加入 → 关菜单）
+          fav_seq() {
+            local route="$1"; shift
+            echo "--- launch route=$route (fav sequence) ---"
+            xcrun simctl terminate "$UDID" moe.tarsin.ehviewer 2>/dev/null || true
+            sleep 1
+            local pid
+            pid=$(launch_route "$route")
+            echo "pid=$pid"
+            while [ $# -gt 1 ]; do
+              local name="$1"; local at="$2"; shift 2
+              sleep "$at"
+              xcrun simctl io "$UDID" screenshot "artifacts/$name.png" || true
+              echo "shot $name $(stat -f%z "artifacts/$name.png" 2>/dev/null || echo 0) bytes"
+            done
+            report_alive "$route" "$pid"
+          }
+          fav_seq picacg-fav-add picacg-fav-menu 3 picacg-fav-added 2 picacg-fav-button 6
+          # 列表 3 项 → 自动进详情取消收藏 → 返回列表应为 2 项
+          fav_seq picacg-fav-refresh picacg-fav-refresh-before 3 picacg-fav-refresh-after 11
+
           # 按话下载：只下第 2 话 → 再下第 1 话 → 删第 2 话 → 单话本
           shoot picacg-dl-ch2 picacg-dl-ch2 90
           shoot picacg-dl-ch1 picacg-dl-ch1 90

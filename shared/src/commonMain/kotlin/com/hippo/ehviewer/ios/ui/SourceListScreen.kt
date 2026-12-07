@@ -327,7 +327,7 @@ private fun PeriodChip(label: String, selected: Boolean, onClick: () -> Unit) {
 
 /** 格子卡片。封面走 [HeaderImage]，因为 hitomi 的缩略图必须有 Referer。 */
 @Composable
-private fun SourceGridCard(item: ListEntry, onClick: () -> Unit) {
+internal fun SourceGridCard(item: ListEntry, onClick: () -> Unit) {
     ElevatedCard(
         onClick = onClick,
         shape = RoundedCornerShape(12.dp),

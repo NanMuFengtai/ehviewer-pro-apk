@@ -41,6 +41,8 @@ fun FavoriteMenu(
     networkSlot: Int?,
     categories: List<String> = emptyList(),
     networkBusy: Boolean = false,
+    /** 网络收藏那一步失败的原因（失败不假装成功，原样显示在菜单里）。 */
+    networkError: String? = null,
     onDismiss: () -> Unit,
     onToggleLocal: () -> Unit,
     onSelectNetworkCategory: (Int) -> Unit,
@@ -96,12 +98,16 @@ fun FavoriteMenu(
                         canToggleSingle -> {
                             val label = if (networkSlot != null) "移出网络收藏" else "加入网络收藏"
                             MenuRow(
-                                text = label,
+                                text = if (networkBusy) "$label…" else label,
                                 enabled = !networkBusy,
                                 onClick = { onToggleNetwork?.invoke() },
                             )
                         }
                     }
+                }
+                // 网络那一步失败了要说清楚，不能只让行文案不动（用户会以为是点空了）
+                if (networkError != null) {
+                    Hint("网络收藏失败：$networkError")
                 }
             }
         },

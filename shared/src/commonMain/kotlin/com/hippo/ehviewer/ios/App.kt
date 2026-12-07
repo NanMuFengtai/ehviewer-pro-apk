@@ -84,6 +84,7 @@ import com.hippo.ehviewer.ios.download.PagesManifest
 import com.hippo.ehviewer.ios.net.IosLog
 import com.hippo.ehviewer.ios.source.AuthedPicacgHttp
 import com.hippo.ehviewer.ios.source.CoreSources
+import com.hippo.ehviewer.ios.source.IosPicacg
 import com.hippo.ehviewer.ios.source.IosPicacgCredentialStore
 import com.hippo.ehviewer.ios.source.coreSourceId
 import com.hippo.ehviewer.ios.source.NhentaiApi
@@ -105,6 +106,7 @@ import com.hippo.ehviewer.ios.ui.LocalFavoritesScreen
 import com.hippo.ehviewer.ios.ui.NextChapterPrefetch
 import com.hippo.ehviewer.ios.ui.LoginScreen
 import com.hippo.ehviewer.ios.ui.PageRef
+import com.hippo.ehviewer.ios.ui.PicacgFavoritesScreen
 import com.hippo.ehviewer.ios.ui.ReaderPrefs
 import com.hippo.ehviewer.ios.ui.TapInvert
 import com.hippo.ehviewer.ios.ui.ReaderScreen
@@ -144,6 +146,9 @@ sealed interface Screen {
 
     /** 本地收藏。按当前站点隔离，和 Android 的本地收藏一致。 */
     data class LocalFavorites(val site: Site) : Screen
+
+    /** 网络收藏（站点账号那边）。目前只有哔咔有。 */
+    data class NetworkFavorites(val site: Site) : Screen
 
     /** 下载页。五站共用、按当前站点隔离。 */
     data class Downloads(val site: Site) : Screen
@@ -199,6 +204,8 @@ private fun navItemsOf(site: Site): List<NavEntry> = when (site) {
     Site.PICACG -> listOf(
         NavEntry("主页", Icons.Default.Home),
         NavEntry("热门", Icons.Default.Whatshot),
+        // 哔咔的网络收藏（站点那边），和下面「本地收藏」是两条独立的轴
+        NavEntry("网络收藏", Icons.Default.Favorite),
         NavEntry("本地收藏", Icons.Default.FavoriteBorder),
         NavEntry("下载", Icons.Default.Download),
         NavEntry("历史", Icons.Default.History),
@@ -866,6 +873,57 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
         }
     }
 
+    // DSH_SMOKE_ROUTE=picacg-fav*：哔咔网络收藏（假数据，不联网）。
+    // 同一进程内预设收藏，再打开详情/列表，判据是菜单行文案和列表条数。
+    LaunchedEffect(route) {
+        if (route == null || !route.startsWith("picacg-fav")) return@LaunchedEffect
+        site = Site.PICACG
+        navIndex = 0
+        // 列表的未登录那条要「一进来就失败」：假会话直接设成未登录。
+        // 菜单的未登录那条相反——先正常进详情，再由 smokeFav="signedout" 翻开关，
+        // 否则连详情都拉不下来（假数据未登录时 comics/* 也回 1005）。
+        PicacgFake.signedOut = route == "picacg-fav-list-signedout"
+        PicacgFake.resetFavorites()
+
+        // 列表页的两条（空态 / 失败）不需要先把书拉出来，直接进页面
+        if (route == "picacg-fav-list-empty" || route == "picacg-fav-list-signedout") {
+            IosLog.append("[smoke] fav list route=$route signedOut=${PicacgFake.signedOut}")
+            screen = Screen.NetworkFavorites(Site.PICACG)
+            return@LaunchedEffect
+        }
+
+        val page = runCatching {
+            CoreSources.list(
+                SourceId.PICACG,
+                SourceQuery(mode = QueryMode.LATEST, page = 0, pageSize = 20),
+            )
+        }.getOrNull()
+        val galleries = page?.galleries.orEmpty()
+
+        when (route) {
+            "picacg-fav-menu", "picacg-fav-add", "picacg-fav-signedout" -> {
+                val first = galleries.firstOrNull()
+                if (first == null) {
+                    IosLog.append("[smoke] fav detail failed route=$route")
+                    return@LaunchedEffect
+                }
+                val gid = runCatching { PicacgId.toLongGid(first.id) }.getOrDefault(0L)
+                screen = Screen.Detail(Site.PICACG, gid, first.id, first.title)
+            }
+
+            else -> {
+                // 预置 3 本收藏：走的就是菜单里「加入网络收藏」那条 core 接口
+                var added = 0
+                galleries.take(3).forEach { g ->
+                    runCatching { IosPicacg.setFavorite(g.id, true) }
+                        .onSuccess { added++; IosLog.append("[smoke] fav preset ${g.id}") }
+                }
+                IosLog.append("[smoke] fav preset done n=$added route=$route")
+                screen = Screen.NetworkFavorites(Site.PICACG)
+            }
+        }
+    }
+
     // DSH_SMOKE_ROUTE=eh-fav*：E 站网络收藏夹（假传输，不联网）
     // eh-fav 验三种请求形状；eh-fav-guest 验未登录禁用；eh-fav-nh 验 nhentai 单行开关
     LaunchedEffect(route) {
@@ -1003,6 +1061,15 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                     detailParent = s
                     screen = Screen.Detail(si, id, token, title)
                 },
+                smokeFav = when (route) {
+                    "picacg-fav-menu" -> "menu"
+                    // 先正常进详情，再由 smoke 翻 signedOut 开关，验「会话过期后菜单置灰」
+                    "picacg-fav-signedout" -> "signedout"
+                    "picacg-fav-add" -> "add"
+                    // 从网络收藏列表点进详情再取消：只有这一条走「取消 + 返回」
+                    "picacg-fav-refresh" -> if (detailParent is Screen.NetworkFavorites) "unfav-back" else null
+                    else -> null
+                },
                 autoScrollToRelated = route == "hitomi-related" || route == "htmanga-related" ||
                     route == "picacg-related" ||
                     route == "hitomi-resume" || route == "hitomi-fav" || route == "hitomi-unfav" ||
@@ -1102,6 +1169,21 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
             modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
         )
 
+        is Screen.NetworkFavorites -> PicacgFavoritesScreen(
+            // 返回主列表时把抽屉选中项归位，否则高亮还停在「网络收藏」而内容是主页
+            onBack = {
+                navIndex = 0
+                screen = Screen.Main
+            },
+            onOpenDetail = { si, id, token, title ->
+                // 从网络收藏进详情：返回要回这一页，而且回来要刷新（列表页重新组合会重拉）
+                detailParent = s
+                screen = Screen.Detail(si, id, token, title)
+            },
+            smokeOpenFirstAfterMs = if (route == "picacg-fav-refresh") 4_000L else null,
+            modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
+        )
+
         is Screen.LocalFavorites -> LocalFavoritesScreen(
             site = s.site,
             onBack = { screen = Screen.Main },
@@ -1167,6 +1249,7 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                                 when (label) {
                                     "历史" -> screen = Screen.History
                                     "设置" -> screen = Screen.Settings
+                                    "网络收藏" -> screen = Screen.NetworkFavorites(site)
                                     "本地收藏" -> screen = Screen.LocalFavorites(site)
                                     "下载" -> screen = Screen.Downloads(site)
                                     else -> navIndex = index
