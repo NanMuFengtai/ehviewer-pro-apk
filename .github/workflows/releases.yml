@@ -41,12 +41,34 @@ jobs:
       sha: ${{ steps.plan.outputs.sha }}
       publish: ${{ steps.plan.outputs.publish }}
       build: ${{ steps.plan.outputs.build }}
+      mode: ${{ steps.sign.outputs.mode }}
+      diagnostics: ${{ steps.sign.outputs.diagnostics }}
     steps:
       - uses: actions/checkout@v6
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      # 有没有原版签名决定走哪条链路：有 → 正式包（证书必须是原版）；
+      # 没有 → 预览包（debug 签名、标题带 preview、明确写「不能覆盖原版安装」）。
+      # 这条只看仓库里配了什么，不做任何判断性的猜测，日志里会打出实际用了哪种。
+      - name: Detect signing material
+        id: sign
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          PUBLIC_KEY: ${{ vars.DIAGNOSTICS_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$KEYSTORE" ]]; then mode=signed; else mode=preview; fi
+          if [[ -n "$PUBLIC_KEY" ]]; then diagnostics=true; else diagnostics=false; fi
+          echo "signing mode = $mode (keystore ${KEYSTORE:+present}${KEYSTORE:-missing}), encrypted diagnostics = $diagnostics"
+          if [[ "$mode" == preview ]]; then
+            echo "::warning::ANDROID_KEYSTORE_BASE64 is missing; this run publishes a PREVIEW package signed with the debug key. It cannot upgrade over an original installation."
+          fi
+          if [[ "$diagnostics" == false ]]; then
+            echo "::warning::DIAGNOSTICS_PUBLIC_KEY is missing; skipping encrypted diagnostics."
+          fi
+          printf 'mode=%s\ndiagnostics=%s\n' "$mode" "$diagnostics" >> "$GITHUB_OUTPUT"
       - name: Validate source, CI and version
         id: plan
         env:
@@ -110,7 +132,7 @@ jobs:
 
   build:
     needs: prepare
-    if: needs.prepare.outputs.build == 'true'
+    if: needs.prepare.outputs.build == 'true' && needs.prepare.outputs.mode == 'signed'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -132,15 +154,22 @@ jobs:
           PUBLIC_KEY: ${{ vars.DIAGNOSTICS_PUBLIC_KEY }}
         run: |
           set -euo pipefail
-          [[ -n "$KEYSTORE_BASE64" && -n "$PUBLIC_KEY" ]] || {
-            echo "::error::Original signing key and diagnostics encryption public key must be configured."; exit 1;
+          # 这条链路只在 mode=signed 时才会跑到；诊断公钥是可选的（缺了就跳过加密诊断）。
+          [[ -n "$KEYSTORE_BASE64" ]] || {
+            echo "::error::Signed release requires ANDROID_KEYSTORE_BASE64."; exit 1;
           }
           EHVIEWER_KEYSTORE="$RUNNER_TEMP/signing/androidkey.jks"
           printf 'EHVIEWER_KEYSTORE=%s\n' "$EHVIEWER_KEYSTORE" >> "$GITHUB_ENV"
           umask 077
           mkdir -p "$RUNNER_TEMP/signing"
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$EHVIEWER_KEYSTORE"
-          printf '%s\n' "$PUBLIC_KEY" > "$RUNNER_TEMP/diagnostics-public.pem"
+          echo "SIGNING: original keystore restored (signed release)."
+          if [[ -n "$PUBLIC_KEY" ]]; then
+            printf '%s\n' "$PUBLIC_KEY" > "$RUNNER_TEMP/diagnostics-public.pem"
+            echo "DIAGNOSTICS: public key present, encrypted diagnostics enabled."
+          else
+            echo "::warning::DIAGNOSTICS_PUBLIC_KEY is missing; skipping encrypted diagnostics."
+          fi
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -170,11 +199,14 @@ jobs:
         run: |
           ./gradlew -p tools/verification check installDist --console=plain --no-daemon
           git status --porcelain --untracked-files=all
-      - name: Verify matrix APK and encrypt its diagnostics
+      - name: Verify matrix APK
         run: |
           tools/verification/build/install/verification/bin/verification prepare-release --tag "$RELEASE_TAG" --abi "$RELEASE_ABI" \
             --sdk "$ANDROID_HOME" --output release-output/apks \
             --private-dir "$RUNNER_TEMP/private-release" --retention-days 90
+      - name: Encrypt matrix diagnostics
+        if: needs.prepare.outputs.diagnostics == 'true'
+        run: |
           tools/verification/build/install/verification/bin/verification encrypt-diagnostics \
             --private-dir "$RUNNER_TEMP/private-release/${RELEASE_TAG#v}-$(git rev-parse HEAD)" \
             --public-key "$RUNNER_TEMP/diagnostics-public.pem" --output release-output/diagnostics.enc
@@ -182,12 +214,14 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: release-part-${{ matrix.abi }}
+          # diagnostics.enc 在没配公钥时不存在，所以这里用 warn 收集；
+          # APK 一个都不能少由 combine-release 那边的 checksum/数量校验兜住。
           path: |
             release-output/apks/*.apk
             release-output/output-metadata.json
             release-output/release-manifest.json
             release-output/diagnostics.enc
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 90
           overwrite: true
       - name: Clean runner signing material and plaintext diagnostics
@@ -196,6 +230,7 @@ jobs:
 
   package:
     needs: [prepare, build]
+    if: needs.prepare.outputs.mode == 'signed'
     runs-on: ubuntu-latest
     env:
       RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
@@ -227,6 +262,7 @@ jobs:
           tools/verification/build/install/verification/bin/verification combine-release \
             --parts release-output/parts --sdk "$ANDROID_HOME" --tag "$RELEASE_TAG" --output release-output/apks
       - name: Retain encrypted diagnostics before publication
+        if: needs.prepare.outputs.diagnostics == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: diagnostics-${{ env.RELEASE_TAG }}-${{ needs.prepare.outputs.sha }}
@@ -253,7 +289,7 @@ jobs:
 
   publish:
     needs: [prepare, package]
-    if: needs.prepare.outputs.publish == 'true'
+    if: needs.prepare.outputs.publish == 'true' && needs.prepare.outputs.mode == 'signed'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -347,3 +383,115 @@ jobs:
           printf '%s\n' "$expected" | diff -u - published-assets || exit 1
           verify_tag
           gh release edit "$RELEASE_TAG" --draft=false --latest
+
+  # 预览链：仓库没配原版签名时走这条，让包流不断。
+  #
+  # 和正式链的区别只有签名与验收口径：这里用「不带 -Prelease 的 assembleRelease」——
+  # 那条路本来就是 debug 签名 + versionName 带 -SNAPSHOT（CI 的快照包用的也是它），
+  # 所以包能装、能测，但**不能覆盖安装原版**。release 标题带 preview、正文第一行就说清这一点。
+  # 配好 ANDROID_KEYSTORE_BASE64 以后，同一提交的下一次运行会自动走正式链，这条不会被触发。
+  preview-build:
+    needs: prepare
+    if: needs.prepare.outputs.build == 'true' && needs.prepare.outputs.mode == 'preview'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [arm64-v8a, armeabi-v7a, x86_64, universal]
+    env:
+      RELEASE_ABI: ${{ matrix.abi }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version-file: .java-version
+      - name: Native prerequisites
+        run: sudo apt-get update && sudo apt-get install -y autoconf automake pkg-config
+      - name: Rust toolchain
+        run: rustup show active-toolchain
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/rust
+          save-if: "false"
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          validate-wrappers: true
+          cache-read-only: true
+      - name: Build debug-signed preview APK
+        run: |
+          set -euo pipefail
+          echo "SIGNING: preview (debug key; no ANDROID_KEYSTORE_BASE64 configured)"
+          ./gradlew :app:assembleRelease -PreleaseAbi="$RELEASE_ABI" --console=plain --no-daemon
+          ./gradlew -p tools/verification check installDist --console=plain --no-daemon
+          tools/verification/build/install/verification/bin/verification apks \
+            app/build/outputs/apk/release --sdk "$ANDROID_HOME" --test-signing --abi "$RELEASE_ABI"
+      - name: Retain preview APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: preview-part-${{ matrix.abi }}
+          path: |
+            app/build/outputs/apk/release/*.apk
+            app/build/outputs/apk/release/output-metadata.json
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true
+
+  publish-preview:
+    needs: [prepare, preview-build]
+    if: needs.prepare.outputs.publish == 'true' && needs.prepare.outputs.mode == 'preview'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_TAG: ${{ needs.prepare.outputs.tag }}-preview
+      SOURCE_SHA: ${{ needs.prepare.outputs.sha }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: preview-part-*
+          path: parts
+      - name: Publish preview release with four APKs
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=${RELEASE_TAG%-preview}; version=${version#v}
+          mkdir -p apks
+          for dir in parts/preview-part-*; do
+            abi=${dir##*preview-part-}
+            apk=$(find "$dir" -name '*.apk' | head -1)
+            [[ -n "$apk" ]] || { echo "::error::Missing preview APK for $abi"; exit 1; }
+            cp "$apk" "apks/EhViewer-${version}-${abi}.apk"
+          done
+          expected=$(printf 'EhViewer-%s-%s.apk\n' "$version" arm64-v8a "$version" armeabi-v7a "$version" universal "$version" x86_64 | sort)
+          actual=$(find apks -type f | sed 's,^.*/,,' | sort)
+          [[ "$actual" == "$expected" ]] || { echo "::error::Expected exactly four preview APKs."; echo "$actual"; exit 1; }
+
+          notes=$(cat <<NOTES
+          > **预览包（preview）**：用 debug 密钥签名，**不能覆盖安装原版很太之家**，只能全新安装（或先卸载原版）。
+          > 原因是仓库还没配原版签名密钥（`ANDROID_KEYSTORE_BASE64`）。配好之后，新提交的下一次发布会自动改走正式签名。
+
+          - 版本：\`v${version}\`（APK 内 versionName 为 \`${version}-SNAPSHOT\`）
+          - 来源提交：\`${SOURCE_SHA}\`
+          - 四个 ABI：arm64-v8a / armeabi-v7a / x86_64 / universal
+          NOTES
+          )
+
+          if gh release view "$RELEASE_TAG" > /dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" apks/*.apk --clobber
+          else
+            gh release create "$RELEASE_TAG" apks/*.apk \
+              --target "$SOURCE_SHA" --title "$RELEASE_TAG · preview" --notes "$notes"
+          fi
+
+          gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' | sort > published-assets
+          printf '%s\n' "$expected" | diff -u - published-assets || exit 1
+          gh api "repos/$GH_REPO/git/ref/tags/$RELEASE_TAG" > /dev/null
+          echo "PREVIEW PUBLISHED: $RELEASE_TAG with 4 APKs (debug signing)"
