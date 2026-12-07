@@ -1,0 +1,94 @@
+name: Sync E2E
+
+# 同步的端到端回归（tools/sync-e2e.sh）。
+#
+# 只在同步相关代码变动时跑，不跟着每次 push 全跑：
+#   core/data/**                                    同步引擎、WebDAV 客户端、DAO
+#   app/src/main/kotlin/com/hippo/ehviewer/sync/**   app 侧的 SyncSource/Sink、日志存储
+#   app/src/androidTest/kotlin/com/hippo/ehviewer/sync/**  SyncHarnessTest 本身
+#   tools/sync-e2e.sh / tools/webdav-test-server/**  脚本和测试服务
+#
+# 目前是**观察期**：`continue-on-error: true`，失败只报警不阻断合并。
+# 跑两三周稳定之后再把这行删掉改成阻断（码匠 2026-12-08 定的口径）。
+#
+# 只跑单机：CI 起一台模拟器，S03/S04/S05/S09 那四个双机场景会自己 SKIP。
+
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'core/data/**'
+      - 'app/src/main/kotlin/com/hippo/ehviewer/sync/**'
+      - 'app/src/androidTest/kotlin/com/hippo/ehviewer/sync/**'
+      - 'tools/sync-e2e.sh'
+      - 'tools/webdav-test-server/**'
+      - '.github/workflows/sync-e2e.yml'
+  pull_request:
+    paths:
+      - 'core/data/**'
+      - 'app/src/main/kotlin/com/hippo/ehviewer/sync/**'
+      - 'app/src/androidTest/kotlin/com/hippo/ehviewer/sync/**'
+      - 'tools/sync-e2e.sh'
+      - 'tools/webdav-test-server/**'
+      - '.github/workflows/sync-e2e.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-e2e-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    name: 同步 12 场景
+    runs-on: ubuntu-latest
+    # 观察期：失败不阻断
+    continue-on-error: true
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version-file: .java-version
+
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          validate-wrappers: true
+          cache-read-only: ${{ github.event_name == 'pull_request' || github.ref != 'refs/heads/main' }}
+
+      - name: 构建 debug 与 androidTest 包
+        run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --console=plain --no-daemon
+
+      - name: 起模拟器跑端到端
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: default
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: >-
+            -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+            -camera-back none -camera-front none
+          script: |
+            set -euo pipefail
+            chmod +x tools/sync-e2e.sh
+            # 脚本默认的 ADB 是 Windows 路径；CI 上走 PATH 里的 adb。
+            ADB=adb bash tools/sync-e2e.sh --device-a emulator-5554
+
+      - name: 失败时留下日志
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sync-e2e-logs
+          path: |
+            /tmp/e2e-*.log
+            /tmp/sync-e2e-server.log
+          if-no-files-found: ignore
+          retention-days: 7
