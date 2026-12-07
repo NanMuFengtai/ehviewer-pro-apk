@@ -455,3 +455,46 @@ sqlite3 eh.db "INSERT INTO DOWNLOAD_LABELS VALUES ('默认',0,1); UPDATE DOWNLOA
 - 下载页：状态、进度、暂停/继续/删除（删文件与保留文件两种）
 - 盘占用：设置里显示与实际 `du` 对得上
 - 回归：E 站下载全链路（单本、批量、暂停续传、导出）行为不变
+
+---
+
+## 12. 下载页多选态与抽屉徽标的日志判据（2026-12-08，`feat/picacg-download`）
+
+质检在设备上找不到多选态，结论是**网格视图那条路根本没接线**：`GalleryInfoGridItem`
+的长按写的是 `navToDetail`，所以长按只会进详情；列表视图那条路其实通着，
+但两套布局只通一套 = 用户看起来就是「没有多选」。批量导出、批量删除、批量暂停全指望它。
+
+修法是把选择状态从十来处 lambdas 里抽成一个不可变状态机：
+
+```kotlin
+data class DownloadSelectionState(val selected: Set<Long> = emptySet()) {
+    val active; val count
+    fun contains(gid); fun select(gid); fun toggle(gid); fun selectAll(gids); fun exit(); fun retain(gids)
+}
+```
+
+- 选中项只存 gid，要 `DownloadInfo` 时从当前列表取（`selectedInfos()`）：
+  切换标签后 `retain(当前列表)` 会把看不见的选中项摘掉，否则批量删除会删到用户看不见的书；
+- **两套布局共用同一份状态**：网格长按进选择态、选择态里点击切换、缩略图点击也切换
+  （以前点缩略图一律进详情，选择态下「点了没反应」又是一个死入口）；
+- 顶栏 `title` 换成「已选 N」，右侧固定放 全选 / 退出 / 导出（不看 FAB 展开列的脸色）；
+- FAB 在选择态下换成批量操作：全选、开始、暂停、删除、导出、移动标签（原有逻辑保留，只是接到新状态机）。
+
+单测 `DownloadSelectionStateTest` 9 条：长按幂等、再点取消、取消到空自动退出、全选只选看得见的、
+空列表全选等于没选、退出清空、切过滤丢掉看不见的、全都还在时不动、长按→点→撤回整轮。
+
+### 抽屉徽标的日志判据
+
+「N 下载中」那一两秒经常抓不到截图（下载太快），所以徽标每次重算都打一行，
+判据只看日志，不再抢截图：
+
+```
+DRAWER-BADGE: site=picacg text=1 下载中 active=1 total=3
+DRAWER-BADGE: site=picacg text=3 active=0 total=3       # 下完回到总数
+DRAWER-BADGE: site=picacg text=null active=0 total=0    # 全删掉：徽标不显示
+DRAWER-BADGE: site=eh text=null active=- total=- reason=未初始化
+```
+
+```bash
+adb logcat -s DRAWER-BADGE
+```

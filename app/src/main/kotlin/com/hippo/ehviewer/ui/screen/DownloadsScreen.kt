@@ -32,6 +32,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.automirrored.filled.ViewList
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Download
@@ -68,7 +70,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -168,8 +169,9 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
 
     var fabExpanded by remember { mutableStateOf(false) }
     var fabHidden by remember { mutableStateOf(false) }
-    val checkedInfoMap = remember { mutableStateMapOf<Long, DownloadInfo>() }
-    val selectMode by rememberUpdatedState(checkedInfoMap.isNotEmpty())
+    // 多选态：只存 gid（要 DownloadInfo 时从当前列表里取），两套布局共用同一份状态
+    var selection by remember { mutableStateOf(DownloadSelectionState()) }
+    val selectMode = selection.active
     val exportContext = LocalContext.current
     // 在组合期就把文案取出来：在 composable 作用域里通过 LocalContext 读资源会被
     // lint（LocalContextGetResourceValueCall）判为配置变化时可能过期。
@@ -273,6 +275,13 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
         remember { mutableStateListOf() }
     }
 
+    // 选中项只记 gid，取 DownloadInfo 永远以当前列表为准：过滤条件一变，
+    // 就不会剩下一堆「已选 3、只看得见 1 本」的幽灵选中（批量删除会删到看不见的书）
+    fun selectedInfos(): List<DownloadInfo> = list.filter { selection.contains(it.gid) }
+    LaunchedEffect(filterState, list.size) {
+        selection = if (list.isEmpty()) selection.exit() else selection.retain(list.map { it.gid })
+    }
+
     val newLabel = stringResource(R.string.new_label_title)
     val renameLabel = stringResource(R.string.rename_label_title)
     val labelsStr = stringResource(R.string.download_labels)
@@ -338,10 +347,11 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
             colors = topBarOnDrawerColor(),
             actions = {
                 // 多选态兜底：FAB 展开列在小屏/手势冲突下可能点不中，顶栏给一个固定的导出入口
-                if (checkedInfoMap.isNotEmpty()) {
+                if (selectMode) {
                     IconButton(
                         onClick = {
-                            val infoList = checkedInfoMap.takeAndClear()
+                            val infoList = selectedInfos()
+                            selection = selection.exit()
                             com.hippo.ehviewer.util.AppLog.i("EXPORT_DIAG", "topbar export onClick got=${infoList.size}")
                             if (infoList.isNotEmpty()) {
                                 launch {
@@ -590,9 +600,10 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
         onExpandedChange = {
             searchBarExpanded = it
             fabHidden = it
-            if (it) checkedInfoMap.clear()
+            if (it) selection = selection.exit()
         },
-        title = title,
+        // 多选态顶栏直接写「已选 N」，不再显示「下载 · 全部」——否则用户不知道自己在选什么
+        title = if (selectMode) "已选 ${selection.count}" else title,
         searchFieldHint = hint,
         searchFieldState = searchFieldState,
         suggestionProvider = { query ->
@@ -609,9 +620,22 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
             val sideSheetState = LocalSideSheetState.current
             if (selectMode) {
                 // 多选态固定入口：不依赖 FAB 展开列，点一下就能导出
+                // 选择态：已选数量 + 全选 + 退出 + 导出，四个都在顶栏，
+                // 不依赖 FAB 展开列（小屏上展开列会和小横条手势打架）
                 IconButton(
                     onClick = {
-                        val infoList = checkedInfoMap.takeAndClear()
+                        selection = selection.selectAll(list.map { it.gid })
+                    },
+                ) {
+                    Icon(imageVector = Icons.Default.DoneAll, contentDescription = "全选")
+                }
+                IconButton(onClick = { selection = selection.exit() }) {
+                    Icon(imageVector = Icons.Default.Close, contentDescription = "退出选择")
+                }
+                IconButton(
+                    onClick = {
+                        val infoList = selectedInfos()
+                        selection = selection.exit()
                         if (infoList.isNotEmpty()) {
                             launch { runCatching { exportSelected(infoList.toList()) } }
                         }
@@ -716,14 +740,42 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
                     horizontalArrangement = Arrangement.spacedBy(gridInterval),
                 ) {
                     items(list, key = { it.gid }) { info ->
-                        GalleryInfoGridItem(
-                            onClick = ::onItemClick.partially1(info),
-                            onLongClick = { navToDetail(info.galleryInfo) },
-                            info = info,
-                            modifier = Modifier.thenIf(animateItems) { animateItem() },
-                            showLanguage = false,
-                            showProgress = showProgress,
-                        )
+                        // 网格视图原来长按直接进详情，批量操作在这套布局下完全没有入口。
+                        // 现在长按 = 进选择态（和列表视图一致），选中态有勾选遮罩
+                        Box(modifier = Modifier.thenIf(animateItems) { animateItem() }) {
+                            GalleryInfoGridItem(
+                                onClick = {
+                                    if (selectMode) {
+                                        selection = selection.toggle(info.gid)
+                                    } else {
+                                        onItemClick(info)
+                                    }
+                                },
+                                onLongClick = {
+                                    if (selectMode) {
+                                        selection = selection.toggle(info.gid)
+                                    } else {
+                                        selection = selection.select(info.gid)
+                                    }
+                                },
+                                info = info,
+                                showLanguage = false,
+                                showProgress = showProgress,
+                            )
+                            if (selection.contains(info.gid)) {
+                                Box(
+                                    modifier = Modifier
+                                        .matchParentSize()
+                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                                )
+                                Icon(
+                                    imageVector = Icons.Default.CheckCircle,
+                                    contentDescription = "已选中",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.align(Alignment.TopStart).padding(6.dp),
+                                )
+                            }
+                        }
                     }
                 }
             } else {
@@ -733,7 +785,7 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
                     verticalArrangement = Arrangement.spacedBy(dimensionResource(com.hippo.ehviewer.R.dimen.gallery_list_interval)),
                 ) {
                     items(list, key = { it.gid }) { info ->
-                        val checked = info.gid in checkedInfoMap
+                        val checked = selection.contains(info.gid)
                         CheckableItem(
                             checked = checked,
                             modifier = Modifier.thenIf(animateItems) { animateItem() },
@@ -741,20 +793,22 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
                             DownloadCard(
                                 onClick = {
                                     if (selectMode) {
-                                        if (checked) {
-                                            checkedInfoMap.remove(info.gid)
-                                        } else {
-                                            checkedInfoMap[info.gid] = info
-                                        }
+                                        selection = selection.toggle(info.gid)
                                     } else {
                                         onItemClick(info)
                                     }
                                 },
                                 onThumbClick = {
-                                    navToDetail(info.galleryInfo)
+                                    // 选择态里点缩略图也是切换选中：否则「点了没反应」会被当成又一个死入口
+                                    if (selectMode) {
+                                        selection = selection.toggle(info.gid)
+                                    } else {
+                                        navToDetail(info.galleryInfo)
+                                    }
                                 },
                                 onLongClick = {
-                                    checkedInfoMap[info.gid] = info
+                                    // 选择态里长按等价于点一下：不能出现「长按明明按在卡上却什么都不变」
+                                    selection = if (selectMode) selection.toggle(info.gid) else selection.select(info.gid)
                                 },
                                 onStart = {
                                     DownloadService.startDownload(info.galleryInfo)
@@ -815,7 +869,7 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
         expanded = fabExpanded || selectMode,
         onExpandChanged = {
             fabExpanded = it
-            checkedInfoMap.clear()
+            selection = selection.exit()
         },
         autoCancel = !selectMode,
     ) {
@@ -854,25 +908,28 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
             }
         } else {
             onClick(Icons.Default.DoneAll, autoClose = false) {
-                val info = list.associateBy { it.gid }
-                checkedInfoMap.putAll(info)
+                selection = selection.selectAll(list.map { it.gid })
             }
             onClick(Icons.Default.PlayArrow) {
-                val gidList = checkedInfoMap.takeAndClear().mapToLongArray(DownloadInfo::gid)
+                val gidList = selection.selected.toLongArray()
+                selection = selection.exit()
                 DownloadService.startRangeDownload(gidList)
             }
             onClick(Icons.Default.Pause) {
-                val gidList = checkedInfoMap.takeAndClear().mapToLongArray(DownloadInfo::gid)
+                val gidList = selection.selected.toLongArray()
+                selection = selection.exit()
                 DownloadManager.stopRangeDownload(gidList)
             }
             onClick(Icons.Default.Delete) {
-                val infoList = checkedInfoMap.takeAndClear()
+                val infoList = selectedInfos()
+                selection = selection.exit()
                 confirmRemoveDownloadRange(infoList)
                 list.removeAll(infoList)
             }
             onClick(Icons.Default.Save) {
-                com.hippo.ehviewer.util.AppLog.i("EXPORT_DIAG", "save fab onClick, selected=${checkedInfoMap.size} gids=${checkedInfoMap.keys}")
-                val infoList = checkedInfoMap.takeAndClear()
+                com.hippo.ehviewer.util.AppLog.i("EXPORT_DIAG", "save fab onClick, selected=${selection.count} gids=${selection.selected}")
+                val infoList = selectedInfos()
+                selection = selection.exit()
                 com.hippo.ehviewer.util.AppLog.i("EXPORT_DIAG", "after takeAndClear got=${infoList.size}")
                 if (infoList.isNotEmpty()) {
                     runCatching {
@@ -881,7 +938,8 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
                 }
             }
             onClick(Icons.AutoMirrored.Default.DriveFileMove) {
-                val infoList = checkedInfoMap.takeAndClear()
+                val infoList = selectedInfos()
+                selection = selection.exit()
                 val toLabel = showMoveDownloadLabelList(infoList)
                 with(filterState) {
                     if (label != "" && label != toLabel) {
