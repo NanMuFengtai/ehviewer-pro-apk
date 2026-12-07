@@ -104,7 +104,9 @@ fun DownloadCard(
         val archiving = DownloadManager.updatedDownloadInfo(info) { archiving }
         // 多话本：章节信息从各话目录的 pages.json 读（纯本地，断网/飞行模式也显示）。
         // 单话源的清单在书名目录根上、没有话目录，这里给 null，卡片保持原来的「6P」。
-        val chapterSummary by produceState<DownloadChapterSummary?>(null, info.site, info.gid, info.dirname, info.state) {
+        // 页数会随「删掉某一话」这种外部改动变化：从 notifyFlow 读，变化时连带重扫章节
+        val pagesNow = DownloadManager.updatedDownloadInfo(info) { pages }
+        val chapterSummary by produceState<DownloadChapterSummary?>(null, info.site, info.gid, info.dirname, info.state, pagesNow) {
             value = runCatching { DownloadChapters.of(info) }.getOrNull()
         }
         var showChapterList by remember { mutableStateOf(false) }
@@ -130,7 +132,7 @@ fun DownloadCard(
                             val readProgress by remember { EhDB.getReadProgressFlow(info.site, info.gid) }.collectAsState(0)
                             if (readProgress > 0) "${readProgress + 1}/${info.pages}P" else "${info.pages}P"
                         } else {
-                            "${info.pages}P"
+                            "${pagesNow}P"
                         }
                         // 多话本多给一眼「几話」，每话页数点这个位置看
                         chapterSummary?.let { "${it.chapterCount} 話 · $pageText" } ?: pageText

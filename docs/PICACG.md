@@ -451,9 +451,33 @@ runner 整本失败后会重新 `plan()` 一次（PLAN_REFRESH），清早了那
 
 删除某一话时也把剩余页数写回 `GALLERIES.PAGES`，否则卡片还显示删之前的数。
 
+### 删掉一话之后卡片怎么变（2026-12-07 补）
+
+删完一话立刻刷新，不等下一次任务：`PicacgDownloads.deleteChapter` 走
+`DownloadManager.refreshPageTotal(site, gid)`，也就是任务结束那一条路——
+改 `info.pages` → 写 `GALLERIES.PAGES` → `notifyFlow` 通知。卡片那边
+`pagesNow = updatedDownloadInfo(info) { pages }` 从同一个 flow 读，页数一变，
+`produceState` 的 key 跟着变、章节摘要重扫。
+
+设备实录（5556，两话本）：下载两话 → 卡片 `2 話 · 24P`；在详情页删掉第 2 话 →
+回到下载页就是 `1 話 · 12P`，没重启、没等任务。
+
+处置规则抽成了纯函数 `picacgChapterDeleteOutcome(leftChapters)`：
+
+| 剩余话数 | 结果 |
+|---|---|
+| ≥ 1 | 重算整本页数写回并刷新卡片 |
+| 0（含扫描失败拿到 -1） | **整条下载记录撤掉**（`deleteDownload(..., deleteFiles = true)`） |
+
+不留「0 页的空记录」：卡片点进去是空目录、阅读器也打不开，比「没下载过」更让人以为坏了。
+
+### 单话本（没有章节表）
+
+假数据里放了一本**没有 eps 章节表**的书（编号 101，列表第 1 页第 2 本「冬の温泉」），
+只改假响应、不动真接口。设备实测：详情页没有「章節」区、整本下载后卡片 `1 話 · 12P`、
+阅读器 `1/12`。单测 `fakeProvidesARealSingleChapterBook` 同时盯着别的编号还是两话。
+
 ### 已知限制
 
-- **删某话后下载页卡片的内存值不会立刻变**（DB 已更新，重启或下次任务后一致）；
-  详情页那一行是即时刷新的（读的是磁盘清单）。
 - 同一本同时点两个不同的话：只有最后一个选择生效（一本一任务）。
-- 单话本没有设备验证：假数据固定两话，造不出单话本，只有单测覆盖（`singleChapterBookIsUnaffected`）。
+- 删到一话不剩时整条记录撤掉，此时下载页就没有这本书了（不是显示 0 页）。

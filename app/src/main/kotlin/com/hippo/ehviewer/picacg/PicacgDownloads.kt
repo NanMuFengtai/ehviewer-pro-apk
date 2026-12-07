@@ -8,7 +8,6 @@ import com.ehviewer.core.source.SourceGalleryDetail
 import com.ehviewer.core.source.SourceId
 import com.ehviewer.core.source.SourceImage
 import com.ehviewer.core.source.picacg.PicacgId
-import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.download.DownloadManager
 import com.hippo.ehviewer.download.source.ChapterStore
 import com.hippo.ehviewer.download.source.DownloadDirs
@@ -18,6 +17,22 @@ import kotlinx.coroutines.withContext
 import okio.Path
 
 private const val TAG = "PicacgDownloads"
+
+/**
+ * 删掉某一话之后的处置（纯函数，单测锁住）。
+ *
+ * - 还剩话：把整本已下页数写回并刷新卡片；
+ * - 一话不剩：整条下载记录一起撤掉。
+ *
+ * 为什么不是「留一条 0P 的下载」：卡片点进去是空目录、阅读器也打不开，
+ * 比「没下载过」更让人以为坏了。这条规则写死在这里，调用方只按结果执行。
+ */
+enum class PicacgChapterDeleteOutcome {
+    RefreshPageTotal,
+    RemoveDownloadRecord,
+}
+
+fun picacgChapterDeleteOutcome(leftChapters: Int): PicacgChapterDeleteOutcome = if (leftChapters <= 0) PicacgChapterDeleteOutcome.RemoveDownloadRecord else PicacgChapterDeleteOutcome.RefreshPageTotal
 
 /**
  * picacg 的**离线下载**读取口。
@@ -141,14 +156,14 @@ object PicacgDownloads {
             AppLog.w(TAG, "deleteChapter $galleryId/$chapter: delete failed", it)
         }
         val left = runCatching { store.chapters().size }.getOrDefault(0)
-        // 剩下的页数写回库里：下载页卡片的「xP」读 GALLERIES.PAGES，不跟新就会显示删掉之前的数
-        if (left > 0) {
-            val gid = gidOf(galleryId)
-            val remaining = bookPageTotal(galleryId)
-            if (gid != null && remaining > 0) {
-                runCatching { EhDB.updateGalleryPageCount(SITE, gid, remaining) }
-                    .onFailure { AppLog.w(TAG, "deleteChapter $galleryId: update page count failed", it) }
+        when (picacgChapterDeleteOutcome(left)) {
+            // 剩下的话：页数写回库 + 刷新卡片，走 DownloadManager 现有的
+            // 「改 info.pages → 持久化 → notifyFlow」那一条，不在这里另写一份库更新
+            PicacgChapterDeleteOutcome.RefreshPageTotal -> gidOf(galleryId)?.let { gid ->
+                runCatching { DownloadManager.refreshPageTotal(SITE, gid) }
+                    .onFailure { AppLog.w(TAG, "deleteChapter $galleryId: refresh page total failed", it) }
             }
+            PicacgChapterDeleteOutcome.RemoveDownloadRecord -> Unit
         }
         if (left == 0) {
             val gid = gidOf(galleryId)
