@@ -500,17 +500,38 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
         screen = Screen.Downloads(Site.HITOMI)
     }
 
-    // DSH_SMOKE_ROUTE=reader-zoom：单页横向，2s 双击放大 → 2.5s 后翻一页（新页应回到 1f）。
-    // 用下载目录里的本地页，不靠网络，图一定出得来。
+    // DSH_SMOKE_ROUTE=reader-zoom / -2page / -vertical：双击缩放的三条链。
+    // - zoom：单页横向，双击放大 → 翻页 → 新页复位；
+    // - zoom-2page：双页一屏两页，双击后**整屏一起**放大（按屏，不按页）；
+    // - zoom-vertical：条漫，双击放大后手动滚两页，验「缩放后还能上下滚」。
     LaunchedEffect(route) {
-        if (route != "reader-zoom") return@LaunchedEffect
+        if (route !in setOf("reader-zoom", "reader-zoom-2page", "reader-zoom-vertical")) {
+            return@LaunchedEffect
+        }
         ensureSmokeDownload()
-        ReaderPrefs.horizontal = true
-        ReaderPrefs.twoPage = false
+        when (route) {
+            "reader-zoom-2page" -> {
+                ReaderPrefs.horizontal = true
+                ReaderPrefs.twoPage = true
+                ReaderPrefs.twoPageReversed = false
+            }
+
+            "reader-zoom-vertical" -> {
+                ReaderPrefs.horizontal = false
+                ReaderPrefs.twoPage = false
+            }
+
+            else -> {
+                ReaderPrefs.horizontal = true
+                ReaderPrefs.twoPage = false
+            }
+        }
         ReaderPrefs.autoPage = false
         val pages = localReaderPages(Site.HITOMI, SMOKE_DOWNLOAD_ID) ?: return@LaunchedEffect
-        ReadProgress.write(Site.HITOMI, SMOKE_DOWNLOAD_ID.toLong(), 0, chapter = null)
-        IosLog.append("[smoke] zoom route pages=${pages.size}")
+        // 双页：落在第 2 屏（逻辑页 1），那一屏正好是两页
+        val startPage = if (route == "reader-zoom-2page") 1 else 0
+        ReadProgress.write(Site.HITOMI, SMOKE_DOWNLOAD_ID.toLong(), startPage, chapter = null)
+        IosLog.append("[smoke] zoom route=$route pages=${pages.size} start=$startPage")
         screen = Screen.Reader(
             site = Site.HITOMI,
             id = SMOKE_DOWNLOAD_ID.toLong(),
@@ -1157,7 +1178,7 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                 },
                 // 预取完成后退出阅读器：应出现 clear reason=退出阅读器
                 smokeBackAfterMs = if (route == "multi-chapter-prefetch-exit") 4_000L else null,
-                smokeZoom = route == "reader-zoom",
+                smokeZoom = route != null && route.startsWith("reader-zoom"),
                 onSelectChapter = { index ->
                     val refs = chapterReaderPages(s.site, readerKey, index)
                     if (refs != null) {

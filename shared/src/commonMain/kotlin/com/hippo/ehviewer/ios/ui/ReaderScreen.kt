@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -281,27 +282,23 @@ fun ReaderScreen(
     }
 
     // ---------- 缩放 ----------
-    // 缩放态**每页一份**：页号（或整本的 pages 列表，即切话）一变就重新 remember，
-    // 上一页/上一话的缩放不会带过去。
-    val pageZoom = remember(pagerState.currentPage, pages) { mutableStateOf(PageZoom.NONE) }
-    // 纵向条漫和双页一屏两页都没有「一个页面」的概念，这一版只做单页
-    val zoomable = !vertical && !twoPageActive
+    // 缩放态**按屏一份**（core 的 `zoomOwnerOf`）：单页模式一页一屏、双页模式一屏两页共用。
+    // 纵向条漫是「一根长条」，整根一份，不跟着滚动位置重置。
+    val zoomKey = if (vertical) -1 else pagerState.currentPage
+    val pageZoom = remember(zoomKey, pages) { mutableStateOf(PageZoom.NONE) }
+    // 三种模式现在都能缩放：横向单页、双页一屏（整屏）、纵向条漫（只横向平移）
 
     val gestureModifier = Modifier.pointerInput(tapPreset, tapInvert, vertical, twoPageActive) {
         detectTapGestures(
-            // 双击只在单页横向时接管；其余模式传 null，单击就没有双击等待的延迟
-            onDoubleTap = if (zoomable) {
-                { _ ->
-                    NextChapterPrefetch.clear("碰屏")
-                    val before = pageZoom.value
-                    pageZoom.value = PageZoomRules.doubleTap(before)
-                    IosLog.append(
-                        "[zoom] double-tap page=${pagerState.currentPage} " +
-                            "${before.scale} -> ${pageZoom.value.scale}",
-                    )
-                }
-            } else {
-                null
+            onDoubleTap = { _ ->
+                NextChapterPrefetch.clear("碰屏")
+                val before = pageZoom.value
+                pageZoom.value = PageZoomRules.doubleTap(before)
+                IosLog.append(
+                    "[zoom] double-tap screen=$zoomKey pagesPerScreen=${
+                        if (twoPageActive) (pager?.pagesAt(pagerState.currentPage)?.size ?: 1) else 1
+                    } ${before.scale} -> ${pageZoom.value.scale}",
+                )
             },
         ) { offset ->
             // 碰屏就放掉预取（和 Android 的 NextChapterPrefetchGate.onTouch 同语义）：
@@ -434,7 +431,19 @@ fun ReaderScreen(
         pageZoom.value = PageZoomRules.doubleTap(pageZoom.value)
         IosLog.append("[zoom] smoke double-tap page=${pagerState.currentPage} scale=${pageZoom.value.scale}")
         delay(2_500)
-        turn(1)
+        if (vertical) {
+            // 条漫：缩放后还要能上下滚（这条是这个模式的判据）
+            val before = listState.firstVisibleItemIndex
+            val target = (before + 2).coerceAtMost((pages.size - 1).coerceAtLeast(0))
+            listState.animateScrollToItem(target)
+            delay(600)
+            IosLog.append(
+                "[zoom] vertical scroll $before -> ${listState.firstVisibleItemIndex} " +
+                    "scale=${pageZoom.value.scale}",
+            )
+        } else {
+            turn(1)
+        }
     }
     LaunchedEffect(pagerState.currentPage, smokeZoom) {
         if (!smokeZoom) return@LaunchedEffect
@@ -527,7 +536,20 @@ fun ReaderScreen(
             when {
                 vertical -> LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                     itemsIndexed(pages) { index, page ->
-                        ReaderPageColumn(page, index)
+                        val zoom = pageZoom.value
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .graphicsLayer {
+                                    scaleX = zoom.scale
+                                    scaleY = zoom.scale
+                                    // 条漫不做纵向平移：上下是滚动，不是挪内容
+                                    translationX = zoom.offsetX
+                                }
+                                .then(Modifier.pageZoomGestures(pageZoom, vertical = true)),
+                        ) {
+                            ReaderPageColumn(page, index)
+                        }
                     }
                 }
 
@@ -536,6 +558,7 @@ fun ReaderScreen(
                     pages = pages,
                     reversed = twoPageReversed,
                     pager = pager,
+                    zoom = pageZoom,
                     modifier = Modifier.fillMaxSize(),
                 )
 
@@ -561,7 +584,7 @@ fun ReaderScreen(
                                     translationY = zoom.offsetY
                                 }
                                 .then(
-                                    if (current && zoomable) Modifier.pageZoomGestures(pageZoom) else Modifier,
+                                    if (current) Modifier.pageZoomGestures(pageZoom) else Modifier,
                                 ),
                         ) {
                             ReaderPageView(

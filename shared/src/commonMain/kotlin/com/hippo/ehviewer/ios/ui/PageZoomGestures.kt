@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import com.ehviewer.core.reader.PageZoom
 import com.ehviewer.core.reader.PageZoomRules
+import com.ehviewer.core.reader.isHorizontalPan
 
 /**
  * 阅读页的捏合缩放 + 缩放后平移。
@@ -22,10 +23,17 @@ import com.ehviewer.core.reader.PageZoomRules
  *
  * 其余情况下一个字都不消费，翻页手势原样交给 pager——「未缩放时滑动 = 翻页」。
  *
+ * 纵向条漫（[vertical] = true）多一条：只有横向分量占优的拖动才消费，
+ * 上下拖动一律不消费，缩放后照样能滚（`isHorizontalPan` 在 core 里有单测）。
+ *
  * 边界（拖到最左/最右还继续拖）时**仍然消费**：`PageZoomRules.suppressesPageTurn` 同口径，
  * 到边不误翻页是 Android 手势矩阵里验过的行为。
  */
-fun Modifier.pageZoomGestures(zoom: MutableState<PageZoom>): Modifier = pointerInput(Unit) {
+fun Modifier.pageZoomGestures(
+    zoom: MutableState<PageZoom>,
+    /** 纵向连续滚动（条漫）：上下拖动要留给列表滚，不能被这里吃掉。 */
+    vertical: Boolean = false,
+): Modifier = pointerInput(vertical) {
     awaitEachGesture {
         awaitFirstDown(requireUnconsumed = false)
         do {
@@ -33,11 +41,14 @@ fun Modifier.pageZoomGestures(zoom: MutableState<PageZoom>): Modifier = pointerI
             val zoomChange = event.calculateZoom()
             val pan = event.calculatePan()
             val zoomed = PageZoomRules.suppressesPageTurn(zoom.value)
-            if (zoomChange != 1f || zoomed) {
+            // 纵向模式：只有横向分量占优的拖动才算平移；上下拖动原样交给 LazyColumn
+            val claim = zoomChange != 1f || (zoomed && (!vertical || isHorizontalPan(pan.x, pan.y)))
+            if (claim) {
                 val next = PageZoomRules.apply(
                     current = zoom.value,
+                    // 条漫不做纵向平移：上下是滚动，不是挪内容
                     panX = pan.x,
-                    panY = pan.y,
+                    panY = if (vertical) 0f else pan.y,
                     zoomChange = zoomChange,
                     viewportWidth = size.width.toFloat(),
                     viewportHeight = size.height.toFloat(),

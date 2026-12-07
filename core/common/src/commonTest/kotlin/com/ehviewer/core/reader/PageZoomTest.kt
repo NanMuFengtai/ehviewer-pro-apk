@@ -117,4 +117,58 @@ class PageZoomTest {
         )
         assertEquals(PageZoom.NONE, result)
     }
+
+    // ---------- 双页：缩放按屏归属 ----------
+
+    @Test
+    fun twoPageOwnerIsSharedByBothPagesOnTheSameScreen() {
+        // coverAlone：0:[0] 1:[1,2] 2:[3,4]
+        val pager = TwoPagePager(pageCount = 6, coverAlone = true)
+        val first = zoomOwnerOf(pager, 1)
+        val second = zoomOwnerOf(pager, 2)
+        assertEquals(1, first.screen)
+        assertEquals(1, second.screen)
+        assertEquals(listOf(1, 2), first.pages)
+        assertEquals(2, first.pagesPerScreen)
+        // 同一个屏 → 同一份缩放态（这是「按屏」的核心判据）
+        assertEquals(first, second)
+    }
+
+    @Test
+    fun coverScreenOwnsOnlyTheFirstPage() {
+        val pager = TwoPagePager(pageCount = 6, coverAlone = true)
+        val owner = zoomOwnerOf(pager, 0)
+        assertEquals(0, owner.screen)
+        assertEquals(listOf(0), owner.pages)
+        assertEquals(1, owner.pagesPerScreen)
+    }
+
+    @Test
+    fun singlePageModeOwnsOnePagePerScreen() {
+        val owner = zoomOwnerOf(null, 7)
+        assertEquals(7, owner.screen)
+        assertEquals(listOf(7), owner.pages)
+        assertEquals(1, owner.pagesPerScreen)
+    }
+
+    @Test
+    fun evenPageCountWithoutCoverAlonePairsFromZero() {
+        val pager = TwoPagePager(pageCount = 6, coverAlone = false)
+        assertEquals(listOf(0, 1), zoomOwnerOf(pager, 0).pages)
+        assertEquals(zoomOwnerOf(pager, 0), zoomOwnerOf(pager, 1))
+        // 页 4/5 落在第 2 屏
+        assertEquals(2, zoomOwnerOf(pager, 4).screen)
+    }
+
+    // ---------- 纵向条漫：上下拖动留给列表 ----------
+
+    @Test
+    fun horizontalPanIsRecognisedOnlyWhenXDominates() {
+        assertTrue(isHorizontalPan(30f, 5f))
+        assertTrue(isHorizontalPan(-30f, 5f))
+        assertFalse(isHorizontalPan(5f, 30f))
+        // 45° 打平：让给滚动，别抢上下滚
+        assertFalse(isHorizontalPan(20f, 20f))
+        assertFalse(isHorizontalPan(0f, 0f))
+    }
 }

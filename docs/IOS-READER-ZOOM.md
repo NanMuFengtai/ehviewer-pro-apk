@@ -24,21 +24,25 @@ object PageZoomRules {
     suppressesPageTurn(current)                        // 缩放态一律不翻页（含拖到边界）
     reset()
 }
+data class ZoomOwner(screen, pages)                    // 缩放按屏归属（双页两页共用）
+fun zoomOwnerOf(pager, page): ZoomOwner
+fun isHorizontalPan(panX, panY): Boolean               // 条漫：横向才平移，上下让给滚动
 ```
 
-`PageZoomTest` 10 条（`core:common` host 测试，本机能跑）：比例上下限、放大后平移夹在边界、
+`PageZoomTest` 15 条（`core:common` host 测试，本机能跑）：比例上下限、放大后平移夹在边界、
 拖到边界继续拖、缩回 1 时平移归零、未缩放时的拖动不产生位移、双击 1 ↔ 2.5 往返、
-缩放态抑制翻页（含边界处）、复位、`maxOffset` 在未缩放时为 0。
+缩放态抑制翻页（含边界处）、复位、`maxOffset` 在未缩放时为 0；
+加上双页归属 4 条（同屏两页同一份、封面独占、单页模式、不 coverAlone 配对）和条漫横竖判定 4 条。
 
 ## 3. iOS 侧怎么接
 
 | 手势 | 做法 |
 | --- | --- |
-| 双击 | 加在**同一个** `detectTapGestures` 里（`onDoubleTap` 和 `onTap` 同一条检测器），避免双击顺带触发一次翻页；只在「横向 + 单页」时接管，其它模式传 null —— 单击就没有双击等待的延迟 |
+| 双击 | 加在**同一个** `detectTapGestures` 里（`onDoubleTap` 和 `onTap` 同一条检测器），避免双击顺带触发一次翻页 |
 | 捏合 | `Modifier.pageZoomGestures(pageZoom)`，自己写 `awaitEachGesture`（原因见下） |
 | 缩放中拖动 | 同一个手势循环里的 `calculatePan` → 平移；同时把 pager 的 `userScrollEnabled` 关掉 |
 | 缩放中单点 | 出/收菜单，**不翻页**（和 Android 手势矩阵同一条：缩放中单点中心 = 出菜单、点边不翻页） |
-| 翻页/切话复位 | `remember(pagerState.currentPage, pages)` 持有缩放态：页号变、或整本 `pages` 变（切话）就重新 remember，新页一定是 1f |
+| 翻页/切话复位 | `remember(zoomKey, pages)`：横向时 `zoomKey` 是屏号（换屏/切话就复位），纵向条漫固定 `-1`（整根一份，不跟着滚动位置重置） |
 
 **为什么不用现成的 `detectTransformGestures`**：那个 API 一旦识别出手势就无条件 `consume()`，
 单指拖动也会被吃掉，横向 pager 再也翻不了页。自己写循环后只在两种情况消费事件：
@@ -49,7 +53,40 @@ object PageZoomRules {
 其余情况一个字都不消费，翻页手势原样交给 pager。拖到边界继续拖**仍然消费**——
 「到边不误翻页」和 `suppressesPageTurn` 同口径。
 
-## 4. 冒烟怎么验（双击那条链）
+## 4. 双页：按屏，不按页
+
+**规则**：一屏放几张图，缩放态就归那一屏，两页共用一份。理由是各缩各的会出现「撕裂」——
+同一屏里两张图边界对不上、拖动时一张动一张不动，看着像坏了。
+
+core 里的落点（`PageZoom.kt`）：
+
+```kotlin
+data class ZoomOwner(screen: Int, pages: List<Int>)   // pagesPerScreen = pages.size
+fun zoomOwnerOf(pager: TwoPagePager?, page: Int): ZoomOwner
+```
+
+- `pager == null`（单页模式）：一页一屏，`screen == page`；
+- coverAlone：`0:[0] 1:[1,2] 2:[3,4]`，页 1 和页 2 返回**同一个** `ZoomOwner(screen=1, pages=[1,2])`；
+- 不 coverAlone：`0:[0,1]`，页 0 和页 1 同屏。
+
+iOS 侧 `TwoPagePagerView` 把 `graphicsLayer` 和手势都挂在**整屏的 `Row`** 上（不是每页的 `Box`），
+所以两页是一起放大、一起平移的。冒烟 `reader-zoom-2page` 落在第 2 屏（两页）双击验证。
+
+`PageZoomTest` 补 4 条：同屏两页归属相同、封面屏只有 1 页、单页模式每页各自、不 coverAlone 时从 0 开始配对。
+
+## 5. 条漫：能缩放，但上下照样能滚
+
+条漫是一根长条（`LazyColumn`），如果照搬「缩放态吃掉所有拖动」，缩放后上下拖就卡住了。
+
+做法：`pageZoomGestures(zoom, vertical = true)` 里**只有横向分量占优的拖动才消费**，
+上下拖动一个字节都不消费，直接交给 `LazyColumn` 滚；纵向平移量恒为 0（上下是滚动，不是挪内容）。
+
+判据在 core：`isHorizontalPan(panX, panY) = abs(panX) > abs(panY)`（45° 打平让给滚动），
+`PageZoomTest` 4 条。缩放态在纵向模式下是**整根一份**（`zoomKey = -1`），不因为滚到下一页就复位。
+
+冒烟 `reader-zoom-vertical`：双击放大 → 故意 `animateScrollToItem(+2)` → 日志里 `firstVisibleItemIndex` 必须真的变了。
+
+## 6. 冒烟怎么验（双击那条链）
 
 真双指捏合没法注入（Android 那边也是靠 `sendevent`，iOS 模拟器没有对等物），
 所以冒烟只验「双击 → 缩放态 → 翻页 → 复位」：
@@ -77,10 +114,10 @@ object PageZoomRules {
 
 两张是同一个进程里隔 5 秒连拍的，所以「放大」和「复位」不是两次启动的偶然差别。
 
-## 5. 已知限制
+## 7. 已知限制
 
 - **捏合只能手测**：模拟器没有双指注入，代码路径（`calculateZoom` + `apply`）由 core 单测覆盖，
   真机行为要等有人上手试。这条和 Android 那边的结论一致（书虫也没用 adb 造出真捏合）。
-- **只做单页横向**：纵向条漫没有「一页」的概念，双页一屏两页的缩放归属也没定（按屏还是按页），
-  这一版明确不接管，行为和老版本一致。
+- 双页只做「整屏一起缩放」，不做「一页单独缩放」——这是刻意的（见 §4）。
+- 条漫的纵向缩放是「每张图各自按自身中心放大」，不是把整根长条当成一张画布；滚动位置不受影响。
 - 双击是**居中**放大到 2.5x，不是「往双击的那个点放大」。Android 那边也没按点缩放，先对齐这个。

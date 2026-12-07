@@ -190,21 +190,25 @@ jobs:
           # RTL/LTR 自动点边缘：第二话首屏点有效翻页方向，应到 2/3 而不是跳话
           shoot multi-chapter-2-rtl-tap multi-chapter-2-rtl-tap 60
           shoot multi-chapter-2-ltr-tap multi-chapter-2-ltr-tap 60
-          # 阅读器缩放：2s 双击放大（截一张）→ 2.5s 后翻页（应复位）
+          # 阅读器缩放：双击放大（截一张）→ 翻页/滚动（第二张，应复位或仍能滚）
           zoom_seq() {
-            echo "--- launch route=reader-zoom (zoom sequence) ---"
+            local route="$1" name1="$2" gap="$3" name2="$4"
+            echo "--- launch route=$route (zoom sequence) ---"
             xcrun simctl terminate "$UDID" moe.tarsin.ehviewer 2>/dev/null || true
             sleep 1
             local pid
-            pid=$(launch_route reader-zoom)
+            pid=$(launch_route "$route")
             echo "pid=$pid"
-            sleep 3
-            xcrun simctl io "$UDID" screenshot "artifacts/reader-zoom-in.png" || true
-            sleep 5
-            xcrun simctl io "$UDID" screenshot "artifacts/reader-zoom-reset.png" || true
-            report_alive reader-zoom "$pid"
+            sleep 4
+            xcrun simctl io "$UDID" screenshot "artifacts/$name1.png" || true
+            sleep "$gap"
+            xcrun simctl io "$UDID" screenshot "artifacts/$name2.png" || true
+            echo "shot $name1/$name2 done"
+            report_alive "$route" "$pid"
           }
-          zoom_seq
+          zoom_seq reader-zoom reader-zoom-in 5 reader-zoom-reset
+          zoom_seq reader-zoom-2page reader-zoom-2page-in 5 reader-zoom-2page-reset
+          zoom_seq reader-zoom-vertical reader-zoom-vertical-in 5 reader-zoom-vertical-scroll
 
           # 下一话首屏预取：同一份构建、同一夹具，prefetch 开/关各一条，
           # 判据是诊断日志里的 `[perf] page 0 ready +Nms prefetch=...`
