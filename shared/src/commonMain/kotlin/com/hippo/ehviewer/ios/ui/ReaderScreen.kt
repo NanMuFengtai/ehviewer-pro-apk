@@ -521,6 +521,9 @@ fun ReaderScreen(
         delay(1_200)
         applyAutoPage(true)
         applyAutoInterval(3)
+        // 设置里的开关只是「默认开」；真正开始翻页由底栏那颗按钮切 `autoPlaying`。
+        // 冒烟直接置位同一个 state（不走 UI 点击，但也不是另一条路径）。
+        autoPlaying = true
         delay(500)
         IosLog.append("[prefs] autoPage=true(3s) -> ${liveState.value}")
         // 3 秒一动，等 4 秒看页号有没有自己往前走
