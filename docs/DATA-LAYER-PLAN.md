@@ -956,6 +956,32 @@ Room 迁移失败默认是抛异常 → 崩在启动。所以：
 
 ---
 
+### 5.6.1 导入导出的确定性入口（2026-12-07）
+
+Advanced 页那三个入口都走 SAF，`exportDatabase(uri)` 用的是 **OpenDocument**（选文件）而不是
+OpenDocumentTree（选目录），模拟器上拉起的 `documentsui.picker.PickActivity` 里找不到
+「保存/输文件名」，点不出结果。加了个 instrument 入口，直接调同一对 `EhDB.exportDB` /
+`EhDB.importDB`，只是不过 SAF：
+
+```
+R=moe.tarsin.ehviewer.pro.debug.test/androidx.test.runner.AndroidJUnitRunner
+adb shell am instrument -w -e class com.hippo.ehviewer.db.DatabaseHarnessTest#counts     $R
+adb shell am instrument -w -e class com.hippo.ehviewer.db.DatabaseHarnessTest#exportDb   -e name backup.db $R
+adb shell am instrument -w -e class com.hippo.ehviewer.db.DatabaseHarnessTest#importDb   -e path <文件> $R
+adb shell am instrument -w -e class com.hippo.ehviewer.db.DatabaseHarnessTest#makeFutureDb $R
+```
+
+导出落在 `/sdcard/Android/data/<pkg>/files/db-export/`，`adb pull` 能直接拿。
+
+5558 实录：导出 `user_version=27`、86 行、1302528 字节；把副本删掉 5 条历史再导回，
+`86 → 81`、导入前备份在、重启后仍是 81；`user_version=99` 的副本被拒（
+「备份来自更新的版本（v99），当前 App 只支持到 v27」）；把 v99 直接盖到 `databases/eh.db`
+后冷启动，进程活着，`failed-<ts>/` 里有 `eh.db` / `-wal` / `-shm` / `recovered.db`，
+新库 `user_version=27` 且为空。证据 `qa-evidence/db-import-export/`。
+
+两个操作坑：`adb push` 的源参数是**本机**路径，想把设备上的 A 拷到设备上的 B 必须先 pull
+再 push；Windows 版 python 不认 MSYS 的 `/tmp`（会当成 `C:\tmp`），传路径用 `cygpath -w`。
+
 ### 5.7 批量导出与清理回归（2026-12-07）
 
 早轮验过「45 本 / 600MB → 41 DONE + 1 FAILED + 3 PENDING」，之后数据层、下载、CBZ 都改过好几轮，这套用当前代码重跑了一遍，顺带补了「打包后删除源图」。
@@ -1008,7 +1034,7 @@ Room 迁移失败默认是抛异常 → 崩在启动。所以：
 
 **7. 已知问题**
 
-- **目标目录不可用时文案不准**：把 `Download/EhExport` 整个删掉再导出，返回的是 `cancelled=true`（界面显示「已取消」），而不是「目标目录不可用」。我加的分支本意是把没做的条目标成写失败，但设备上没走到，具体路径没查清。能保证的是源文件不动、目标目录不留垃圾。
+- **目标目录不可用**：已修，见 5.9。原来返回 `cancelled=true`（界面「已取消」），根因是 `resolver.query` 对不存在的目录返回 **null cursor 而不是抛**，所以「目录不可用」那条分支永远走不到，真正失败发生在 `create()` 抛 `FileNotFoundException`，被 `run()` 的兜底 `catch (t: Throwable)` 当成用户取消。
 - **磁盘满没有设备证据**：模拟器 /sdcard 几十 GB，造不出来。只有代码里两道闸（开跑前 <100MB 直接标 `NO_SPACE`、`classify` 认 `ENOSPC`），没有实机验证。
 
 ### 5.8 设置持久性的诊断入口（2026-12-07）
@@ -1040,6 +1066,47 @@ adb shell am instrument -w -e class com.hippo.ehviewer.prefs.PrefPersistenceTest
 结论：**DataStore 的写入与持久化在 5558 上是好的，两种写法都落盘**，`readingMode` 与 `autoNextChapter` 走的是同一条链路（`PrefDelegate.set` → `Settings.edit` → `dataStore.edit`）。所以书虫那条不在数据层，要么是他那台设备的 pb 被还原/判坏过，要么是 `force-stop` 之后读的不是这个文件。
 
 给他复跑时的顺序：先 `run-as ls -la files/datastore/` 看有没有多个 `*.preferences_pb`，再 `dumpState` 看 `present`，最后才看「重启回几」——**先确认读的是同一份文件**。
+
+### 5.9 目标目录不可用：从「已取消」改成「重选位置」（2026-12-07）
+
+**根因**（设备上三次探测钉死的，不是猜的）：
+
+```
+目录在：rootQuery cursorNull=false rows=1  childQuery cursorNull=false rows=0  create → URI
+目录删：rootQuery cursorNull=true         childQuery cursorNull=true          create 抛
+        java.io.FileNotFoundException: Missing file for primary:Download/EhExport at /storage/emulated/0/Download/EhExport
+```
+
+`SafDirectory.names()` 写的是 `resolver.query(...)?.use { ... }`，**null cursor 被当成空目录**，`getOrElse` 那条「目录不可用」分支永远不进；接着 `exportOne` 里 `directory.create(target)` 抛 `FileNotFoundException`，它不在 try 里，冒到 `run()` 的 `catch (t: Throwable)`，那儿一句 `queue.cancel()` —— 于是「目录被删」在界面上长成了「用户取消」。
+
+**修法**：
+
+| 位置 | 改动 |
+|---|---|
+| `SafDirectory.exists()` | 新增。查根文档 `rows > 0` 才算在——这是唯一能在动手写之前问出来的方式 |
+| `SafDirectory.names()` / `find()` | null cursor **抛** `TargetUnavailableException`，不再静默当空目录 |
+| `SafDirectory.create()` | 把 `FileNotFoundException` 转成 `TargetUnavailableException` |
+| `SafDirectory.delete()` | 目录不在就返回 `false`，不往上抛（删除本来就是「删不掉也不要紧」） |
+| `ExportRunner.run()` | 前置 `exists()`；失败时 `failAllPending()` 把没做的条目逐条标失败，`ExportJobState.FINISHED`，**不 cancel** |
+| `ExportRunner.exportOne()` | `create` 移进 try，异常按 `reasonFor()` 归类 |
+| `ExportReason` | 新增 `TARGET_UNAVAILABLE = "导出目录不可用，请重新选择位置"`，和「写入目标失败」分开——下一步是重选目录，不是重试 |
+
+`reasonFor()` 里 `TargetUnavailableException` 必须排在 `IOException` 前面：它是 `IOException` 的子类，顺序反了会归成「读取失败」。`ExportReasonTest` 6 条钉住，其中一条专门钉这个顺序。
+
+**设备实录（5558，`adb shell rm -rf /sdcard/Download/EhExport` 之后）**：
+
+```
+EXPORT  : 目标目录不存在 job=29 uri=…EhExport
+MISSING-DIR job=29 total=2 done=0 skipped=0 failed=2 cancelled=false
+            failures={导出目录不可用，请重新选择位置=2}
+OK (1 test)
+```
+
+`exportToMissingDir` 这个 case 自己断言：`cancelled=false`、`failed==条数`、`done==0`、失败原因集合、任务 `FINISHED`、**源记录与源目录都在**、**目标目录没被重建**。断言不过 instrument 就是 FAIL。
+
+「打包后删除源图」在失败路径下也不删：把开关设成 `true` 再跑同一个 case，`OK`，把 `exp-eh`（3 张 jpg）/ `exp-hitomi`（2 张 webp）原样数了一遍。
+
+**没做到的**：跑的中途把目录删掉（`exists()` 通过、`create()` 之前的窗口只有几十毫秒），设备上造不出干净时序。这条只有代码路径覆盖——`create` 在 try 里、`reasonFor` 认 `TargetUnavailableException`——没有时序证据。
 
 ---
 
