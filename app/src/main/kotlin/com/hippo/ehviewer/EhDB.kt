@@ -579,6 +579,27 @@ object EhDB {
     data class ImportResult(val schemaVersion: Int, val rows: Int, val backupPath: String?)
 
     /**
+     * 只读地看一眼候选备份：schema 版本 + 各表行数，**不动线上库**。
+     *
+     * 导入是整库替换、一点就覆盖，用户没有第二次机会。所以选完文件先把他要看到的东西
+     * 读出来（哪个版本、多少条记录），确认之后再执行。
+     */
+    suspend fun readImportCandidate(file: Path): com.hippo.ehviewer.database.ImportCandidateInfo = withContext(Dispatchers.IO) {
+        val temp = File(appCtx.cacheDir, "probe-${System.currentTimeMillis()}.db")
+        try {
+            SystemFileSystem.copy(file, temp.absolutePath.toPath())
+            val counts = readTableCounts(temp)
+            com.hippo.ehviewer.database.ImportCandidateInfo(
+                schemaVersion = readUserVersion(temp),
+                rows = counts.values.sum(),
+                tables = counts,
+            )
+        } finally {
+            temp.delete()
+        }
+    }
+
+    /**
      * 从备份导入。
      *
      * **整库替换，不是合并**：同一进程里再开一个 Room 实例并不可靠（AndroidSQLiteDriver 的
