@@ -515,8 +515,9 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
         ReaderPrefs.tapPreset = 0
         ReaderPrefs.tapInvert = 0
         val pages = localReaderPages(Site.HITOMI, SMOKE_DOWNLOAD_ID) ?: return@LaunchedEffect
-        ReadProgress.write(Site.HITOMI, SMOKE_DOWNLOAD_ID.toLong(), 0, chapter = null)
-        IosLog.append("[smoke] prefs route pages=${pages.size}")
+        // 从第 2 页开始：双页模式（coverAlone）第 0 屏只有封面一张，落在第 2 屏才能截到「一屏两页」
+        ReadProgress.write(Site.HITOMI, SMOKE_DOWNLOAD_ID.toLong(), 1, chapter = null)
+        IosLog.append("[smoke] prefs route pages=${pages.size} start=1")
         screen = Screen.Reader(
             site = Site.HITOMI,
             id = SMOKE_DOWNLOAD_ID.toLong(),
