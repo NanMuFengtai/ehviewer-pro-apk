@@ -678,11 +678,22 @@ class MainActivity : AppCompatActivity() {
                                                 value = runCatching {
                                                     withContext(Dispatchers.Default) {
                                                         if (!DownloadManager.isInitialized) {
+                                                            // 日志口径和 AUTO-NEXT 一致：判据只看这一行，
+                                                            // 不用去抢「下载中」那一两秒的截图
+                                                            com.hippo.ehviewer.util.AppLog.i(
+                                                                "DRAWER-BADGE",
+                                                                "site=$siteKey text=null active=- total=- reason=未初始化",
+                                                            )
                                                             null
                                                         } else {
                                                             val (downloading, total) =
                                                                 countDrawerDownloads(DownloadManager.downloadInfoList, siteKey)
-                                                            drawerDownloadBadge(downloading, total)
+                                                            val text = drawerDownloadBadge(downloading, total)
+                                                            com.hippo.ehviewer.util.AppLog.i(
+                                                                "DRAWER-BADGE",
+                                                                "site=$siteKey text=${text ?: "-"} active=$downloading total=$total",
+                                                            )
+                                                            text
                                                         }
                                                     }
                                                 }.getOrNull()
