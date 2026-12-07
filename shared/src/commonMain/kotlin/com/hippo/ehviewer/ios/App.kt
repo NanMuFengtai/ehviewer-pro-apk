@@ -104,6 +104,7 @@ import com.hippo.ehviewer.ios.ui.LocalFavoritesScreen
 import com.hippo.ehviewer.ios.ui.LoginScreen
 import com.hippo.ehviewer.ios.ui.PageRef
 import com.hippo.ehviewer.ios.ui.ReaderPrefs
+import com.hippo.ehviewer.ios.ui.TapInvert
 import com.hippo.ehviewer.ios.ui.ReaderScreen
 import com.hippo.ehviewer.ios.ui.ResearchNoticeBar
 import com.hippo.ehviewer.ios.ui.FakeImageFetcher
@@ -703,6 +704,34 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
         screen = Screen.Settings
     }
 
+    // DSH_SMOKE_ROUTE=multi-chapter-2-rtl-tap / -ltr-tap：第二话首屏自动点一次边缘，
+    // 验「有效翻页方向没被抢」——RTL 点左缘（下一页）、LTR 点右缘（下一页），都应到 2/3。
+    LaunchedEffect(route) {
+        if (route !in setOf("multi-chapter-2-rtl-tap", "multi-chapter-2-ltr-tap")) return@LaunchedEffect
+        val chapters = ensureTwoChapterFixture() ?: return@LaunchedEffect
+        ReaderPrefs.horizontal = true
+        ReaderPrefs.twoPage = false
+        ReaderPrefs.autoPage = false
+        // RTL 用「左右反转」表达：点按坐标镜像，等价于从右往左读
+        ReaderPrefs.tapInvert = if (route == "multi-chapter-2-rtl-tap") {
+            TapInvert.HORIZONTAL.value
+        } else {
+            TapInvert.NONE.value
+        }
+        // 第二话首屏（1/3）
+        ReadProgress.write(Site.HITOMI, SMOKE_CHAPTER_ID.toLong(), 0, chapter = 1)
+        val refs = chapterReaderPages(Site.HITOMI, SMOKE_CHAPTER_ID, 1) ?: return@LaunchedEffect
+        IosLog.append("[smoke] tap route=$route invert=${ReaderPrefs.tapInvert}")
+        screen = Screen.Reader(
+            site = Site.HITOMI,
+            id = SMOKE_CHAPTER_ID.toLong(),
+            title = "测试多话本",
+            pages = refs,
+            chapterIndex = 1,
+            chapterTitles = chapters.map { it.title },
+        )
+    }
+
     // DSH_SMOKE_ROUTE=eh-fav*：E 站网络收藏夹（假传输，不联网）
     // eh-fav 验三种请求形状；eh-fav-guest 验未登录禁用；eh-fav-nh 验 nhentai 单行开关
     LaunchedEffect(route) {
@@ -892,6 +921,11 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                 allowLocalFiles = route != "hitomi-net-offline",
                 chapterIndex = s.chapterIndex,
                 chapterTitles = s.chapterTitles,
+                smokeTap = when (route) {
+                    "multi-chapter-2-rtl-tap" -> "left"
+                    "multi-chapter-2-ltr-tap" -> "right"
+                    else -> null
+                },
                 onSelectChapter = { index ->
                     val refs = chapterReaderPages(s.site, readerKey, index)
                     if (refs != null) {

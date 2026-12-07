@@ -81,6 +81,12 @@ fun ReaderScreen(
     chapterTitles: List<String> = emptyList(),
     /** 点章节 chip / 「下一話」时回调；没传就是只读展示。 */
     onSelectChapter: ((Int) -> Unit)? = null,
+    /**
+     * 冒烟专用：启动后模拟一次边缘轻点（`"left"` / `"right"`），走和手势**完全相同**的
+     * `resolveTapAction` + `turn`，用来验证 RTL 下有效翻页方向没被任何入口抢走。
+     * 正式包恒为 null。
+     */
+    smokeTap: String? = null,
     modifier: Modifier = Modifier,
 ) {
     // ---------- 设置（改了立刻写回 Prefs） ----------
@@ -275,6 +281,28 @@ fun ReaderScreen(
     }
     val currentScreenIndex = if (vertical) listState.firstVisibleItemIndex else pagerState.currentPage
     val atLastScreen = currentScreenIndex >= lastScreenIndex
+
+    // 冒烟：首屏模拟一次边缘轻点。和手势走同一条解析路径，不绕过 resolveTapAction，
+    // 所以「点下去没翻页/跳错话」这种问题能在这里复现出来。
+    LaunchedEffect(smokeTap) {
+        val edge = smokeTap ?: return@LaunchedEffect
+        delay(1_500)
+        val x = if (edge == "left") 0.05f else 0.95f
+        val action = resolveTapAction(
+            preset = tapPreset,
+            vertical = vertical,
+            x = x,
+            y = 0.5f,
+            invert = tapInvert,
+        )
+        when (action) {
+            TapAction.PREV -> turn(-1)
+            TapAction.NEXT -> turn(1)
+            TapAction.MENU -> barsVisible = !barsVisible
+            TapAction.NONE -> Unit
+        }
+        hint = "冒烟${edge}缘 → ${action.name}"
+    }
     val hasNextChapter = atLastScreen && chapterIndex + 1 < chapterTitles.size && onSelectChapter != null
     val chapterLabel = chapterTitles.getOrNull(chapterIndex)
 
