@@ -94,11 +94,14 @@ class ChapterStore(
     /** 这一话本地有几页可读（缺的页会回网络，所以只用于「是否够离线」的判断）。 */
     fun completePages(chapterId: String?): Int {
         val chapter = find(chapterId) ?: return 0
-        return chapter.manifest.pages.indices.count { index ->
-            val page = chapter.manifest.pages[index]
-            val ext = normalizeExtension(page.ext) ?: extensionFromUrl(page.url) ?: DEFAULT_DOWNLOAD_EXT
-            io.exists(chapter.dir / perFilename(index, ext))
-        }
+        return completePages(chapter)
+    }
+
+    /** 已经拿到这一话时用这个重载，省掉再扫一遍目录。 */
+    fun completePages(chapter: LocalChapter): Int = chapter.manifest.pages.indices.count { index ->
+        val page = chapter.manifest.pages[index]
+        val ext = normalizeExtension(page.ext) ?: extensionFromUrl(page.url) ?: DEFAULT_DOWNLOAD_EXT
+        io.exists(chapter.dir / perFilename(index, ext))
     }
 
     private fun manifestIn(dir: Path): DownloadManifest? {

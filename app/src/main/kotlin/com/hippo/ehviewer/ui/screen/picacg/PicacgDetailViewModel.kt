@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.ehviewer.core.source.SourceGallery
 import com.ehviewer.core.source.SourceGalleryDetail
 import com.hippo.ehviewer.EhDB
+import com.hippo.ehviewer.picacg.PicacgChapterDownload
 import com.hippo.ehviewer.picacg.PicacgDownloads
 import com.hippo.ehviewer.picacg.PicacgRepository
 import com.hippo.ehviewer.picacg.picacgErrorText
@@ -17,11 +18,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 private const val TAG = "PicacgDetail"
-
-/** 一话的本地下载状态：已下好几页 / 清单里几页。没下载过的话不出现在表里。 */
-data class PicacgChapterDownload(val downloaded: Int, val total: Int) {
-    val complete: Boolean get() = total > 0 && downloaded >= total
-}
 
 /** 详情页状态：一本书 + 它的章节列表（`detail.chapters`）+ 相关推荐的卡片。 */
 class PicacgDetailViewModel(private val id: String) : ViewModel() {
@@ -129,22 +125,22 @@ class PicacgDetailViewModel(private val id: String) : ViewModel() {
         }
     }
 
-    /** 重读各话的本地下载状态（下完/删完都要调）。 */
+    /**
+     * 重读各话的本地下载状态（下完/删完都要调）。
+     *
+     * 整段读盘在 IO 上做（[PicacgDownloads.chapterPages] 内部一次读完），主线程只拿结果
+     * 改状态——以前是一话两次读盘、还都在 `viewModelScope` 的主线程上，StrictMode 一片红。
+     *
+     * 顺带把下载页卡片的「xP」校正一次：删完话卡片还写着旧页数，就是这里漏了刷新。
+     */
     fun refreshChapterDownloads() {
+        val chapterIds = detail?.chapters?.map { it.id } ?: return
         viewModelScope.launch {
-            val chapters = detail?.chapters ?: return@launch
-            val map = mutableMapOf<String, PicacgChapterDownload>()
-            chapters.forEach { chapter ->
-                // 清单里连一页都没有 = 没下过，不进表（界面据此显示「下载」而不是「已下载 0 页」）
-                val total = runCatching { PicacgDownloads.chapterTotalPages(id, chapter.id) }.getOrDefault(0)
-                if (total > 0) {
-                    map[chapter.id] = PicacgChapterDownload(
-                        downloaded = runCatching { PicacgDownloads.localPageCount(id, chapter.id) }.getOrDefault(0),
-                        total = total,
-                    )
-                }
-            }
-            chapterDownloads = map
+            chapterDownloads = runCatching { PicacgDownloads.chapterPages(id, chapterIds) }
+                .onFailure { AppLog.w(TAG, "refreshChapterDownloads $id failed", it) }
+                .getOrDefault(emptyMap())
+            runCatching { PicacgDownloads.syncPageTotal(id) }
+                .onFailure { AppLog.w(TAG, "syncPageTotal $id failed", it) }
         }
     }
 
