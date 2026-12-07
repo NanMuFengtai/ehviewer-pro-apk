@@ -1,5 +1,6 @@
 package com.hippo.ehviewer.export
 
+import android.content.ContentResolver
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.util.Log
@@ -14,6 +15,7 @@ import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.download.DownloadManager
 import com.hippo.ehviewer.download.downloadDir
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -46,12 +48,20 @@ import splitties.init.appCtx
 class ExportHarnessTest {
     private val tag = "EXPORT-HARNESS"
 
-    /** 模拟器上 Download 目录的标准 tree URI；真实授权过一次就能直接建文档。 */
-    private val defaultUri = "content://com.android.externalstorage.documents/tree/primary%3ADownload"
-
     private fun arg(key: String): String? = InstrumentationRegistry.getArguments().getString(key)
 
-    private fun targetUri(): Uri = Uri.parse(arg("uri") ?: defaultUri)
+    /**
+     * 导出目标。
+     *
+     * 没传 `-e uri` 时退化到 app 自己的外部目录 `getExternalFilesDir/export-test/`：
+     * 之前默认是 Download 的 tree URI，那个必须先有人在 UI 里选过一次目录，否则
+     * `SecurityException: requires that you obtain access using ACTION_OPEN_DOCUMENT`。
+     * 取消再续、批量这些判据本来就不关心目标在哪，只要是个能写的目录。
+     *
+     * 验「目标目录被删」时必须显式传 `-e uri <tree-uri>`——那个语义只有 SAF 有。
+     */
+    private fun targetUri(): Uri = arg("uri")?.let(Uri::parse)
+        ?: Uri.fromFile(File(appCtx.getExternalFilesDir(null), "export-test"))
 
     /** `-e items eh:900001,hitomi:4383994` → [ExportItem] */
     private suspend fun items(): List<ExportItem> {
@@ -216,7 +226,7 @@ class ExportHarnessTest {
             }.onFailure { Log.i(tag, "PROBE childQuery THREW ${it.javaClass.name}: ${it.message}") }
 
             runCatching {
-                val created = SafDirectory(appCtx, uri).create("probe-${System.currentTimeMillis()}.cbz")
+                val created = SafDirectory(appCtx, uri).create("probe-${System.currentTimeMillis()}.cbz", ExportTarget.MIME_CBZ)
                 Log.i(tag, "PROBE create uri=$created")
             }.onFailure { Log.i(tag, "PROBE create THREW ${it.javaClass.name}: ${it.message}") }
         }
@@ -232,7 +242,10 @@ class ExportHarnessTest {
     fun exportToMissingDir() = runBlocking<Unit> {
         withContext<Unit>(Dispatchers.IO) {
             val list = items()
-            val dir = SafDirectory(appCtx, targetUri())
+            check(targetUri().scheme != ContentResolver.SCHEME_FILE) {
+                "这个用例验的是 SAF 目录被删后的行为；退化模式（file://）没有这个语义，请传 -e uri <tree-uri>"
+            }
+            val dir = openExportTarget(appCtx, targetUri())
             check(!dir.exists()) { "先删掉目标目录再跑：adb shell rm -rf /sdcard/Download/EhExport" }
 
             val jobId = ExportRunner.createJob(list, targetUri(), ConflictPolicy.RENAME)

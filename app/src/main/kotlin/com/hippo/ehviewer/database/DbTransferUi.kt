@@ -40,10 +40,17 @@ data class ImportCandidateVerdict(
 fun evaluateImportCandidate(info: ImportCandidateInfo, currentVersion: Int): ImportCandidateVerdict {
     val decision = DbImportGuard.check(info.schemaVersion, currentVersion)
     if (!decision.allowed) {
+        // 「不能用」之后必须跟一句「那该怎么办」：读不出版本该换文件，
+        // 版本过新该先升级 App——两件事用户做的动作完全不同。
+        val nextStep = when {
+            info.schemaVersion <= 0 -> "换一个由本 App 导出的 .db 文件"
+            info.schemaVersion > currentVersion -> "先把 App 更新到 v${info.schemaVersion} 或更高版本，再导入"
+            else -> "换一个备份文件"
+        }
         return ImportCandidateVerdict(
             allowed = false,
             title = "这个备份不能用",
-            detail = decision.reason ?: "备份文件不可导入",
+            detail = "${decision.reason ?: "备份文件不可导入"}；$nextStep",
         )
     }
     return ImportCandidateVerdict(
