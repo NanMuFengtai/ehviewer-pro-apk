@@ -724,6 +724,7 @@ Room 迁移失败默认是抛异常 → 崩在启动。所以：
 
 | 场景 | 结果 |
 |---|---|
+| 导出（设置页「导出数据」→ SAF 保存到 Download） | `exportDB: schema v27, 1290240 bytes`；导出文件 `user_version=27`、`GALLERIES=54`（含导入进来的 `999999002`）、`DOWNLOADS=45`、`HISTORY=10`、`PROGRESS=2`，与线上一致；文件比主库小（1 298 432 → 1 290 240），说明是新写的紧凑快照而不是原样拷贝 |
 | 导入候选库（54 本书、多一行 `eh:999999002 / import-check`） | `importDB: schema v27, candidate={GALLERIES=54,...}, imported=66 rows`；进程自动重启；重启后 `GALLERIES=54` 含 `999999002`、`HISTORY` 从 11 变 10（整库确实被替换）；`migration-backup/import-*.db` 两份备份在 |
 | 把 `user_version` 改成 99 再启动 | App 正常起来（空库）；日志 `Database migration failed: A migration from 99 to 27 was required but not found…`；`migration-backup/failed-<ts>/` 里有 `eh.db` 和 `recovered.db`；`recovered.db` 的 `user_version=99`、`GALLERIES=54`；设置页出现「迁移失败：导出旧库备份」 |
 | 导回 | 用「导入数据」选导出的文件即可（同一套版本闸门：v99 会被判「来自更新的版本」——这正是它该有的行为，用旧 App 导回一个未知版本本来就不安全） |
