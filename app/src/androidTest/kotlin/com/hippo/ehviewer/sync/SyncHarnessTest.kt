@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ehviewer.core.sync.SyncConflict
+import com.ehviewer.core.sync.SyncDeviceList
 import com.ehviewer.core.sync.SyncOpOrder
 import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.Settings
@@ -145,6 +146,36 @@ class SyncHarnessTest {
         list.forEach { c ->
             Log.i(tag, "PENDING slot=${c.entity}|${c.key} winner=${c.winner.dev}@${c.winner.seq} loser=${c.loser.dev}@${c.loser.seq}")
         }
+    }
+
+    /**
+     * 读远端设备清单，按设置页那套判据打印（与 [SyncDevices.load] 同一条路径）。
+     *
+     * `-e now 1796601600000` 可以指定「当前时间」，用来测超期判定。
+     */
+    @Test
+    fun dumpDevices() = runBlocking<Unit> {
+        val now = argValue("now")?.toLongOrNull() ?: System.currentTimeMillis()
+        val self = deviceId()
+        val devices = SyncDeviceList.sortForDisplay(SyncDevices.load(self, now), now)
+        Log.i(tag, "DEVICES self=$self count=${devices.size}")
+        devices.forEach { d ->
+            val state = SyncDeviceList.stateOf(d, now)
+            val seen = SyncDeviceList.lastSeenAt(d, now)
+            Log.i(
+                tag,
+                "DEVICE id=${SyncDeviceList.shortId(d.deviceId)} bytes=${d.opBytes ?: -1} " +
+                    "seen=${seen ?: -1} state=$state deletable=${SyncDeviceList.canDelete(d, now)} self=${d.isSelf}",
+            )
+        }
+    }
+
+    /** 删一台设备的日志，等价于设置页点确认。`-e id <完整 deviceId>` */
+    @Test
+    fun deleteDevice() = runBlocking<Unit> {
+        val target = argValue("id") ?: error("需要 -e id <deviceId>")
+        SyncDevices.remove(target, deviceId())
+        Log.i(tag, "DELETED device=$target")
     }
 
     /**
