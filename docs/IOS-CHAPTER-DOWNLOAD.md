@@ -40,6 +40,11 @@ dirName = (chapter.index + 1).toString().padStart(2, '0')
 > 这推翻了我之前「dirName 留空、交给 ChapterLayout 补零」的做法——那个只在整本下载时成立。
 > 现在目录名仍然是 `01`/`02`（没改布局），只是序号改成按原始章节算。
 
+**单话本**（picacg 的 `chapters` 为空，比如假数据编号 101）：也落成一个「话」——
+`ChapterPlan(id = "1", dirName = "01")`，清单带 `chapterId=1`。这样下载页卡片显示
+`1 話 · 12P`、阅读器按话读；详情页不显示章节区（判据仍是 `chapters.size > 1`）。
+别的源（hitomi/绅漫）不受影响：它们的清单没有 `chapterId`，卡片只显示 `12P`。
+
 ## 4. 删某话
 
 `DownloadStore.removeChapter(site, galleryId, chapterId)`：
