@@ -741,8 +741,13 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
             val removeUrl = lastUrl
             val removeForm = lastForm
             val slot = runCatching { api.favoriteSlot(4382956L, "abc") }.getOrNull()
-            IosLog.append("[smoke] eh-fav addUrl=$addUrl addForm=$addForm")
-            IosLog.append("[smoke] eh-fav removeUrl=$removeUrl removeForm=$removeForm slot=$slot")
+            val addLine = "[smoke] eh-fav addUrl=$addUrl addForm=$addForm"
+            val removeLine = "[smoke] eh-fav removeUrl=$removeUrl removeForm=$removeForm slot=$slot"
+            // 文件日志 + stdout：sim-log.txt 收 stdout，CI 取消时也能从日志里拿到
+            IosLog.append(addLine)
+            IosLog.append(removeLine)
+            println(addLine)
+            println(removeLine)
         }
         screen = Screen.FavProbe(guest = route == "eh-fav-guest", nhentai = route == "eh-fav-nh")
     }
