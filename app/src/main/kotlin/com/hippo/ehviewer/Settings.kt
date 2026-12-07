@@ -103,6 +103,14 @@ object Settings : DataStorePreferences(null) {
     // 批量导出时同名文件的处理方式：0 跳过、1 覆盖、2 改名（默认，对用户最安全）
     val exportConflictPolicy = intPref("export_conflict_policy", 2)
 
+    /**
+     * 打包成功后删除源图。默认关。
+     *
+     * 只在 CBZ 生成**并校验通过**之后删；导出失败或用户取消都不删——
+     * 「删了结果 CBZ 是坏的」比「多占一份空间」糟得多。
+     */
+    val exportDeleteSource = boolPref("export_delete_source", false)
+
     val webDavUrl = stringPref("webdav_url", "")
 
     /** 远端根目录名，默认 ehviewer-pro */
