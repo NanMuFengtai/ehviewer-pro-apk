@@ -73,7 +73,7 @@ object ExportRunner {
                 return@withContext ExportResult.missing()
             }
         val queue = ExportQueue.restore(snapshot)
-        val directory = SafDirectory(context, Uri.parse(job.targetUri))
+        val directory = openExportTarget(context, Uri.parse(job.targetUri))
         // 目标目录不可用（被删、权限丢了、选中的不是目录）。这**不是取消**：
         // 以前直接返回 missing()，界面上显示成「已取消」，用户以为是自己点的。
         // 现在把没做的条目逐条标成写失败，导出记录里能看到原因。
@@ -127,7 +127,7 @@ object ExportRunner {
     }
 
     private suspend fun exportOne(
-        directory: SafDirectory,
+        directory: ExportTarget,
         existing: MutableSet<String>,
         queue: ExportQueue,
         item: ExportItem,
@@ -159,7 +159,7 @@ object ExportRunner {
         }
         try {
             // create 必须在 try 里：目录在跑的中途被删掉时它会抛，漏到外层会被当成取消。
-            val uri = directory.create(target) ?: run {
+            val uri = directory.create(target, ExportTarget.MIME_CBZ) ?: run {
                 queue.markFailed(gid, ExportReason.TARGET_WRITE)
                 return
             }

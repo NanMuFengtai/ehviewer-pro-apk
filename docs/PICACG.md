@@ -692,3 +692,70 @@ value = runCatching {
 
 第一版就是直接在 `produceState` 里读 `downloadImageList`，结果抽屉一打开就反复搬异常，
 模拟器（5556）最后卡到连 `screencap` 都超时。这条写在这里，别人再加「抽屉里带数据的东西」时别再踩。
+
+---
+
+## 详情页读盘与「删完话卡片还写旧页数」（2026-12-07，`feat/picacg-download`）
+
+质检报了两条，其实是两个不同的病，一个在详情页、一个在下载记录。
+
+### 一、主线程读盘：`refreshChapterDownloads` 整段搬去 IO
+
+原来每次刷新都是「逐话两次读盘」，而且全在 `viewModelScope`（主线程）上：
+
+```kotlin
+chapters.forEach { chapter ->
+    val total = PicacgDownloads.chapterTotalPages(id, chapter.id)   // 内部先查库（DownloadDirs.warm）
+    val downloaded = PicacgDownloads.localPageCount(id, chapter.id) // store(...) 也在外面
+}
+```
+
+两个函数的 `store(galleryId)` 都在 `withContext(Dispatchers.IO)` **外面**，而 `store()` 要查库
+（`DownloadDirs.warm` → `EhDB.getDownloadDirname`），这一下就落在主线程上。StrictMode 红字指的就是它。
+
+现在换成一次读完：`PicacgDownloads.chapterPages(galleryId, chapterIds)`，整段 `withContext(IO)`，
+**一次扫目录**，每话用 `ChapterStore.completePages(LocalChapter)` 这个新重载计数，不再反复扫。
+`localPageCount` 与 `chapterTotalPages` 也各自把 `store()` 挪进 IO，其它调用点跟着受益。
+
+### 二、删完话卡片还写 `24P`：写回那条路会**静默**失败
+
+卡片上的「xP」读的是下载记录里的 `info.pages`（`DownloadCard` 的 `pagesNow`），
+改它必须走 `DownloadManager` 的「改 `info.pages` → 写库 → `notifyFlow`」那条链路。
+原来的收尾是：
+
+```kotlin
+PicacgChapterDeleteOutcome.RefreshPageTotal -> gidOf(galleryId)?.let { gid ->
+    runCatching { DownloadManager.refreshPageTotal(SITE, gid) }.onFailure { AppLog.w(...) }
+}
+```
+
+而 `refreshPageTotal` 自己还会经 `SourceDownloaders.pageTotalOf` 让源**再算一遍**页数，
+算出来 ≤0 或者与记录相等就直接 `return@command`——**什么都不做、也不报错**。
+外面又裹了一层 `runCatching`，于是「删了话、卡片没变」在界面上看起来像功能没做，日志里也没有失败。
+
+现在的做法：
+
+1. 判断抽成纯函数 `picacgPageTotalAction(剩几话, 盘上几页, 记录几页, 是否在下载)`，
+   返回 `Keep / WriteBack / DropRecord / SkipRunning`，单测 `PicacgPageTotalActionTest` 锁住 7 条；
+2. 新增 `DownloadManager.setPageTotal(site, gid, total)`：**调用方已经算出页数就直接写回**，
+   不再让源算第二遍；`refreshPageTotal` 改成「算一次 → 转交 `setPageTotal`」，写入路径只剩一条；
+3. `PicacgDownloads.syncPageTotal(galleryId)` 用磁盘实际页数校正记录，可重入：
+   一致就什么都不做；盘上一话不剩就撤记录；任务在跑（`STATE_DOWNLOAD`/`STATE_WAIT`）就跳过，免得进度条分母跳；
+4. 找下载记录**先按 `gidText` 精确匹配，再退回 `gid`**——`gidText` 是完整 24 位十六进制，
+   `gid` 只是 60 bit 前缀，从列表/收藏/下载页不同入口拿到的 id 形态不完全一样，只按 gid 查会静默落空；
+5. 详情页每次 `refreshChapterDownloads` 都顺手调一次 `syncPageTotal`，**打开详情页就能自愈**
+   （删目录失败、进程被杀、外部存储被别的程序清掉，都能纠回来）。
+
+日志（过滤 `PicacgDownloads`）：
+
+```
+I PicacgDownloads: deleteChapter 000000640000000000000000/2: left=1
+I PicacgDownloads: syncPageTotal 000000640000000000000000 gid=26843545600 chapters=1 diskPages=12 dbPages=24 action=WriteBack
+```
+
+### 已知限制
+
+- 页数按**清单里记的页数**算，不按「文件是否真的在」算：清单说 12 页、实际少了 3 张图，
+  卡片仍写 12P（章节行会用 `completePages` 显示「已下载 9/12 页」，那里才是逐文件判断）。
+- 这次没有设备可验（5556 的 qemu 卡在不可中断状态），两条修复只有单测与构建：
+  `app 264 / core:common 233 / core:data 209`。设备复验由质检接手。

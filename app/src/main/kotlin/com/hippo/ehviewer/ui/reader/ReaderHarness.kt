@@ -129,6 +129,27 @@ class ReaderHarnessReceiver : BroadcastReceiver() {
                         val readBack = withContext(Dispatchers.Default) { Settings.readingMode.value }
                         AppLog.i(tag, "pid=$pid MODE $mode -> $readBack")
                     }
+                    step == "settings" -> {
+                        val line = buildString {
+                            append("mode=").append(readSetting { it[Settings.readingMode] })
+                            append(" cover=").append(readSetting { it[Settings.twoPageCoverAlone] })
+                            append(" brightness=").append(readSetting { it[Settings.readerBrightness] })
+                            append(" customBrightness=").append(readSetting { it[Settings.readerCustomBrightness] })
+                            append(" volume=").append(readSetting { it[Settings.readWithVolumeKeys] })
+                            append(" nav=").append(readSetting { it[Settings.readerPagerNav] })
+                            append(" edge=").append(readSetting { it[Settings.readerTapZoneEdge] })
+                            append(" autoNext=").append(readSetting { it[Settings.autoNextChapter] })
+                        }
+                        AppLog.i(tag, "pid=$pid SETTINGS $line")
+                    }
+                    step.startsWith("set:") -> {
+                        val body = step.removePrefix("set:")
+                        val key = body.substringBefore('=')
+                        val value = body.substringAfter('=', "")
+                        val applied = applySetting(key, value)
+                        delay(900)
+                        AppLog.i(tag, "pid=$pid SET $key=$value ok=$applied")
+                    }
                     step == "probe-mode" -> {
                         // 设置改了阅读器没响应时，先分清是 flow 没 emit 还是 Compose 没重组
                         val seen = mutableListOf<Int>()
@@ -173,6 +194,24 @@ class ReaderHarnessReceiver : BroadcastReceiver() {
         }
     }
 
+    private suspend fun <T> readSetting(block: (com.ehviewer.core.preferences.Snapshot) -> T): T = withContext(Dispatchers.Default) { block(Settings.snapshot()) }
+
+    private suspend fun applySetting(key: String, value: String): Boolean = runCatching {
+        withContext(Dispatchers.Main) {
+            when (key) {
+                "mode" -> Settings.withMutableSnapshot { it[Settings.readingMode] = value.toInt() }
+                "cover" -> Settings.withMutableSnapshot { it[Settings.twoPageCoverAlone] = value.toBoolean() }
+                "brightness" -> Settings.withMutableSnapshot { it[Settings.readerBrightness] = value.toInt() }
+                "customBrightness" -> Settings.withMutableSnapshot { it[Settings.readerCustomBrightness] = value.toBoolean() }
+                "volume" -> Settings.withMutableSnapshot { it[Settings.readWithVolumeKeys] = value.toBoolean() }
+                "nav" -> Settings.withMutableSnapshot { it[Settings.readerPagerNav] = value.toInt() }
+                "edge" -> Settings.withMutableSnapshot { it[Settings.readerTapZoneEdge] = value.toInt() }
+                "autoNext" -> Settings.withMutableSnapshot { it[Settings.autoNextChapter] = value.toBoolean() }
+                else -> error("unknown key $key")
+            }
+        }
+    }.isSuccess
+
     private suspend fun snapshotOnMain(): ReaderHarnessSnapshot? = withContext(Dispatchers.Main) { ReaderHarness.handle?.snapshot() }
 
     private suspend fun logState(pid: Int) {
@@ -205,6 +244,8 @@ data class ReaderHarnessSnapshot(
     val readingMode: String,
     /** 阅读器认为「落库页」（0 基）；切话/退出存的就是它。 */
     val savedPage: Int,
+    /** 当前窗口亮度覆盖值（0f..1f）；null = 跟随系统。 */
+    val brightness: Float?,
 ) {
     /** `chapter=2/2 title=第二话 screen=3/3 atEnd=true countdown=0ms fired=false reason=碰屏` */
     fun format(): String = buildString {
@@ -218,5 +259,6 @@ data class ReaderHarnessSnapshot(
         append(" reason=").append(cancelReason ?: "-")
         append(" mode=").append(readingMode)
         append(" savedPage=").append(savedPage + 1)
+        append(" brightness=").append(brightness ?: "-")
     }
 }

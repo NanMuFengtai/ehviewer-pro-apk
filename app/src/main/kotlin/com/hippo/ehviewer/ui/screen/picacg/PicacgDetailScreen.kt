@@ -47,6 +47,7 @@ import com.ehviewer.core.source.SourceChapter
 import com.ehviewer.core.source.SourceGallery
 import com.ehviewer.core.source.SourceGalleryDetail
 import com.ehviewer.core.util.launchUI
+import com.hippo.ehviewer.picacg.PicacgChapterDownload
 import com.hippo.ehviewer.picacg.PicacgChapterRequest
 import com.hippo.ehviewer.picacg.PicacgHistory
 import com.hippo.ehviewer.picacg.PicacgRepository

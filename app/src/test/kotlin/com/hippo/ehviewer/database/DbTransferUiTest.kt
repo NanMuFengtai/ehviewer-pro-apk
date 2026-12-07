@@ -46,13 +46,14 @@ class DbTransferUiTest {
         assertFalse(verdict.allowed)
         assertTrue("要说清是 v99", verdict.detail.contains("v99"))
         assertTrue("要说清当前只到 v27", verdict.detail.contains("v27"))
+        assertTrue("要给下一步：先升级 App", verdict.detail.contains("更新到"))
     }
 
     @Test
     fun unreadableSchemaVersionIsRejected() {
         val verdict = evaluateImportCandidate(ImportCandidateInfo(0, 0, emptyMap()), 27)
         assertFalse(verdict.allowed)
-        assertTrue(verdict.detail.isNotBlank())
+        assertTrue("要给下一步：换个文件", verdict.detail.contains("换一个"))
     }
 
     @Test

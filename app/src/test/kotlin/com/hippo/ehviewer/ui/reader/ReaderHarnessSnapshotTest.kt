@@ -24,6 +24,7 @@ class ReaderHarnessSnapshotTest {
         cancelReason = null,
         readingMode = "TWO_PAGE",
         savedPage = 1,
+        brightness = 0.9f,
     )
 
     @Test
@@ -40,6 +41,7 @@ class ReaderHarnessSnapshotTest {
             "reason=-",
             "mode=TWO_PAGE",
             "savedPage=2",
+            "brightness=0.9",
         ).forEach { field ->
             assertTrue("缺少 $field: $line", line.contains(field))
         }
