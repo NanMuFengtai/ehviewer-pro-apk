@@ -231,6 +231,34 @@ object EhDB {
         runCatching { db.galleryDao().delete(galleryInfo) }
     }
 
+    /**
+     * 仅 androidTest：改一本的标题，用来在设备上造「两台设备改了同一本」的并发场景。
+     *
+     * 走 DAO / 同一个 Room 连接池。**不要**为了测试另开一个 Room 实例——同一进程里两个实例
+     * 会互相看到对方的数据，读出来的东西不可信（§5.6 就是被这个坑住的）。
+     *
+     * @return 实际更新的行数
+     */
+    @androidx.annotation.VisibleForTesting
+    internal suspend fun testSetGalleryTitle(site: String, gid: Long, title: String): Int {
+        val dao = db.galleryDao()
+        val entity = dao.load(site, gid) ?: return 0
+        entity.title = title
+        dao.upsert(entity)
+        return 1
+    }
+
+    /**
+     * 仅 androidTest：读一本的当前值（同步落库之后「我这台最终读到什么」）。
+     *
+     * @return `title|category|pages|favSlot|localFav`，不存在返回 null
+     */
+    @androidx.annotation.VisibleForTesting
+    internal suspend fun testReadGallery(site: String, gid: Long): String? {
+        val e = db.galleryDao().load(site, gid) ?: return null
+        return "${e.title}|${e.category}|${e.pages}|${e.favoriteSlot}|${e.localFavorited}"
+    }
+
     suspend fun updateGalleryInfo(galleryInfoList: List<GalleryEntity>) {
         val dao = db.galleryDao()
         galleryInfoList.forEach { galleryInfo ->
