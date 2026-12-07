@@ -324,7 +324,7 @@ jobs:
             cp "$apk" "release/EhViewer-${version}-${abi}.apk"
           done
           expected=$(printf 'EhViewer-%s-%s.apk\n' "$version" arm64-v8a "$version" armeabi-v7a "$version" universal "$version" x86_64 | sort)
-          actual=$(find release -type f | sed 's,^.*/,,,' | sort)
+          actual=$(find release -type f | sed 's,^.*/,,' | sort)
           [[ "$actual" == "$expected" ]] || { echo "::error::Expected exactly four preview APKs."; echo "$actual"; exit 1; }
 
           notes=$(cat <<NOTES
