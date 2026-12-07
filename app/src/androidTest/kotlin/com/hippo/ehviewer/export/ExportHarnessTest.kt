@@ -1,20 +1,28 @@
 package com.hippo.ehviewer.export
 
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.ehviewer.core.database.model.ExportJobState
 import com.ehviewer.core.export.ConflictPolicy
 import com.ehviewer.core.export.ExportItem
 import com.ehviewer.core.export.ExportItemState
+import com.ehviewer.core.export.ExportReason
 import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.download.DownloadManager
+import com.hippo.ehviewer.download.downloadDir
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import splitties.init.appCtx
@@ -173,6 +181,79 @@ class ExportHarnessTest {
                 "DL site=$site gid=$gid present=${info != null} " +
                     "dirname=${info?.dirname} state=${info?.state} pages=${info?.pages}",
             )
+        }
+    }
+
+    /**
+     * 探测目标目录到底「还在不在」。
+     *
+     * `SafDirectory.names()` 里 `resolver.query` 返回 null 时**不会抛**，于是「目录被删」
+     * 看起来和「空目录」一样，后面才会在 `create` 上炸，被 `catch (Throwable)` 当成取消。
+     * 这里把 query 的原始结果打出来：cursor 是不是 null、有几行、抛了什么。`-e uri <tree-uri>`
+     */
+    @Test
+    fun probeTarget() = runBlocking<Unit> {
+        withContext<Unit>(Dispatchers.IO) {
+            val uri = targetUri()
+            Log.i(tag, "PROBE tree=$uri")
+            val treeDocId = runCatching { DocumentsContract.getTreeDocumentId(uri) }
+            Log.i(tag, "PROBE treeDocumentId=${treeDocId.getOrNull()} err=${treeDocId.exceptionOrNull()?.javaClass?.simpleName}")
+
+            runCatching {
+                val id = treeDocId.getOrThrow()
+                val tree = DocumentsContract.buildTreeDocumentUri(uri.authority, id)
+                val root = DocumentsContract.buildDocumentUriUsingTree(tree, id)
+                val cursor = appCtx.contentResolver.query(root, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID), null, null, null)
+                Log.i(tag, "PROBE rootQuery cursorNull=${cursor == null} rows=${cursor?.use { it.count }}")
+            }.onFailure { Log.i(tag, "PROBE rootQuery THREW ${it.javaClass.name}: ${it.message}") }
+
+            runCatching {
+                val id = treeDocId.getOrThrow()
+                val tree = DocumentsContract.buildTreeDocumentUri(uri.authority, id)
+                val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, id)
+                val cursor = appCtx.contentResolver.query(children, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)
+                Log.i(tag, "PROBE childQuery cursorNull=${cursor == null} rows=${cursor?.use { it.count }}")
+            }.onFailure { Log.i(tag, "PROBE childQuery THREW ${it.javaClass.name}: ${it.message}") }
+
+            runCatching {
+                val created = SafDirectory(appCtx, uri).create("probe-${System.currentTimeMillis()}.cbz")
+                Log.i(tag, "PROBE create uri=$created")
+            }.onFailure { Log.i(tag, "PROBE create THREW ${it.javaClass.name}: ${it.message}") }
+        }
+    }
+
+    /**
+     * 目标目录被删之后再导出：必须是「失败」，不是「取消」，而且源文件一点不动。
+     *
+     * 前置：先 `adb shell rm -rf /sdcard/Download/EhExport`。这里会先检查目录确实不在，
+     * 还在就 throw——免得拿上一次的结果当结论。断言直接决定 instrument 的 OK/FAIL。
+     */
+    @Test
+    fun exportToMissingDir() = runBlocking<Unit> {
+        withContext<Unit>(Dispatchers.IO) {
+            val list = items()
+            val dir = SafDirectory(appCtx, targetUri())
+            check(!dir.exists()) { "先删掉目标目录再跑：adb shell rm -rf /sdcard/Download/EhExport" }
+
+            val jobId = ExportRunner.createJob(list, targetUri(), ConflictPolicy.RENAME)
+            val result = ExportRunner.run(appCtx, jobId)
+            Log.i(tag, "MISSING-DIR job=$jobId ${line(result)}")
+
+            assertEquals("cancelled 必须是 false", false, result.cancelled)
+            assertEquals("每条都要 FAILED", list.size, result.failed)
+            assertEquals("不应该有成功的", 0, result.done)
+            assertEquals("原因要指向「重选目录」", mapOf(ExportReason.TARGET_UNAVAILABLE to list.size), result.failures)
+            assertEquals("任务应收尾", ExportJobState.FINISHED, EhDB.loadExportJob(jobId)?.state)
+
+            // 源文件一点不动：记录还在、下载目录还在
+            list.forEach { item ->
+                val info = DownloadManager.getDownloadInfo(item.site, item.gid)
+                assertNotNull("源记录 ${item.site}:${item.gid}", info)
+                val source = info!!.downloadDir?.toFile()
+                assertTrue("源目录 ${item.site}:${item.gid}", source != null && source.exists())
+            }
+            // 目标侧没有垃圾：目录没被重新建出来
+            assertFalse("目标目录不该被重建", dir.exists())
         }
     }
 
