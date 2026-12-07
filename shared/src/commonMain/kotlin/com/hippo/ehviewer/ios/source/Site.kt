@@ -23,7 +23,9 @@ fun Site.toResearchSource(): ResearchSource? = when (this) {
     Site.NHENTAI -> ResearchSource.NHENTAI
     Site.HITOMI -> ResearchSource.HITOMI
     Site.HTMANGA -> ResearchSource.HTMANGA
-    Site.PICACG, Site.JMCOMIC -> null
+    // 哔咔也进了换源表（渔夫 43506e5 加进 core 的 ResearchSource）；禁漫仍未接
+    Site.PICACG -> ResearchSource.PICACG
+    Site.JMCOMIC -> null
 }
 
 /** core 源里用字符串 id 的站（hitomi / 绅漫 / 哔咔）；E/N/禁 走各自的老实现。 */
