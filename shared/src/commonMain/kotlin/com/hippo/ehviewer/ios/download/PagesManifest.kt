@@ -3,7 +3,6 @@ package com.hippo.ehviewer.ios.download
 import com.ehviewer.core.download.DEFAULT_DOWNLOAD_EXT
 import com.ehviewer.core.download.PageIntegrity
 import com.ehviewer.core.download.extension
-import com.ehviewer.core.download.PageIntegrity
 import com.ehviewer.core.download.extensionFromUrl
 import com.hippo.ehviewer.ios.net.AppJson
 import com.hippo.ehviewer.ios.net.IosLog

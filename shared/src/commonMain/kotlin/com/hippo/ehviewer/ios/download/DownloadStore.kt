@@ -310,7 +310,8 @@ object DownloadStore {
                 IosLog.append("[download] missing page ${index + 1} ${dir.name} -> 回网络")
                 return null
             }
-            val size = runCatching { fs.metadata(path).size }.getOrDefault(0L)
+            // okio 的 FileMetadata.size 是 Long?（有些平台拿不到），拿不到就当 0 -> 判不完整
+            val size = runCatching { fs.metadata(path).size }.getOrNull() ?: 0L
             if (!PageIntegrity.isIntact(page.bytes, size)) {
                 IosLog.append(
                     "[download] corrupt page ${index + 1} ${dir.name} " +
