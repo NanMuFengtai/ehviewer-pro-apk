@@ -191,6 +191,13 @@ class Handler(BaseHTTPRequestHandler):
                     retry_after=None,
                     slow_ms=0,
                     prefix="d",
+                    # 重定向和 mtime 偏移也必须清：只清 fail_* 的话，上一次注入的
+                    # redirect_times=1 会留到下一轮，把首次同步的 PUT 302 到不存在的
+                    # /moved/...，表现为「父目录不存在（409）」，排查时会严重误判。
+                    mtime_days_ago=0,
+                    redirect_method=None,
+                    redirect_times=0,
+                    redirect_location=None,
                 )
             self._send(200, b"reset", {"Content-Type": "text/plain"})
             return True

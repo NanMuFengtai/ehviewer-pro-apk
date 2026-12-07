@@ -17,6 +17,34 @@ interface GalleryDao {
     @Query("SELECT * FROM GALLERIES")
     suspend fun list(): List<GalleryEntity>
 
+    /**
+     * 只要 `GID_TEXT`，不整行读。
+     *
+     * 同步写回时只需要知道「本地原来有没有 gidText」，用 [load] 会把整行（含可能超大的
+     * `SIMPLE_TAGS`）拖进 CursorWindow，一行坏数据就能让整个同步崩掉。
+     */
+    @Query("SELECT GID_TEXT FROM GALLERIES WHERE SITE = :site AND GID = :gid")
+    suspend fun loadGidText(site: String, gid: Long): String?
+
+    /** 存在性判断：只要行数，同理不整行读。 */
+    @Query("SELECT COUNT(*) FROM GALLERIES WHERE SITE = :site AND GID = :gid")
+    suspend fun countByKey(site: String, gid: Long): Int
+
+    /**
+     * 同步用的整表快照：和 [list] 同列，只把 `SIMPLE_TAGS` 截到 64 KB。
+     *
+     * 为什么要它：`list()` 是 `SELECT *`，而 SQLite 的 CursorWindow 默认 2 MB，
+     * 只要有一行的 `SIMPLE_TAGS` 超过这个量级（脏数据能到 2.3 MB），整个查询就抛
+     * `SQLiteBlobTooBigException`，同步一步都跑不了。正常标签是几 KB，
+     * 到 64 KB 以上的一定是坏数据，截断读比整库读不出来有用得多。
+     */
+    @Query(
+        "SELECT GID, TOKEN, TITLE, TITLE_JPN, THUMB, CATEGORY, POSTED, UPLOADER, RATING, " +
+            "substr(SIMPLE_TAGS, 1, 65536) AS SIMPLE_TAGS, PAGES, SIMPLE_LANGUAGE, " +
+            "FAVORITE_SLOT, SITE, LOCAL_FAVORITED, GID_TEXT FROM GALLERIES",
+    )
+    suspend fun listForSync(): List<GalleryEntity>
+
     /** 批量取：同一个站内按 gid 集合查，给下载列表组装用。跨站请分别调用。 */
     @Query("SELECT * FROM GALLERIES WHERE SITE = :site AND GID IN (:gids)")
     suspend fun listByGids(site: String, gids: List<Long>): List<GalleryEntity>

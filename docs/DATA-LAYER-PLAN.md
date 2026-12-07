@@ -644,6 +644,67 @@ line='trace-bodyPUT /moved/t6.txt HTTP/1.1' msg=Unsupported method ('trace-bodyP
 
 ---
 
+### 2.14 同步的端到端脚本化回归（2026-12-08）
+
+同步有 12 个场景，每次改动靠人挑几个跑、质检又跑不起来。现在一条命令跑完整套：
+
+```
+tools/sync-e2e.sh                          # 单机，双机场次标 SKIP
+tools/sync-e2e.sh --device-a emulator-5558 --device-b emulator-5554
+tools/sync-e2e.sh --no-install --only S12  # 包已装、只跑一个场景，调试用
+```
+
+每个场景打「期望 vs 实际」和 PASS/FAIL，最后汇总 `PASS n / FAIL m / SKIP k`，**有 FAIL 就 exit 1**。
+脚本自己起 WebDAV 测试服务（已有人在跑就复用）、自己清远端、给两台各生成一个固定 deviceId。
+
+| 场景 | 判据 |
+|---|---|
+| S01 首同步 | `pushed>0`；远端 `ops.jsonl` 200 且非空 |
+| S02 二次无变化 | `pushed=0`、`conflicts=0`、`tombstones=0` |
+| S03 双设备合并 | B 拉到数据；两台 `GALLERY` 值相同 |
+| S04 并发冲突 | 两台并行同步，`CONFLICT` 行里 winner 一致 |
+| S05 冲突收口 | B 上收口后冲突数 -1 |
+| S06 远端日志补传 | 删掉远端日志后同步 `restored=true` 且远端被补回 |
+| S07 日志压实 | SKIP：阈值 2000 ops，脚本造不出（由 `SyncLogCompactorTest` 覆盖） |
+| S08 中断恢复 | 远端塞半份 JSONL，同步不崩、远端被修复 |
+| S09 设备管理 | `dumpDevices` 看到两台；删掉一台后少一台 |
+| S10 子路径 | 地址带 `/dav-sub` 时日志落在 `/dav-sub/ehviewer-pro/...` |
+| S11 重定向 | 注入 302 的 PUT，客户端跟随后文件落在新位置 |
+| S12 URL 编码 | `编 码#1.txt` 用编码后的 URL 取到 200；不编码取不到 |
+| S13 本机自洽 | 库里那本的值 == 本机日志里该 slot 末条 op 的 title（抓「合并了但写库没跟上」） |
+
+**怎么加场景**：写一个 `scenario_sXX_xxx()` 函数，内部用 `expect_eq` / `expect_true` / `do_sync`
+断言（失败会自动计数），然后把它加进 `SCENARIOS` 数组。函数返回非 0 就是 FAIL，不用自己计数。
+
+**跑出来的结果（5558 单机，2026-12-08 02:0x）**：`PASS 17 / FAIL 0 / SKIP 5`，exit 0。
+实跑 8 个场景（S01/S02/S06/S08/S10/S11/S12/S13），SKIP 的 5 个是 S03/S04/S05/S09（需要第二台设备）
+和 S07（压实阈值造不出，由单测覆盖）。双机那四个等第二台空出来，一条 `--device-b <serial>` 就能补。
+
+### 2.14.1 这个脚本抓到的两个真 bug
+
+**① 一行 2.3 MB 的 `SIMPLE_TAGS` 让整个同步崩死。**
+`GalleryDao.list()` 是 `SELECT *`，SQLite 的 CursorWindow 默认 2 MB，一行超限就抛
+`SQLiteBlobTooBigException`，同步一步都跑不了。设备上真有一行：GID 4381014 的
+`SIMPLE_TAGS` 是 2,359,482 字节的连续反斜杠（写入路径的转义出了问题，属于脏数据）。
+
+修法是两条腿：
+- `syncGalleryRows` 先试 `list()`，失败改用 `listForSync()`——同一个查询把
+  `SIMPLE_TAGS` 截到 64 KB，正常标签远到不了这个量级；
+- 写回时的 `syncUpsertGallery` 原来用 `dao.load()` 整行读、`syncGalleryExists` 也一样，
+  全改成只读 `GID_TEXT` 一列 / `COUNT(*)`。
+
+**② 端到端跑不通的另一半是测试服务自己的 bug。**
+`/__reset` 只清了 `fail_*`，没清 `redirect_*`。上一轮 S11 注入的 `redirect_times=1`
+留到下一轮，把 S01 的 PUT 302 到不存在的 `/moved/...`，报「父目录不存在（409）」——
+看起来像客户端建目录失败，其实是上一轮的注入没清。已修 `server.py`。
+
+**③ 三个脚本层面的坑，一起记下来**
+- `adb shell` 传参：值里带空格或 `#` 必须自己加引号，否则设备 shell 拆成两个参数，
+  `am` 报一个和测试无关的 `Invalid userId`；
+- `davPut` 的路径是相对**用户填的服务器地址**，不含 `remoteRoot`（`ehviewer-pro`）；
+  多拼一层就是 404；
+- `curl --data-binary "$内容"` 会把内容当**文件名**（`File name too long`），长内容走 stdin。
+
 ## 3. 收藏互转
 
 ### 3.1 三个站的能力差
