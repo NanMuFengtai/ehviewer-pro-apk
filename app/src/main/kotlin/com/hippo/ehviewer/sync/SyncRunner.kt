@@ -1,13 +1,10 @@
 package com.hippo.ehviewer.sync
 
-import com.ehviewer.core.sync.DavCredentials
 import com.ehviewer.core.sync.SyncConflictFilter
 import com.ehviewer.core.sync.SyncEngine
 import com.ehviewer.core.sync.SyncOptions
 import com.ehviewer.core.sync.SyncReport
-import com.ehviewer.core.sync.WebDavClient
 import com.hippo.ehviewer.Settings
-import java.util.UUID
 import kotlin.time.Clock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -33,24 +30,10 @@ object SyncRunner {
 
     suspend fun run(): SyncReport = withContext(Dispatchers.IO) {
         val snapshot = Settings.snapshot()
-        val url = snapshot[Settings.webDavUrl].trim()
-        if (url.isEmpty()) error("请先填写 WebDAV 服务器地址")
-        val user = snapshot[Settings.webDavUser].trim()
-        val password = SyncSecretStore.load()
-        if (user.isNotEmpty() && password == null) error("密码没有保存成功，请重新填写")
-
-        val deviceId = snapshot[Settings.webDavDeviceId] ?: UUID.randomUUID().toString().also { generated ->
-            Settings.withMutableSnapshot { it[Settings.webDavDeviceId] = generated }
-        }
-
-        val client = WebDavClient(
-            baseUrl = url,
-            transport = OkHttpDavTransport(),
-            credentials = if (user.isEmpty()) null else DavCredentials(user, password.orEmpty()),
-            // 最多重试 2 次（含首次共 3 次），指数退避 1s/2s：别让 WorkManager 一次任务卡半小时
-            maxAttempts = 3,
-            baseDelayMs = 1_000,
-        )
+        // 地址/密码的校验、重试参数、本机 id 的生成都在 SyncClientFactory 里：
+        // 设备管理那边也要用同一套，不能各造各的（两边生成 deviceId 会让列表里多出一台「自己」）
+        val deviceId = SyncClientFactory.deviceIdOf()
+        val client = SyncClientFactory.create()
         val store = EhSyncStore(snapshot[Settings.webDavHistoryLimit])
         val engine = SyncEngine(
             client = client,
@@ -122,7 +105,7 @@ object SyncRunner {
 
         // 同步结束后看一眼要不要压实本机日志（阈值 + 7 天冷却都在 compactIfNeeded 里判）。
         // 独立 try：压实失败绝不能让一次已经成功的同步变成失败。
-        val root = snapshot[Settings.webDavRoot].trim('/').ifEmpty { "ehviewer-pro" }
+        val root = SyncClientFactory.rootOf()
         runCatching {
             LogCompactor.compactIfNeeded(
                 deviceId = deviceId,

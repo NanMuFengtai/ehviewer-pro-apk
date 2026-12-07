@@ -5,7 +5,8 @@
 外加一组控制端点，用来注入失败与慢响应：
 
     POST /__control   {"method": "PROPFIND", "times": 2, "status": 503,
-                       "retry_after": 2, "slow_ms": 800, "prefix": "d"}
+                       "retry_after": 2, "slow_ms": 800, "prefix": "d",
+                       "mtime_days_ago": 45}
     POST /__reset     清空文件与注入配置
     GET  /__health    200 表示服务活着
     GET  /__state     返回当前文件/目录清单（JSON）
@@ -41,6 +42,9 @@ CONTROL = {
     "retry_after": None,
     "slow_ms": 0,
     "prefix": "d",
+    # PROPFIND 里 Last-Modified 往前偏这么多天。用来测「超期设备可清理」：
+    # 服务是纯内存的，文件没有真实 mtime，不偏就永远显示「刚刚写过」。
+    "mtime_days_ago": 0,
 }
 COUNTS = {}     # method -> 已处理的请求数
 
@@ -165,7 +169,15 @@ class Handler(BaseHTTPRequestHandler):
             body = self._read_body()
             payload = json.loads(body or b"{}")
             with STATE_LOCK:
-                for key in ("fail_method", "fail_times", "fail_status", "retry_after", "slow_ms", "prefix"):
+                for key in (
+                    "fail_method",
+                    "fail_times",
+                    "fail_status",
+                    "retry_after",
+                    "slow_ms",
+                    "prefix",
+                    "mtime_days_ago",
+                ):
                     if key in payload:
                         CONTROL[key] = payload[key]
                 COUNTS.clear()
@@ -228,9 +240,10 @@ class Handler(BaseHTTPRequestHandler):
                 type_xml = "<{rt}/>".format(rt=resourcetype)
                 size_xml = "<{n}>{s}</{n}>".format(n=getcontentlength, s=size)
                 etag_xml = '<{n}>"{s}"</{n}>'.format(n=getetag, s=size)
-            modified = datetime.datetime.now(datetime.timezone.utc).strftime(
-                "%a, %d %b %Y %H:%M:%S GMT"
-            )
+            modified = (
+                datetime.datetime.now(datetime.timezone.utc)
+                - datetime.timedelta(days=CONTROL["mtime_days_ago"])
+            ).strftime("%a, %d %b %Y %H:%M:%S GMT")
             name = entry_path.rsplit("/", 1)[-1] or "/"
             chunks.append(
                 "<{resp}>"

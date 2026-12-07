@@ -6,8 +6,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -21,8 +23,13 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.ehviewer.core.sync.SyncConflict
+import com.ehviewer.core.sync.SyncDeviceInfo
+import com.ehviewer.core.sync.SyncDeviceList
+import com.ehviewer.core.sync.SyncDeviceState
 import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.sync.SyncClientFactory
 import com.hippo.ehviewer.sync.SyncConflictAction
+import com.hippo.ehviewer.sync.SyncDevices
 import com.hippo.ehviewer.sync.SyncSecretStore
 import com.hippo.ehviewer.sync.SyncTestConnection
 import com.hippo.ehviewer.sync.SyncWorker
@@ -54,6 +61,14 @@ fun WebDavSyncSection(modifier: Modifier = Modifier) {
     /** 正在处理的那条冲突（`实体|主键`）；非空时整列不可点，也用来显示「正在处理…」 */
     var handlingSlot by remember { mutableStateOf<String?>(null) }
 
+    /** 远端设备清单。null 表示还没读；空列表是合法的「只有本机/一台都没有」。 */
+    var devices by remember { mutableStateOf<List<SyncDeviceInfo>>(emptyList()) }
+    var devicesLoading by remember { mutableStateOf(false) }
+    var devicesError by remember { mutableStateOf<String?>(null) }
+
+    /** 点了「清理」但还没确认的那台 */
+    var pendingRemoval by remember { mutableStateOf<SyncDeviceInfo?>(null) }
+
     val json = remember { Json { ignoreUnknownKeys = true } }
 
     fun reloadSummary() {
@@ -68,12 +83,34 @@ fun WebDavSyncSection(modifier: Modifier = Modifier) {
         }
     }
 
+    /**
+     * 读远端设备清单。
+     *
+     * 失败要显式摆在界面上（码匠要求「离线时该块显式失败，不要静止不动」）：
+     * 留一个空列表 + 一行错误，用户知道是没连上，而不是「远端真的只有我一台」。
+     */
+    fun refreshDevices() {
+        if (devicesLoading) return
+        devicesLoading = true
+        devicesError = null
+        scope.launch {
+            val self = deviceId.ifEmpty { SyncClientFactory.deviceIdOf() }
+            runCatching { SyncDevices.load(self) }
+                .onSuccess { devices = SyncDeviceList.sortForDisplay(it, System.currentTimeMillis()) }
+                .onFailure { devicesError = it.message ?: it::class.simpleName }
+            devicesLoading = false
+        }
+    }
+
     LaunchedEffect(Unit) {
         val snapshot = Settings.snapshot()
         url = snapshot[Settings.webDavUrl]
         user = snapshot[Settings.webDavUser]
         hasPassword = SyncSecretStore.hasPassword()
         reloadSummary()
+        // 有地址就顺手读一次设备列表：用户一进设置页就该看到「远端有谁」，
+        // 而不是先点一下才知道。失败只标在这一块里，不弹 Toast 打扰。
+        if (url.isNotEmpty()) refreshDevices()
     }
 
     fun toast(message: String) = Toast.makeText(context, message, Toast.LENGTH_LONG).show()
@@ -257,10 +294,106 @@ fun WebDavSyncSection(modifier: Modifier = Modifier) {
                 }
             }
         }
+
+        // ---- 已连接的设备 ----
+        Preference(
+            title = if (devicesLoading) {
+                "已连接的设备 · 正在读取…"
+            } else if (devices.isEmpty()) {
+                "已连接的设备"
+            } else {
+                "已连接的设备（${devices.size}）"
+            },
+            summary = when {
+                devicesLoading -> "正在向服务器要设备清单"
+                devicesError != null -> "读取失败：$devicesError\n点这里重试"
+                devices.isEmpty() -> "远端还没有设备记录。同步过一次之后这里会列出来"
+                else -> buildString {
+                    val others = devices.count { !it.isSelf }
+                    append(if (others == 0) "只有本机" else "本机 + $others 台其他设备")
+                    append("；超过 ${SyncDeviceList.STALE_DAYS_DEFAULT} 天没有新写入的设备可以清理")
+                }
+            },
+        ) {
+            if (devicesLoading) return@Preference
+            refreshDevices()
+        }
+        devices.forEach { device ->
+            val state = SyncDeviceList.stateOf(device, System.currentTimeMillis())
+            val deletable = SyncDeviceList.canDelete(device, System.currentTimeMillis())
+            Preference(
+                title = buildString {
+                    append(SyncDeviceList.shortId(device.deviceId))
+                    if (device.isSelf) append(" · 本机")
+                },
+                summary = buildString {
+                    append(stateLabel(state))
+                    append(" · ").append(formatBytes(device.opBytes))
+                    val seen = SyncDeviceList.lastSeenAt(device, System.currentTimeMillis())
+                    append(" · ")
+                    append(if (seen == null) "最后写入时间未知" else "最后写入 ${formatTimestamp(seen)}")
+                    if (deletable) append("\n点这里清理这台设备")
+                },
+            ) {
+                when {
+                    device.isSelf -> toast("本机不能删除")
+                    state == SyncDeviceState.UNKNOWN_AGE -> toast("服务器没给写入时间，不提供删除")
+                    deletable -> pendingRemoval = device
+                }
+            }
+        }
+    }
+
+    pendingRemoval?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingRemoval = null },
+            title = { Text("删除另一台设备？") },
+            text = {
+                Text(
+                    "将删除 ${SyncDeviceList.shortId(target.deviceId)} 在服务器上的同步日志。" +
+                        "\n\n那台设备还没有被合并的变更会永久丢失。" +
+                        "如果它还在用，下次同步会重新建一份日志，但已经丢掉的历史补不回来。",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingRemoval = null
+                        scope.launch {
+                            val failure = runCatching { SyncDevices.remove(target.deviceId, deviceId) }
+                                .exceptionOrNull()
+                            if (failure != null) {
+                                toast("删除失败：${failure.message ?: failure::class.simpleName}")
+                                return@launch
+                            }
+                            toast("已删除 ${SyncDeviceList.shortId(target.deviceId)}")
+                            devices = devices.filterNot { it.deviceId == target.deviceId }
+                        }
+                    },
+                ) { Text("删除") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRemoval = null }) { Text("取消") }
+            },
+        )
     }
 }
 
-/** 处理一条冲突至少显示这么久，避免本地写太快、界面闪一下用户什么都看不到。 */
+/** 设备状态在列表里的一句话。 */
+private fun stateLabel(state: SyncDeviceState): String = when (state) {
+    SyncDeviceState.SELF -> "本机"
+    SyncDeviceState.ACTIVE -> "活跃"
+    SyncDeviceState.STALE -> "已超期"
+    SyncDeviceState.UNKNOWN_AGE -> "时间未知"
+}
+
+private fun formatBytes(bytes: Long?): String = when {
+    bytes == null -> "没有日志文件"
+    bytes < 1024 -> "$bytes B"
+    bytes < 1024 * 1024 -> "${bytes / 1024} KB"
+    else -> String.format(java.util.Locale.US, "%.1f MB", bytes / 1024.0 / 1024.0)
+}
+
 private const val MIN_HANDLING_MILLIS = 700L
 
 /**
