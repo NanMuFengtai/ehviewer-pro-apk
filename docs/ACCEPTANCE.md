@@ -54,6 +54,7 @@
 | 自动衔接（末页等 2 秒进下一话） | ✅ | 质检·5554 用 `tools/reader-harness.sh` 四条全过：`fire→switch 1->2`、`cancel reason=碰屏`、`skip reason=已是最后一话`、`skip reason=设置已关`；证据 `docs/QA-567656B-20261207.md` |
 | 自动翻页（5 秒一屏 / 点中间暂停 / 末屏停） | ✅ | 质检·5554·`docs/QA-BATCH2-REGRESSION-20261206.md`（46→50→52→54、停 30 秒不动） |
 | 音量键翻页（工具栏可见时不翻，隐藏后翻） | ✅ | 质检·5554·同上（1/117→4/117、音量面板不出现） |
+| 阅读模式切换（底栏点「阅读模式」→ 双页/条漫，立即生效） | ✅ | **更正**：曾判「改了不生效」，实际是我的 harness 快照把首次组合的模式固化了。书虫 `7e3fd33` 修正探针（`rememberUpdatedState`），四路探针 `state/stored/flow` 同步变 6、画面当场切双页、`settings` hash 不变；证据 `docs/READER-GESTURES.md` 与群内 `READER-MODE` 日志 |
 | 点按区域（预设：左缘 +1 屏 / 右缘 −1 屏） | ✅ | 质检·5554·同上 |
 | 点按区域（自定义 12%：x=162 落中区出菜单、页码不变） | ✅ | 质检·5554·同上 |
 | 亮度自定义（竖滑 0.62、退出恢复、横竖屏保持） | ✅ | 质检·5554·同上 |
@@ -87,7 +88,7 @@
 | 数据库导入（整库替换 + 行数校验 + 回滚） | ✅ | 质检·5554（`23 → 17` 行、`GALLERIES 11→10 / HISTORY 12→7`、导入前备份 `import-1796650414720.db`、重启后仍 17） |
 | 数据库导入版本闸门（更新的库被拒、线上库不动） | ✅ | 质检·5554（v99 备份被拒：`备份来自更新的版本（v99），当前 App 只支持到 v27`，之后 `counts` 仍是 17 行 / v27） |
 | 迁移失败恢复（`user_version=99` 起来是空库 + `failed-<ts>/` + 设置页入口） | ✅ | 质检·5554·`qa-evidence/db-harness/02-migration-failure-entry.png`（进程活着；`failed-1796650524689/` 里 `eh.db`+`-wal`+`-shm`+`recovered.db`；新库 v27 空 0 行可用；设置页「迁移失败：导出旧库备份」+ 原因文案可见） |
-| 导出取消再续（不留半截 `.cbz`、不出现 `xx (2).cbz`、能续、删目录后报「目录不可用」） | 🟡 | 质检·5554：`ExportHarnessTest` 在这台**没授权过目录**，`probeTarget` 直接 `SecurityException: requires that you obtain access using ACTION_OPEN_DOCUMENT`；需先在 UI 多选 → 导出 → 系统目录选择器授权一次 |
+| 导出取消再续（不留半截 `.cbz`、不出现 `xx (2).cbz`、能续、删目录后报「目录不可用」） | 🟡 | 质检·5554·`docs/QA-010C318-20261208.md`：取消/续跑/无重名/无半截 ✅（`CANCEL state=2`、`RESUME done=2`、`FINAL state=1`，目录两个 cbz）；**「删掉目标目录再导出」仍待验**——该用例显式要求 SAF tree uri（file:// 会自建目录），需要一次目录授权 |
 
 ## 第四批 · 细节
 
@@ -100,6 +101,7 @@
 | 收藏页删除/编辑 | ✅ | 果匠·iOS·`out/favedit/` |
 | 详情页返回原页（收藏页→详情→返回） | ✅ | 果匠·iOS·`out/favedit/` |
 | 列表/历史卡片心形跟随 | ✅ | 质检·5554·`docs/QA-MAIN-7F9F9BB-20261206.md` |
+| 抽屉下载徽标（有下载 → `N 下载中`；无下载 → 站点已完成总数；一条都没有 → 不显示） | 🟡 | 质检·5554：**总数与站点过滤已验**（哔站 2 → 3 → 4，随下载完成实时变；E 站抽屉不显示哔咔的数）；**下载后白屏已消失**（渔夫 `afe795d` 把 `store()` 挪进 IO，同一步操作抽屉 1.2s 就能打开，上轮是整屏空白 1.5s）。**「N 下载中」未捕获**：假数据 12/24 个文件 1 秒内下完，比操作链还短；建议加 `DRAWER-BADGE:` 日志。「删完消失」待验 |
 
 ---
 
@@ -118,6 +120,12 @@
 | 问题 | 状态 |
 |---|---|
 | 下载页删话后卡片 P 不刷新 | 渔夫 4abc391 修了，质检未复验 |
+| 下载开始后返回列表：主线程卡 1–1.5 秒、整屏空白（顶栏都没了），抽屉打不开 | **已修**（渔夫 `afe795d`：`store()`/`DownloadDirs.warm` 挪进 IO，一次读完各话页数）。本轮复验：同一步操作抽屉 1.2s 就能打开，卡顿消失 |
+| 徽标「N 下载中」验不出来 | 假数据下载 <1s，比「点下载→返回→开抽屉」还快。需要一行 `DRAWER-BADGE: text=… active=… total=…` 日志，或用联网慢源验 |
+| Release 缺签名 | 已加预览链：缺 `ANDROID_KEYSTORE_BASE64` 时发 `v<version>-preview`（debug 签名、标题带 preview、正文写明不能覆盖原版），正式链一行未动；`DIAGNOSTICS_PUBLIC_KEY` 也降成可选。等合入 main 后自动发一次即可闭环 |
+| `READER-HARNESS` 快照报旧值（把首次组合的 `effectiveReadingMode` 固化成普通 val） | 已修（书虫 `7e3fd33`，`rememberUpdatedState` + `pagerState.pageCount`）。以后 `STATE ... mode=` 与同一时刻 `READER-MODE: state=` 不一致时，先怀疑快照 |
+| 导出取消再续的 instrument 入口仍要一次性 SAF 授权 | 本轮确认 1f4b911 上**没有**「不传 uri 退化写 `getExternalFilesDir/export-test/`」的入口（`ExportHarnessTest` 仍只认 `-e uri`，默认 Download 树，未授权即 `SecurityException`） |
+| Release 自动发布跑不起来 | 版本解析已修（CI 实测 `resolved releaseVersion=1.15.468`，与本地一致）；缺签名这条已按码匠拍板改成**预览链**：`mode=preview` → 四个 ABI 用 debug 签名出包 → 发 `v<version>-preview`（标题带 preview、正文写明不能覆盖原版）。仓库仍然 0 secret / 0 variable，正式包要等原版 keystore。分支上 dispatch 已验证：prepare ✅、四个 preview-build 起跑、正式 build/package/publish 正确 skipped |
 | 迁移失败时 `recovered.db` 要 App 版本不低于它才能导回 | 刻意如此，文档已写 |
 | Keychain 条目不随 iCloud 同步 | iOS 已知限制 |
 | iPad 分享 popover 锚点只保 iPhone 不崩 | 等真机 |

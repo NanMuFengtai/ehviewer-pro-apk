@@ -178,25 +178,35 @@ fun combineRelease(parts: Path, tools: AndroidTools, output: Path, tag: String):
     verifyApks(staging, tools)
     require(!output.exists(NOFOLLOW_LINKS)) { "Refusing to overwrite release payload" }
     val encrypted = temp.resolve("diagnostics").createDirectory()
-    val diagnostics = architectures.associateWith { abi ->
-        val input = parts.resolve("release-part-$abi/diagnostics.enc")
-        require(input.isRegularFile(NOFOLLOW_LINKS) && input.fileSize() > 8 + 4 + 384 + 12 + 16) { "Missing/truncated encrypted matrix diagnostics" }
-        require(input.inputStream().use { it.readNBytes(8).contentEquals("EHVDIAG1".toByteArray()) }) { "Invalid encrypted diagnostics envelope" }
-        val file = encrypted.resolve("$abi.enc")
-        Files.copy(input, file)
-        mapOf("sha256" to sha256(file), "manifest" to manifests.getValue(abi)["diagnostics"])
+    // 诊断公钥是可选的：一个 ABI 都没有 diagnostics.enc 时整批不发诊断包（不能一边有一边没有）。
+    val hasDiagnostics = architectures.all { parts.resolve("release-part-$it/diagnostics.enc").isRegularFile(NOFOLLOW_LINKS) }
+    val diagnostics = if (!hasDiagnostics) {
+        emptyMap()
+    } else {
+        architectures.associateWith { abi ->
+            val input = parts.resolve("release-part-$abi/diagnostics.enc")
+            require(input.fileSize() > 8 + 4 + 384 + 12 + 16) { "Missing/truncated encrypted matrix diagnostics" }
+            require(input.inputStream().use { it.readNBytes(8).contentEquals("EHVDIAG1".toByteArray()) }) { "Invalid encrypted diagnostics envelope" }
+            val file = encrypted.resolve("$abi.enc")
+            Files.copy(input, file)
+            mapOf("sha256" to sha256(file), "manifest" to manifests.getValue(abi)["diagnostics"])
+        }
     }
     // Validate all inputs before exposing any public payload.
-    require(!output.parent.resolve("diagnostics").exists(NOFOLLOW_LINKS)) { "Refusing to overwrite encrypted diagnostics" }
+    if (hasDiagnostics) {
+        require(!output.parent.resolve("diagnostics").exists(NOFOLLOW_LINKS)) { "Refusing to overwrite encrypted diagnostics" }
+    }
     output.createDirectories()
     attachments.forEach { Files.copy(staging.resolve(it.str("name")), output.resolve(it.str("name"))) }
-    val destination = output.parent.resolve("diagnostics").createDirectory()
-    encrypted.listDirectoryEntries().forEach { Files.copy(it, destination.resolve(it.name)) }
+    if (hasDiagnostics) {
+        val destination = output.parent.resolve("diagnostics").createDirectory()
+        encrypted.listDirectoryEntries().forEach { Files.copy(it, destination.resolve(it.name)) }
+    }
     val manifest = mapOf(
         "mode" to "verified-payload", "tag" to tag, "version" to versionFromTag(tag),
         "versionCode" to manifests.values.first()["versionCode"], "source_commit" to source,
         "source_dirty" to false, "source_status" to emptyList<String>(), "attachments" to attachments,
-        "diagnostics" to mapOf("retention_days" to 90, "encrypted_parts" to diagnostics),
+        "diagnostics" to if (hasDiagnostics) mapOf("retention_days" to 90, "encrypted_parts" to diagnostics) else emptyMap<String, Any?>(),
         "github_automatic_sources" to listOf("Source code (zip)", "Source code (tar.gz)"),
     )
     output.parent.resolve("release-manifest.json").writeText(json(manifest))
