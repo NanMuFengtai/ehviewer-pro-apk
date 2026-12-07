@@ -122,11 +122,6 @@ jobs:
 
           shoot() {
             local route="$1" name="$2" wait_s="$3"
-            # TEMP(fav-proof): only eh-fav* until the request-shape log is captured
-            case "$route" in
-              eh-fav*) ;;
-              *) return 0 ;;
-            esac
             echo "--- launch route=$route ---"
             xcrun simctl terminate "$UDID" moe.tarsin.ehviewer 2>/dev/null || true
             sleep 1
@@ -215,8 +210,6 @@ jobs:
           # 额外的 DSH_SMOKE_OFFLINE 只是保险 —— 实测它没能传进 App（诊断日志 [smoke] offline=false）
           offline_shoot() {
             local route="$1" name="$2" wait_s="$3"
-            # TEMP(fav-proof): offline control group skipped this round
-            return 0
             echo "--- launch route=$route (probe urls) ---"
             xcrun simctl terminate "$UDID" moe.tarsin.ehviewer 2>/dev/null || true
             sleep 1
