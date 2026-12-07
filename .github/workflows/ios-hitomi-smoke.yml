@@ -10,7 +10,8 @@ on:
 jobs:
   hitomi-smoke:
     runs-on: macos-15
-    timeout-minutes: 60
+    # 51 条路由 + 编译约 95–105 分钟；60 分钟会把最后几条（双页/离线）截断，标成 cancelled
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
 

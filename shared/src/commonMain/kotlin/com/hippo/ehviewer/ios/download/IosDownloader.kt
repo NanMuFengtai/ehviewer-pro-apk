@@ -161,7 +161,14 @@ object IosDownloader {
         val title = detail.gallery.title.ifBlank { "#$galleryId" }
         if (detail.chapters.isEmpty()) {
             val pages = detail.pages.map(::toDownloadPage)
-            val plan = DownloadPlan(chapters = listOf(ChapterPlan(id = null, pages = pages)))
+            val plan = if (sourceId == SourceId.PICACG) {
+                // picacg 的单话本也落成一个「话」（目录 01、清单带 chapterId=1）：
+                // 卡片才会显示「1 話 · 12P」、阅读器按话读，和 Android 的 runner 口径一致。
+                // 详情页的章节区判据是 `chapters.size > 1`，单话本仍然不显示章节区。
+                DownloadPlan(chapters = listOf(ChapterPlan(id = "1", dirName = "01", pages = pages)))
+            } else {
+                DownloadPlan(chapters = listOf(ChapterPlan(id = null, pages = pages)))
+            }
             return Planned(title, plan, plan)
         }
         val full = detail.chapters.map { chapter ->
