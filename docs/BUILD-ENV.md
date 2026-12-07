@@ -362,3 +362,33 @@ gh run view <run-id> --json jobs -q '.jobs[].steps[]|(.number|tostring)+" "+.nam
 ```
 
 JVM 单测（`:core:common:testAndroidHostTest`）**照不出**这类问题：JVM 上 `java.*` 和 `@Volatile` 都是合法的。
+
+---
+
+## CI 耗时基线口径（2026-12-08 起）
+
+**不看单次绝对值，看同提交两次里较快的那次。** 同一个提交 `010c318` 跑了两遍：
+
+| | 总耗时 | Build verification tools | Check, test, lint and build |
+| --- | --- | --- | --- |
+| attempt 1 | 1257s（20.9 分） | 124s | **972s** |
+| attempt 2 | 541s（9 分） | 88s | **356s** |
+| `1f4b911` | 857s（14.3 分） | 84s | 662s |
+
+同一提交差 **2.7 倍**，差的是 runner 缓存与排队，不是我们的代码。所以：
+
+- **退化的判据**：同一提交重跑一次，取较小值；比历史同口径的值高 20% 以上才叫退化。
+- 拿不到重跑时，只看固定开销那几项（`Verify Kotlin boundaries`、`Verify APK identity…`、
+  `native-debug-symbols` 合并这类不依赖缓存的步骤），别拿主步绝对值说话。
+- 「主步超过 N 秒就拆任务」这种阈值没有意义——它测的是 runner，不是我们。
+
+查重跑的命令：
+
+```bash
+gh run rerun <run-id> -R NanMuFengtai/ehviewer-pro-apk
+gh api repos/NanMuFengtai/ehviewer-pro-apk/actions/runs/<id>/attempts/2/jobs \
+  -q '.jobs[].steps[] | select(.name|test("Check, test, lint")) | [.started_at,.completed_at] | @tsv'
+```
+
+另一个坑：**`gh run view` 的 `status` 会滞后**，`010c318` 的 attempt 1 在日志齐全后仍显示
+`in_progress` 十几分钟，结果最后是 success。判定只看 `conclusion`，或直接看 `--json jobs`。
