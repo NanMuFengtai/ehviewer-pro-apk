@@ -234,17 +234,19 @@ jobs:
   # 那条路本来就是 debug 签名 + versionName 带 -SNAPSHOT（CI 的快照包用的也是它），
   # 所以包能装、能测，但**不能覆盖安装原版**。release 标题带 preview、正文第一行就说清这一点。
   # 配好 ANDROID_KEYSTORE_BASE64 以后，同一提交的下一次运行会自动走正式链，这条不会被触发。
+  # 预览链：仓库没配原版签名时走这条，让包流不断。
+  #
+  # 和正式链的区别只有签名与验收口径：这里用**不带 -Prelease 的 :app:assembleRelease**——
+  # 那条路本来就是 debug 签名 + versionName 带 -SNAPSHOT（CI 的快照包用的也是它），
+  # 而且默认就产出四个 APK（arm64-v8a / armeabi-v7a / x86_64 三个 split + universal），
+  # 正好是 CI 里用 `verification apks --test-signing` 验过的那一组。
+  # 包能装、能测，但**不能覆盖安装原版**；release 标题带 preview，正文第一行就说清这一点。
+  # 配好 ANDROID_KEYSTORE_BASE64 以后，同一提交的下一次运行会自动走正式链，这条不会触发。
   preview-build:
     needs: prepare
     if: needs.prepare.outputs.build == 'true' && needs.prepare.outputs.mode == 'preview'
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        abi: [arm64-v8a, armeabi-v7a, x86_64, universal]
-    env:
-      RELEASE_ABI: ${{ matrix.abi }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -267,18 +269,19 @@ jobs:
         with:
           validate-wrappers: true
           cache-read-only: true
-      - name: Build debug-signed preview APK
+      - name: Build debug-signed preview APKs
         run: |
           set -euo pipefail
           echo "SIGNING: preview (debug key; no ANDROID_KEYSTORE_BASE64 configured)"
-          ./gradlew :app:assembleRelease -PreleaseAbi="$RELEASE_ABI" --console=plain --no-daemon
+          ./gradlew :app:assembleRelease --console=plain --no-daemon
           ./gradlew -p tools/verification check installDist --console=plain --no-daemon
           tools/verification/build/install/verification/bin/verification apks \
-            app/build/outputs/apk/release --sdk "$ANDROID_HOME" --test-signing --abi "$RELEASE_ABI"
-      - name: Retain preview APK
+            app/build/outputs/apk/release --sdk "$ANDROID_HOME" --test-signing
+          ls -l app/build/outputs/apk/release
+      - name: Retain preview APKs
         uses: actions/upload-artifact@v7
         with:
-          name: preview-part-${{ matrix.abi }}
+          name: preview-apks
           path: |
             app/build/outputs/apk/release/*.apk
             app/build/outputs/apk/release/output-metadata.json
@@ -300,27 +303,33 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          pattern: preview-part-*
-          path: parts
+          name: preview-apks
+          path: apks
       - name: Publish preview release with four APKs
         shell: bash
         run: |
           set -euo pipefail
           version=${RELEASE_TAG%-preview}; version=${version#v}
-          mkdir -p apks
-          for dir in parts/preview-part-*; do
-            abi=${dir##*preview-part-}
-            apk=$(find "$dir" -name '*.apk' | head -1)
-            [[ -n "$apk" ]] || { echo "::error::Missing preview APK for $abi"; exit 1; }
-            cp "$apk" "apks/EhViewer-${version}-${abi}.apk"
+          # AGP 产出的四个包按 ABI 改名成统一格式，附件名和正式链一致
+          mkdir -p release
+          for apk in apks/*.apk; do
+            name=$(basename "$apk")
+            case "$name" in
+              *arm64-v8a*) abi=arm64-v8a ;;
+              *armeabi-v7a*) abi=armeabi-v7a ;;
+              *x86_64*) abi=x86_64 ;;
+              *universal*) abi=universal ;;
+              *) echo "::error::Unrecognized preview APK name: $name"; exit 1 ;;
+            esac
+            cp "$apk" "release/EhViewer-${version}-${abi}.apk"
           done
           expected=$(printf 'EhViewer-%s-%s.apk\n' "$version" arm64-v8a "$version" armeabi-v7a "$version" universal "$version" x86_64 | sort)
-          actual=$(find apks -type f | sed 's,^.*/,,' | sort)
+          actual=$(find release -type f | sed 's,^.*/,,,' | sort)
           [[ "$actual" == "$expected" ]] || { echo "::error::Expected exactly four preview APKs."; echo "$actual"; exit 1; }
 
           notes=$(cat <<NOTES
           > **预览包（preview）**：用 debug 密钥签名，**不能覆盖安装原版很太之家**，只能全新安装（或先卸载原版）。
-          > 原因是仓库还没配原版签名密钥（`ANDROID_KEYSTORE_BASE64`）。配好之后，新提交的下一次发布会自动改走正式签名。
+          > 原因是仓库还没配原版签名密钥（\`ANDROID_KEYSTORE_BASE64\`）。配好之后，新提交的下一次发布会自动改走正式签名。
 
           - 版本：\`v${version}\`（APK 内 versionName 为 \`${version}-SNAPSHOT\`）
           - 来源提交：\`${SOURCE_SHA}\`
@@ -329,9 +338,9 @@ jobs:
           )
 
           if gh release view "$RELEASE_TAG" > /dev/null 2>&1; then
-            gh release upload "$RELEASE_TAG" apks/*.apk --clobber
+            gh release upload "$RELEASE_TAG" release/*.apk --clobber
           else
-            gh release create "$RELEASE_TAG" apks/*.apk \
+            gh release create "$RELEASE_TAG" release/*.apk \
               --target "$SOURCE_SHA" --title "$RELEASE_TAG · preview" --notes "$notes"
           fi
 
