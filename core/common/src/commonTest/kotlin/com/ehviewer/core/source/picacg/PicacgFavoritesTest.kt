@@ -138,4 +138,27 @@ class PicacgFavoritesTest {
         assertTrue(page.hasMore, "pages=2 时第一页后面还有")
         assertTrue(http.calls.single().url.contains("/users/favorites?page=1"), http.calls.single().url)
     }
+
+    @Test
+    fun favoritesEmptyPageIsNotAnError(): Unit = runBlocking {
+        // 一本收藏都没有是正常状态，不是失败：界面据此显示空态而不是「重试」
+        val http = RecordingHttp { _, _ ->
+            ok(
+                """{"code":200,"message":"success","data":{"comics":{"docs":[],""" +
+                    """"total":0,"limit":20,"page":1,"pages":0}}}""",
+            )
+        }
+        val page = picacg(http).favorites(0)
+        assertTrue(page.galleries.isEmpty())
+        assertEquals(false, page.hasMore)
+    }
+
+    @Test
+    fun favoritesRequiresLoginWithoutRequest(): Unit = runBlocking {
+        val http = RecordingHttp { _, _ -> ok() }
+        assertFailsWith<SourceException.Unauthorized> {
+            picacg(http, signedIn = false).favorites(0)
+        }
+        assertTrue(http.calls.isEmpty())
+    }
 }

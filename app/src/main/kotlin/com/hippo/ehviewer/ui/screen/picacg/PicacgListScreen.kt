@@ -108,6 +108,7 @@ fun AnimatedVisibilityScope.PicacgListScreen(
             vm.appliedQuery.isNotBlank() -> "${vm.appliedQuery} · 哔咔"
             args.mode == PICACG_MODE_POPULAR -> "热门 · ${picacgPeriodLabel(vm.period)} · 哔咔"
             args.mode == PICACG_MODE_CATEGORY -> "分类 · ${vm.category.ifBlank { "哔咔" }} · 内测"
+            args.mode == PICACG_MODE_FAVORITES -> "收藏 · 哔咔"
             else -> "最新 · 哔咔 · 内测"
         },
         searchFieldHint = "搜标题或标签",
@@ -170,6 +171,17 @@ fun AnimatedVisibilityScope.PicacgListScreen(
                                 .clickable { vm.reload() }
                                 .padding(horizontal = 16.dp, vertical = 8.dp),
                             color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+                vm.items.isEmpty() && args.mode == PICACG_MODE_FAVORITES -> Centered {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(text = "还没有网络收藏", style = MaterialTheme.typography.bodyMedium)
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "在详情页点「收藏 → 加入网络收藏」，这里就会列出来",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }

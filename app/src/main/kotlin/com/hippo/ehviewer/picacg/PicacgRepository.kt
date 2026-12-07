@@ -71,7 +71,11 @@ object PicacgRepository {
         cachedFake = null
     }
 
-    fun signedIn(): Boolean = fakeMode() || session.signedIn
+    /**
+     * 内测假数据下不恒为 true：`PicacgFake.signedOut` 打开时按「未登录」处理，
+     * 这样「网络收藏项置灰」这种只有未登录才出现的界面在设备上才验得到。
+     */
+    fun signedIn(): Boolean = if (fakeMode()) !PicacgFake.signedOut else session.signedIn
 
     fun accountEmail(): String? = if (fakeMode()) "内测假数据" else session.email
 

@@ -82,6 +82,17 @@ object PicacgFake {
     }
 
     /**
+     * 把假数据切成「未登录」。
+     *
+     * 真实链路的未登录现场（网络收藏项置灰、菜单写「需要登录」）在假数据模式下造不出来，
+     * 因为假会话恒为已登录。打开这个开关后：
+     * - [PicacgFakeSession] 报 `signedIn = false`；
+     * - 业务请求（收藏、列表）回信封 `code=1005`，和真服务端一致。
+     */
+    @Volatile
+    var signedOut: Boolean = false
+
+    /**
      * 让收藏接口失败（只在内测假数据里用）。
      *
      * 打开后 favorite/unfavorite 返回 401，用来验「失败时界面不假装成功」。
@@ -188,6 +199,18 @@ object PicacgFake {
         return "{\"code\":200,\"message\":\"success\",\"data\":{\"comics\":[$docs]}}"
     }
 
+    /**
+     * 我的收藏列表：**只返回真收藏过的**。
+     *
+     * 以前这里直接给一页假数据，结果是「取消收藏后列表里那本还在」——
+     * 界面看着正常，其实列表根本没按收藏过滤，这种假绿最坑。
+     */
+    private fun favoritesBody(): String {
+        val docs = favorites.sorted().joinToString(",") { id -> comicJson(id, numberOf(id)) }
+        return "{\"code\":200,\"message\":\"success\",\"data\":{\"comics\":{\"docs\":[$docs]," +
+            "\"total\":${favorites.size},\"limit\":20,\"page\":1,\"pages\":${if (favorites.isEmpty()) 0 else 1}}}}"
+    }
+
     /** 收藏接口的回包：成功是 `data:{}`；[failFavorite] 打开时给 401，看界面会不会假装成功。 */
     private fun favoriteResponse(): String = if (failFavorite) {
         "{\"code\":1005,\"message\":\"unauthorized\",\"error\":1005,\"data\":{}}"
@@ -199,8 +222,17 @@ object PicacgFake {
         "{\"title\":\"女裝\",\"thumb\":null},{\"title\":\"純愛\",\"thumb\":null},{\"title\":\"NTR\",\"thumb\":null}" +
         "]}}"
 
+    /** 需要登录的路径：未登录时服务端回 1005（真机行为，见 docs/PICACG.md §1.3）。 */
+    private fun requiresLogin(path: String): Boolean = path.startsWith("comics") || path.startsWith("users/") || path.startsWith("categories")
+
     /** 按路径返回假响应。路径是去掉 base 之后那一段（带 query）。 */
     fun response(path: String): SourceResponse {
+        if (signedOut && requiresLogin(path)) {
+            return SourceResponse(
+                status = 200,
+                body = "{\"code\":1005,\"message\":\"unauthorized\",\"error\":1005,\"data\":{}}".encodeToByteArray(),
+            )
+        }
         val body = when {
             path.startsWith("categories") -> categoriesBody()
             path.contains("leaderboard") -> listBody(6)
@@ -220,10 +252,7 @@ object PicacgFake {
                 addFavourite(path.removeSuffix("/favorite").substringAfter("comics/"))
                 favoriteResponse()
             }
-            path.startsWith("users/favorites") -> {
-                val page = Regex("page=(\\d+)").find(path)?.groupValues?.get(1)?.toIntOrNull() ?: 1
-                comicsBody(6, 3, page.coerceAtMost(3))
-            }
+            path.startsWith("users/favorites") -> favoritesBody()
             Regex("comics/[0-9a-f]{24}$").matches(path) ->
                 "{\"code\":200,\"message\":\"success\",\"data\":{\"comic\":${comicById(path.substringAfter("comics/"))}}}"
             Regex("comics\\?page=\\d+").containsMatchIn(path) -> {
@@ -248,7 +277,7 @@ object PicacgFakeHttp : SourceHttp {
 
 /** 假会话：永远「已登录」，内测用。 */
 object PicacgFakeSession : SourceSession {
-    override val signedIn: Boolean = true
+    override val signedIn: Boolean get() = !PicacgFake.signedOut
 
     override suspend fun authHeaders(): Map<String, String> = mapOf("authorization" to PicacgFake.TOKEN)
 }

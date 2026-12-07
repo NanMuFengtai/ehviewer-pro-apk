@@ -22,6 +22,9 @@ const val PICACG_MODE_LATEST = "latest"
 const val PICACG_MODE_POPULAR = "popular"
 const val PICACG_MODE_CATEGORY = "category"
 
+/** 网络收藏列表：走 core 的 `favorites(page)`，和最新/热门/分类同一个页面骨架。 */
+const val PICACG_MODE_FAVORITES = "favorites"
+
 @Serializable
 data class PicacgListArgs(
     val mode: String = PICACG_MODE_LATEST,
@@ -32,7 +35,21 @@ data class PicacgListArgs(
 private const val TAG = "PicacgList"
 
 /**
- * 哔咔列表页状态：最新 / 热门 / 分类 / 搜索。
+ * 从别的页面回到这个列表时，要不要重新拉一遍。
+ *
+ * 收藏列表必须重拉：用户可能刚在详情页把某本移出收藏，返回时那一条应该消失。
+ * 其它模式（最新/热门/分类）不重拉——每次返回都刷一遍既浪费又会把滚动位置顶掉。
+ *
+ * 登录态由未登录变已登录时，任何模式都要重拉。
+ */
+internal fun picacgShouldReloadOnResume(mode: String, signedIn: Boolean, loginChanged: Boolean): Boolean = when {
+    !signedIn -> false
+    loginChanged -> true
+    else -> mode == PICACG_MODE_FAVORITES
+}
+
+/**
+ * 哔咔列表页状态：最新 / 热门 / 分类 / 收藏 / 搜索。
  *
  * 哔咔必须登录，所以进页面先确认登录态：没登录不请求，直接显示「去登录」，
  * 而不是拿一张空列表让用户以为源坏了。
@@ -83,7 +100,7 @@ class PicacgListViewModel(private val args: PicacgListArgs) : ViewModel() {
             PicacgRepository.restoreIfNeeded()
             syncLogin()
             if (!signedIn) return@launch
-            loadCategoriesIfNeeded()
+            if (args.mode != PICACG_MODE_FAVORITES) loadCategoriesIfNeeded()
             reload()
         }
     }
@@ -92,12 +109,11 @@ class PicacgListViewModel(private val args: PicacgListArgs) : ViewModel() {
     fun onResume() {
         val now = PicacgRepository.signedIn()
         fake = PicacgRepository.fakeMode()
-        if (now == signedIn) return
+        val loginChanged = now != signedIn
         signedIn = now
-        if (now) {
-            loadCategoriesIfNeeded()
-            reload()
-        }
+        if (!picacgShouldReloadOnResume(args.mode, now, loginChanged)) return
+        if (args.mode != PICACG_MODE_FAVORITES) loadCategoriesIfNeeded()
+        reload()
     }
 
     private fun syncLogin() {
@@ -160,7 +176,11 @@ class PicacgListViewModel(private val args: PicacgListArgs) : ViewModel() {
         loading = true
         job = viewModelScope.launch {
             try {
-                val result = PicacgRepository.source().list(buildQuery(next))
+                val result = if (args.mode == PICACG_MODE_FAVORITES) {
+                    PicacgRepository.source().favorites(next)
+                } else {
+                    PicacgRepository.source().list(buildQuery(next))
+                }
                 items = if (next == 0) result.galleries else items + result.galleries
                 page = next
                 hasMore = result.hasMore
