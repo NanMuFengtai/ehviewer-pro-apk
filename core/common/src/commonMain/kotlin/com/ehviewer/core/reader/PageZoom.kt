@@ -1,5 +1,7 @@
 package com.ehviewer.core.reader
 
+import kotlin.math.abs
+
 /**
  * 阅读器缩放的纯逻辑（iOS 和 Android 共用一份判据）。
  *
@@ -90,3 +92,42 @@ object PageZoomRules {
     /** 翻页 / 切话后的复位值。 */
     fun reset(): PageZoom = PageZoom.NONE
 }
+
+/**
+ * 缩放态的归属：**按屏**，不按页。
+ *
+ * 双页模式一屏放两张图，如果按页各存一份缩放态，拖动时两张会各缩各的、边界也对不上，
+ * 看起来像被撕成两半。所以一屏（可能 1 页，也可能 2 页）共用**一份**缩放态，
+ * 缩放/平移作用在整屏上——和 Android `TwoPageGlue` 的贴合口径一致。
+ *
+ * [pager] 为 null 时是单页模式：一页一屏，归属就是页本身。
+ */
+data class ZoomOwner(
+    /** 归属的屏号（单页模式等于页号）。 */
+    val screen: Int,
+    /** 这一屏上的逻辑页；双页是 `[1, 2]` 这种，封面屏只有 `[0]`。 */
+    val pages: List<Int>,
+) {
+    /** 这一屏放几页。 */
+    val pagesPerScreen: Int get() = pages.size
+}
+
+/**
+ * 某一页的缩放归属屏。
+ *
+ * 双页的两页返回**同一个** [ZoomOwner]（`screen` 相同），单页模式每一页各归各的屏。
+ */
+fun zoomOwnerOf(pager: TwoPagePager?, page: Int): ZoomOwner = if (pager == null) {
+    ZoomOwner(screen = page, pages = listOf(page))
+} else {
+    val screen = pager.pageToScreen(page)
+    ZoomOwner(screen = screen, pages = pager.pagesAt(screen))
+}
+
+/**
+ * 纵向连续滚动里，这次拖动该不该算「横向平移」。
+ *
+ * 条漫是一根长条：上下拖动必须留给列表滚，不能拿来平移内容（否则缩放后上下拖会卡住）。
+ * 只在「横向分量更大」时才算平移；一样大（45°）时让给滚动。
+ */
+fun isHorizontalPan(panX: Float, panY: Float): Boolean = abs(panX) > abs(panY)
