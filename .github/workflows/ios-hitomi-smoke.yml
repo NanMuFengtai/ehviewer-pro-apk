@@ -190,6 +190,22 @@ jobs:
           # RTL/LTR 自动点边缘：第二话首屏点有效翻页方向，应到 2/3 而不是跳话
           shoot multi-chapter-2-rtl-tap multi-chapter-2-rtl-tap 60
           shoot multi-chapter-2-ltr-tap multi-chapter-2-ltr-tap 60
+          # 阅读器缩放：2s 双击放大（截一张）→ 2.5s 后翻页（应复位）
+          zoom_seq() {
+            echo "--- launch route=reader-zoom (zoom sequence) ---"
+            xcrun simctl terminate "$UDID" moe.tarsin.ehviewer 2>/dev/null || true
+            sleep 1
+            local pid
+            pid=$(launch_route reader-zoom)
+            echo "pid=$pid"
+            sleep 3
+            xcrun simctl io "$UDID" screenshot "artifacts/reader-zoom-in.png" || true
+            sleep 5
+            xcrun simctl io "$UDID" screenshot "artifacts/reader-zoom-reset.png" || true
+            report_alive reader-zoom "$pid"
+          }
+          zoom_seq
+
           # 下一话首屏预取：同一份构建、同一夹具，prefetch 开/关各一条，
           # 判据是诊断日志里的 `[perf] page 0 ready +Nms prefetch=...`
           shoot multi-chapter-prefetch multi-chapter-prefetch 70
