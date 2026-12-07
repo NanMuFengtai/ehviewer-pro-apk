@@ -281,6 +281,12 @@ fun ReaderScreen(
         ReaderPrefs.tapInvert = invert.value
     }
 
+    // ---------- 自动翻页 ----------
+    val scope = rememberCoroutineScope()
+    val autoController = remember { AutoPageController(autoInterval * 1000L, autoLoop) }
+    // core 的控制器只有普通 var，UI 自己镜像 Compose state
+    var autoPlaying by remember { mutableStateOf(autoEnabled) }
+
     // ---------- 审计用的实时快照 ----------
     // 书虫那两轮被「闭包固化了首次组合的值」坑过（effectiveReadingMode / screenCount / brightness），
     // iOS 这边同样存在这个风险：LaunchedEffect 的 lambda 捕获的是**组合时的 val**（`vertical`、`pager`）。
@@ -299,11 +305,6 @@ fun ReaderScreen(
         if (liveState.value != next) liveState.value = next
     }
 
-    // ---------- 自动翻页 ----------
-    val scope = rememberCoroutineScope()
-    val autoController = remember { AutoPageController(autoInterval * 1000L, autoLoop) }
-    // core 的控制器只有普通 var，UI 自己镜像 Compose state
-    var autoPlaying by remember { mutableStateOf(autoEnabled) }
     LaunchedEffect(autoInterval, autoLoop) {
         autoController.setIntervalMs(autoInterval * 1000L)
         autoController.setLoop(autoLoop)
