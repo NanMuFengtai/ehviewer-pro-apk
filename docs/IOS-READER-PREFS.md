@@ -32,11 +32,11 @@
 
 | 设置项 | 改完是否立刻生效 | 依据（日志/截图） |
 | --- | --- | --- |
-| 单页 ↔ 双页 | **立刻** | `twoPage=true -> … twoPageActive=true screenCount=6→3`；截图两页一屏 |
+| 单页 ↔ 双页 | **立刻** | `twoPage=true -> … twoPageActive=true screenCount=4`（6 页 + 封面独占 = 4 屏，原来是 6 页 6 屏）；截图两页一屏 |
 | 双页反向 | **立刻** | `reversed=true` 后 pager 重建，屏内左右互换 |
 | 横向 ↔ 条漫 | **立刻** | `horizontal=false -> vertical=true`；截图变长条 |
-| 亮度 | **立刻** | `brightness=on(0.35) screen=0.35`（`ScreenBrightness.current()` 当场读到） |
-| 自动翻页 | **立刻** | `autoPage=true(3s)` 后 4 秒里 `page=0→1`，`playing=true` |
+| 亮度 | **立刻（状态层）** | `brightness=true/0.35` 立刻进 state；但模拟器上 `ScreenBrightness.current()` 读回仍是 `0.5`（模拟器不跟随），真机才能证明屏幕真的变暗 |
+| 自动翻页 | **立刻** | `autoPage=true(3s)` 后 4 秒里 `page=1→2`，`playing=true`；**关掉后 `playing=false`**（这条原来不成立，见 §6） |
 | 点按预设 | **立刻** | gestureModifier 的 key 含 `tapPreset`，改完重建手势 |
 | 点按反转 | **立刻** | 改 `tapInvert=水平` 后同一帧解析左缘 `action=NEXT` |
 
@@ -62,6 +62,25 @@
 workflow 里连拍三张：`reader-prefs-2page.png`（双页）、`reader-prefs-auto.png`（自动翻页走了一页）、
 `reader-prefs-vertical.png`（条漫）。
 
+实测（[run 47898641397](https://github.com/NanMuFengtai/ehviewer-pro-apk/actions/runs/47898641397) SUCCESS，
+**67 条路由 `ALIVE=67 / GONE=0 / UNKNOWN=0`**，产物 `out/prefs2/`）：
+
+```
+[smoke] prefs route pages=6 start=1
+[prefs] twoPage=true -> … twoPageActive=true reversed=false screenCount=4 page=1 …
+[prefs] twoPageReversed=true -> … reversed=true …
+[prefs] autoPage=true(3s) -> … auto=true/3s playing=true …
+[prefs] autoPage tick -> … auto=true/3s playing=true … page=2        # 4 秒里自己走了一屏
+[prefs] tapInvert=水平 -> … auto=false/3s playing=false …            # 关掉立刻停（§5 修的那条）
+[prefs] tap 左缘 -> action=NEXT                                      # 反转后左缘=下一页
+[prefs] brightness=on(0.35) screen=0.5 -> … brightness=true/0.35 …   # 状态到位，模拟器亮度不跟随
+[prefs] twoPage=false -> … screenCount=6 page=2 …                    # 4 → 6，当场变回单页
+[prefs] horizontal=false -> … vertical=true …
+```
+
+三张截图：`out/prefs2/reader-prefs-2page.png`（第 2、3 页并排）、`reader-prefs-auto.png`（自动翻页后的页码）、
+`reader-prefs-vertical.png`（单页长条、底栏播放键换成 ▶）。
+
 ## 4. 量具自查（这次的重点）
 
 Android 那边连着两轮被「闭包固化首次组合值」误导，iOS 的写法里有**同样的两个隐患**，都改了：
@@ -82,7 +101,24 @@ screenCount=3 page=1 tapPreset=AUTO tapInvert=HORIZONTAL auto=false/3s playing=f
 判据就是这样一行行对：改一项，下一行里**属于该项的字段**变了，且 `screenCount`/`page` 这些派生值
 跟着变，才算「生效」；只有 Prefs 里变了、界面字段没变，才是漏监听。
 
-## 5. 已知限制
+## 5. 审计中真找到的一处漏监听
+
+「自动翻页」的设置开关原来只做两件事：写 `autoEnabled` + 写 Prefs。但真正驱动翻页的是
+**另一个** state `autoPlaying`（底栏那颗暂停/播放按钮切的），进阅读器时它只从 `autoEnabled`
+seed 一次。所以：
+
+```
+[prefs] tapInvert=水平 -> … auto=false/3s playing=true …   # 关掉了，还在翻
+```
+
+用户看到的就是「设置里关了，它还在自动翻页」。这不是设计使然，是漏了联动。修法：
+`applyAutoPage(false)` 走 `pauseAuto()`（和底栏暂停按钮同一条路），`applyAutoPage(true)` 直接开始翻。
+修完同一项再验一次，`playing` 跟着变。
+
+（顺带说明：`autoPageInterval` 改小是立刻生效的——`LaunchedEffect(autoPlaying, autoInterval…)`
+会重启控制器，这条本来就是对的。）
+
+## 6. 已知限制
 
 - 只验了「阅读器内的设置弹窗」。从设置页（阅读器外）改同一批键，要退出重进才生效——那是设计使然
   （阅读器实例在进页面时读一次 Prefs），不是漏监听。
