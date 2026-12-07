@@ -206,9 +206,10 @@ object PicacgFake {
      * 界面看着正常，其实列表根本没按收藏过滤，这种假绿最坑。
      */
     private fun favoritesBody(): String {
-        val docs = favorites.sorted().joinToString(",") { id -> comicJson(id, numberOf(id)) }
+        val ids = favorites.load().sorted()
+        val docs = ids.joinToString(",") { id -> comicJson(id, numberOf(id)) }
         return "{\"code\":200,\"message\":\"success\",\"data\":{\"comics\":{\"docs\":[$docs]," +
-            "\"total\":${favorites.size},\"limit\":20,\"page\":1,\"pages\":${if (favorites.isEmpty()) 0 else 1}}}}"
+            "\"total\":${ids.size},\"limit\":20,\"page\":1,\"pages\":${if (ids.isEmpty()) 0 else 1}}}}"
     }
 
     /** 收藏接口的回包：成功是 `data:{}`；[failFavorite] 打开时给 401，看界面会不会假装成功。 */
