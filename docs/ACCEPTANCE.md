@@ -54,6 +54,7 @@
 | 自动衔接（末页等 2 秒进下一话） | ✅ | 质检·5554 用 `tools/reader-harness.sh` 四条全过：`fire→switch 1->2`、`cancel reason=碰屏`、`skip reason=已是最后一话`、`skip reason=设置已关`；证据 `docs/QA-567656B-20261207.md` |
 | 自动翻页（5 秒一屏 / 点中间暂停 / 末屏停） | ✅ | 质检·5554·`docs/QA-BATCH2-REGRESSION-20261206.md`（46→50→52→54、停 30 秒不动） |
 | 音量键翻页（工具栏可见时不翻，隐藏后翻） | ✅ | 质检·5554·同上（1/117→4/117、音量面板不出现） |
+| 阅读模式切换（底栏点「阅读模式」→ 双页/条漫，立即生效） | ✅ | **更正**：曾判「改了不生效」，实际是我的 harness 快照把首次组合的模式固化了。书虫 `7e3fd33` 修正探针（`rememberUpdatedState`），四路探针 `state/stored/flow` 同步变 6、画面当场切双页、`settings` hash 不变；证据 `docs/READER-GESTURES.md` 与群内 `READER-MODE` 日志 |
 | 点按区域（预设：左缘 +1 屏 / 右缘 −1 屏） | ✅ | 质检·5554·同上 |
 | 点按区域（自定义 12%：x=162 落中区出菜单、页码不变） | ✅ | 质检·5554·同上 |
 | 亮度自定义（竖滑 0.62、退出恢复、横竖屏保持） | ✅ | 质检·5554·同上 |
@@ -100,6 +101,7 @@
 | 收藏页删除/编辑 | ✅ | 果匠·iOS·`out/favedit/` |
 | 详情页返回原页（收藏页→详情→返回） | ✅ | 果匠·iOS·`out/favedit/` |
 | 列表/历史卡片心形跟随 | ✅ | 质检·5554·`docs/QA-MAIN-7F9F9BB-20261206.md` |
+| 抽屉下载徽标（有下载 → `N 下载中`；无下载 → 站点已完成总数；一条都没有 → 不显示） | 🟡 | 质检·5554：**总数与站点过滤已验**（哔站 2 本时 `2`，下完两本后 `4`，再下三本后 `7`；E 站抽屉不显示哔咔的数）。**「N 下载中」没抓到**：下载开始后返回列表，主线程被磁盘 IO 卡住 1–1.5 秒（`Skipped 64 frames`、`Davey! 1491ms`），整屏空白、顶栏和汉堡都没有，抽屉打不开——正好是这个状态该出现的那段时间。**「删完不显示」**待下轮 |
 
 ---
 
@@ -118,6 +120,10 @@
 | 问题 | 状态 |
 |---|---|
 | 下载页删话后卡片 P 不刷新 | 渔夫 4abc391 修了，质检未复验 |
+| 下载开始后返回列表：主线程卡 1–1.5 秒、整屏空白（顶栏都没了），抽屉打不开 | 未修。StrictMode 栈指到 `PicacgDetailViewModel.refreshChapterDownloads` → `PicacgDownloads.localPageCount` → `ChapterStore.manifestIn` 在主线程读盘；`chapterTotalPages` 已加 IO 调度，`localPageCount` 还没加 |
+| `READER-HARNESS` 快照报旧值（把首次组合的 `effectiveReadingMode` 固化成普通 val） | 已修（书虫 `7e3fd33`，`rememberUpdatedState` + `pagerState.pageCount`）。以后 `STATE ... mode=` 与同一时刻 `READER-MODE: state=` 不一致时，先怀疑快照 |
+| 导出取消再续的 instrument 入口仍要一次性 SAF 授权 | 本轮确认 1f4b911 上**没有**「不传 uri 退化写 `getExternalFilesDir/export-test/`」的入口（`ExportHarnessTest` 仍只认 `-e uri`，默认 Download 树，未授权即 `SecurityException`） |
+| Release 自动发布跑不起来 | 版本解析已修好（CI 实测 `resolved releaseVersion=1.15.468`，与本地构建一致），但仓库**一个 secret/variable 都没有**：`ANDROID_KEYSTORE_BASE64`、`ANDROID_STORE_PASSWORD/KEY_ALIAS/KEY_PASSWORD`、`vars.DIAGNOSTICS_PUBLIC_KEY` 全缺，build 四个 ABI 都在「Restore original signing key」这一步失败 |
 | 迁移失败时 `recovered.db` 要 App 版本不低于它才能导回 | 刻意如此，文档已写 |
 | Keychain 条目不随 iCloud 同步 | iOS 已知限制 |
 | iPad 分享 popover 锚点只保 iPhone 不崩 | 等真机 |
