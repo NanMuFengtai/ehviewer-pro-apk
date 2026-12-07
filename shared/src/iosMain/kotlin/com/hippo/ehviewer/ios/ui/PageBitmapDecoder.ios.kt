@@ -1,13 +1,18 @@
 package com.hippo.ehviewer.ios.ui
 
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.createImageBitmap
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import org.jetbrains.skia.Image
 
 /**
- * iOS 的解码实现：Compose（skiko）自带的 `createImageBitmap`。
+ * iOS 的解码实现：Skia 解码 → Compose 的 `ImageBitmap`。
  *
- * 它直接走 Skia 的 `Image.makeFromEncoded`，不解码时不做尺寸缩放（和 Android 预取一样是原图），
- * 失败（坏文件、不支持的格式）返回 null，预取就当没命中。
+ * 用的是 `androidx.compose.ui.graphics.toComposeImageBitmap`（ui-graphics 的 skiko 实现，
+ * 公共 API）。不要用同文件里的 `createImageBitmap(bytes)`：那是 `internal`，
+ * 在本模块里访问不到（试过，编不过）。
+ *
+ * 不做尺寸缩放的预解码，和 Android 预取一样按原图；坏文件 / 不支持的格式返回 null，
+ * 预取就当没命中，退回正常的读盘 + Coil 解码。
  */
 actual fun decodePageBitmap(bytes: ByteArray): ImageBitmap? =
-    runCatching { createImageBitmap(bytes) }.getOrNull()
+    runCatching { Image.makeFromEncoded(bytes).toComposeImageBitmap() }.getOrNull()

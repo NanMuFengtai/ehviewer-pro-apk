@@ -20,7 +20,7 @@ LocalPageImage
 | --- | --- |
 | 触发 | 停在末屏（`hasNextChapter` 为真）+ 横向 + 下一话**整话在本地** + 没预取过 |
 | 取什么 | 下一话第一屏的逻辑页（单页 `[0]`；双页按 core `TwoPagePager.pagesAt(0)`，iOS 的 coverAlone 恒为 true → 也是 `[0]`） |
-| 怎么取 | 读盘 → `createImageBitmap`（Compose/skiko 自带）解码成 `ImageBitmap` → 存进 `NextChapterPrefetch` 的进程内缓存，**缓存键是文件路径** |
+| 怎么取 | 读盘 → Skia 解码 + `toComposeImageBitmap()` 拿到 `ImageBitmap` → 存进 `NextChapterPrefetch` 的进程内缓存，**缓存键是文件路径** |
 | 切话后 | `LocalPageImage` 先 `take(path)`，命中就直接 `Image(bitmap=...)`，跳过读盘和解码 |
 | 取消 | 碰屏（点击解析前）、翻走（离开末屏）、退出阅读器（`onBack`）、下一话不在本地 |
 
@@ -98,11 +98,19 @@ e: PicacgFake.kt:68:6 Unresolved reference 'Volatile'.
 - 收藏集合 → `AtomicReference<Set<String>>` 写时复制（收藏是低频写、读多，几个元素复制一次比加锁省事）；
 - `@Volatile` → 导入 `kotlin.concurrent.Volatile`（`PicacgSession` 之前就是这么修的，`91ad053`）。
 
-## 6. CI 与证据
+## 6. 编译踩到的两个坑（都是 iOS 侧符号）
+
+| 写法 | 结果 |
+| --- | --- |
+| `coil3.compose.asComposeImageBitmap` | 不在公共 API 里（只在 IR 里），`Unresolved reference` |
+| `androidx.compose.ui.graphics.createImageBitmap(bytes)` | 元数据里有，但源码是 `internal`，`Cannot access` |
+| `Image.makeFromEncoded(bytes).toComposeImageBitmap()` | ✅ 公共 API（`SkiaImageAsset.skiko.kt`） |
+
+## 7. CI 与证据
 
 （跑完后填：run 号、`ALIVE/GONE`、两条 `[perf]` 行、两张截图）
 
-## 7. 已知限制
+## 8. 已知限制
 
 - 只在模拟器（iPhone 16 / iOS 26）验过；真机的解码时间分布会不一样，但「省掉读盘 + 解码」这件事与机型无关。
 - 预取命中时 `ready` 记的是 `take()` 那一帧，严格说比「像素上屏」早半个 vsync；对照组记的是 `onSuccess`（也早于上屏）。两边口径一致，比较的是差值，不是绝对值。
