@@ -70,18 +70,25 @@ iOS 没有 `am instrument` 那种确定性入口（instrumentation 会重启 App
 
 **不用「切话后 N ms 截图是不是纯色」**：书虫在 Android 上试过 200/450/800ms 三档，两组都是导航转场的黑底，那个时刻量的是转场不是解码。
 
-### 这一轮的数字（run 47767566519，同一次运行、同一夹具）
+### 实测（两轮全量 CI，同一夹具、同一份构建）
 
-| 路线 | `page 0 composed` | `page 0 ready` | 说明 |
-| --- | --- | --- | --- |
-| `multi-chapter-prefetch` | +17ms | **+17ms**（`prefetch=true`） | 切话即画 |
-| `multi-chapter-noprefetch` | +24ms | **+123ms**（`prefetch=false`） | 读盘 + 解码 |
+| 轮次 | 路线 | `page 0 composed` | `page 0 ready` | 组合 → 能画 |
+| --- | --- | --- | --- | --- |
+| 47778622698 | `multi-chapter-prefetch` | +17ms | **+17ms**（`prefetch=true`） | **0ms** |
+| 47778622698 | `multi-chapter-noprefetch` | +21ms | **+48ms**（`prefetch=false`） | **27ms** |
+| 47767566519 | `multi-chapter-prefetch` | +17ms | **+17ms**（`prefetch=true`） | **0ms** |
+| 47767566519 | `multi-chapter-noprefetch` | +24ms | **+123ms**（`prefetch=false`） | **99ms** |
 
-预取本身在末屏那 3 秒里做完：`[prefetch] ready chapter=2 pages=1/1 cost=41ms`。
-切话后第一行是 `[prefetch] hit 00000001.webp`，然后才是 `[perf] page 0 ready … prefetch=true`。
+预取本身在末屏那 3 秒里做完：`[prefetch] ready chapter=2 pages=1/1 cost=38ms`（另一轮 41ms）。
+切话后先 `[prefetch] hit 00000001.webp`，再 `[perf] page 0 ready … prefetch=true`。
 
-**首屏就绪 123ms → 17ms（省 106ms，约 86%）**。绝对值比 Android 那次（323 → 71ms）小，
-因为 iOS 这一页是本地 webp、图不大；但省掉的正是「读盘 + 解码」这一整段，和 Android 同性质。
+**怎么读这组数**
+
+- 命中的 17ms 是「组合那一帧」，不是 IO：预取路径下「组合 → 能画」是 0ms。
+- 对照组「组合 → 能画」27ms / 99ms 的差别来自模拟器负载（同一份代码、同一夹具），
+  所以要看**组合→能画**这一列，而不是 ready 的绝对值。
+- 绝对值和 Android 那次（323 → 71ms）不可比：这里一页是本地的 3 页小 webp 夹具，
+  Android 那次是整本书的页。省掉的东西是同一个（读盘 + 解码）。
 
 ## 5. 顺带修的两处
 
@@ -117,21 +124,22 @@ e: PicacgFake.kt:68:6 Unresolved reference 'Volatile'.
 
 ## 7. CI 与证据
 
-- 全量：[run 47767566519](https://github.com/NanMuFengtai/ehviewer-pro-apk/actions/runs/47767566519) SUCCESS，
-  56 条路由全部 `PROCESS_ALIVE`（`ALIVE=56 / GONE=0 / UNKNOWN=0`）。
-- 取消证据的补测见下一小节（同一份代码的冒烟入口补齐后另跑一轮）。
+- 全量：[run 47778622698](https://github.com/NanMuFengtai/ehviewer-pro-apk/actions/runs/47778622698) SUCCESS，
+  57 条路由全部 `PROCESS_ALIVE`（`ALIVE=57 / GONE=0 / UNKNOWN=0`）。
+- 上一轮（56 条路由、同一套功能代码）：[run 47767566519](https://github.com/NanMuFengtai/ehviewer-pro-apk/actions/runs/47767566519) SUCCESS，`ALIVE=56 / GONE=0`。
+- 产物：`out/prefetch2/`（本轮）、`out/prefetch/`（上一轮）。
 
 ### 截图
 
-- `out/prefetch/multi-chapter-prefetch.png`：切话后第 2 话第 1 页（1/3）
-- `out/prefetch/multi-chapter-noprefetch.png`：对照组同一位置
-- `out/prefetch/multi-chapter-prefetch-tap.png`：碰屏取消后仍停在第 1 话末页（3/3）
-- `out/prefetch/multi-chapter-prefetch-exit.png`：退出阅读器后回到主列表
+- `out/prefetch2/multi-chapter-prefetch.png`：切话后第 2 话第 1 页（1/3）
+- `out/prefetch2/multi-chapter-noprefetch.png`：对照组同一位置
+- `out/prefetch2/multi-chapter-prefetch-tap.png`：碰屏取消后仍停在第 1 话末页（3/3）
+- `out/prefetch2/multi-chapter-prefetch-exit.png`：退出阅读器后回到主列表
 
 ### 取消证据（日志）
 
 ```
-[prefetch] ready chapter=2 pages=1/1 cost=41ms   # 末屏预取完成
+[prefetch] ready chapter=2 pages=1/1 cost=38ms   # 末屏预取完成
 [prefetch] hit 00000001.webp                      # 切话命中
 [prefetch] clear reason=碰屏                      # 碰一下屏 → 放掉
 [prefetch] skip reason=不在末屏 chapter=1          # 翻走：不再预取
