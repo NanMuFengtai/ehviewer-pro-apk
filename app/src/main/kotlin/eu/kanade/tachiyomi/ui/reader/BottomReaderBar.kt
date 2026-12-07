@@ -20,6 +20,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,6 +38,7 @@ import com.ehviewer.core.ui.icons.filled.CropOff
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.asMutableState
 import com.hippo.ehviewer.collectAsState
+import com.hippo.ehviewer.util.AppLog
 import eu.kanade.tachiyomi.ui.reader.setting.OrientationType
 import eu.kanade.tachiyomi.ui.reader.setting.PreferenceType
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingModeType
@@ -54,6 +56,9 @@ fun BottomReaderBar(
     horizontalArrangement = Arrangement.SpaceEvenly,
 ) {
     val readingMode by Settings.readingMode.collectAsState { ReadingModeType.fromPreference(it) }
+    LaunchedEffect(Unit) {
+        AppLog.i("READER-MODE", "bar mode=$readingMode settings=${System.identityHashCode(Settings)}")
+    }
     DropdownIconButton(
         label = stringResource(R.string.viewer),
         menuItems = ReadingModeType.entries,
