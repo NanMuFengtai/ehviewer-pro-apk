@@ -1,0 +1,188 @@
+package com.hippo.ehviewer.ui.reader
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.util.AppLog
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * 阅读器的调试控制通道。
+ *
+ * 为什么要它：`input tap` 在这台模拟器上控不住时序——想在 3/3 停住，连点三次左缘，
+ * 自动衔接 2 秒就跳下一话、跳完又回到 1，分不清「点了三下」还是「跳了两次」。
+ * 这里把「翻到末屏」「等待 N 秒」「碰屏」「读当前话与屏号」直接接到 Compose 状态上，
+ * 动作本身走和真实触摸完全相同的代码路径（[Handle.touch] 调的就是 pointerInput 里那个函数）。
+ *
+ * **为什么不用 `am instrument`**：instrumentation 一启动就会
+ * `Force stopping ... due to start instr`、把 app 进程杀掉从头起，阅读器状态没了——
+ * 那就正好测不到「在阅读器里等 3 秒」这类时序。所以改用常驻在 app 进程里的广播；
+ * 实测日志见 `docs/READER-GESTURES.md`。
+ */
+object ReaderHarness {
+    /** 广播 action：`adb shell am broadcast -a moe.tarsin.ehviewer.pro.READER_HARNESS -e steps "..."`。 */
+    const val ACTION = "moe.tarsin.ehviewer.pro.READER_HARNESS"
+
+    /** 阅读器注册进来的控制句柄；切话会重建阅读器，中间可能短暂为 null。 */
+    @Volatile
+    var handle: Handle? = null
+        private set
+
+    interface Handle {
+        /** 一行快照，供日志和判据用。 */
+        fun snapshot(): ReaderHarnessSnapshot
+
+        /** 翻到第 screen 屏（0 基，双页时单位是屏）。 */
+        fun turnToScreen(screen: Int)
+
+        /** 翻到最后一屏。 */
+        fun lastScreen()
+
+        /** 切到第 index 话（0 基）。 */
+        fun switchChapter(index: Int)
+
+        /** 打开/收起顶栏（打开会让倒计时取消）。 */
+        fun toggleAppBar()
+
+        /** 等价于用户碰一下屏幕（取消倒计时 + 取消下一话预加载）。 */
+        fun touch()
+    }
+
+    internal fun attach(value: Handle) {
+        handle = value
+    }
+
+    internal fun detach(value: Handle) {
+        if (handle === value) handle = null
+    }
+}
+
+/**
+ * 接收 `am broadcast` 的步骤串并执行。
+ *
+ * 步骤（逗号分隔，一次广播里跑完，不受 adb 往返影响）：
+ * `state` / `last` / `prev` / `touch` / `appbar` / `enter:N`（1 基）/ `wait:3`。
+ */
+class ReaderHarnessReceiver : BroadcastReceiver() {
+    private val tag = "READER-HARNESS"
+
+    /** 步骤执行用进程级 scope：广播回调整体不能占主线程 */
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    override fun onReceive(context: Context, intent: Intent) {
+        val steps = intent.getStringExtra("steps") ?: "state"
+        val autoNext = intent.getStringExtra("autoNext")
+        val pid = android.os.Process.myPid()
+        scope.launch {
+            if (autoNext != null) {
+                withContext(Dispatchers.Main) {
+                    Settings.withMutableSnapshot { it[Settings.autoNextChapter] = autoNext == "1" }
+                }
+                delay(250)
+                AppLog.i(tag, "pid=$pid SET autoNext=${runCatching { Settings.autoNextChapter.value }.getOrNull()}")
+            }
+            AppLog.i(tag, "pid=$pid BEGIN steps=$steps")
+            if (ReaderHarness.handle == null) {
+                AppLog.w(tag, "pid=$pid NO-READER 阅读器没挂上：先手动（或 adb tap）进一本多话本")
+                return@launch
+            }
+            steps.split(',').map { it.trim() }.filter { it.isNotEmpty() }.forEach { step ->
+                when {
+                    step == "state" -> logState(pid)
+                    step == "last" -> {
+                        withContext(Dispatchers.Main) { ReaderHarness.handle?.lastScreen() }
+                        delay(400)
+                    }
+                    step == "prev" -> {
+                        val screen = snapshotOnMain()?.screen ?: 0
+                        if (screen > 0) {
+                            withContext(Dispatchers.Main) { ReaderHarness.handle?.turnToScreen(screen - 1) }
+                        }
+                        delay(400)
+                    }
+                    step == "touch" -> {
+                        withContext(Dispatchers.Main) { ReaderHarness.handle?.touch() }
+                        delay(300)
+                    }
+                    step == "appbar" -> {
+                        withContext(Dispatchers.Main) { ReaderHarness.handle?.toggleAppBar() }
+                        delay(300)
+                    }
+                    step == "waitattach" -> {
+                        val ok = awaitHandle(15_000)
+                        if (!ok) AppLog.w(tag, "pid=$pid NO-READER 等 15 秒没挂上")
+                    }
+                    step.startsWith("wait:") -> {
+                        val seconds = step.substringAfter(':').toDoubleOrNull() ?: 1.0
+                        AppLog.i(tag, "pid=$pid WAIT ${seconds}s")
+                        delay((seconds * 1000).toLong())
+                    }
+                    step.startsWith("enter:") -> {
+                        val index = (step.substringAfter(':').toIntOrNull() ?: 1) - 1
+                        val current = snapshotOnMain()?.chapterIndex
+                        if (current != index) {
+                            withContext(Dispatchers.Main) { ReaderHarness.handle?.switchChapter(index) }
+                            awaitHandle(15_000)
+                            delay(600)
+                        } else {
+                            AppLog.i(tag, "pid=$pid SKIP enter:${index + 1} 已经在这一话")
+                        }
+                    }
+                    else -> AppLog.w(tag, "pid=$pid UNKNOWN step=$step")
+                }
+            }
+            logState(pid)
+            AppLog.i(tag, "pid=$pid END")
+        }
+    }
+
+    private suspend fun snapshotOnMain(): ReaderHarnessSnapshot? = withContext(Dispatchers.Main) { ReaderHarness.handle?.snapshot() }
+
+    private suspend fun logState(pid: Int) {
+        val snapshot = snapshotOnMain()
+        AppLog.i(tag, "pid=$pid STATE ${snapshot?.format() ?: "no-reader"}")
+    }
+
+    private suspend fun awaitHandle(timeoutMs: Long): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (ReaderHarness.handle != null) return true
+            delay(100)
+        }
+        return false
+    }
+}
+
+/** 阅读器当前状态的一行快照。 */
+data class ReaderHarnessSnapshot(
+    val chapterIndex: Int,
+    val chapterCount: Int,
+    val chapterTitle: String,
+    val screen: Int,
+    val screenCount: Int,
+    val atEnd: Boolean,
+    val appBarVisible: Boolean,
+    val countdownMs: Long,
+    val fired: Boolean,
+    val cancelReason: String?,
+    val readingMode: String,
+) {
+    /** `chapter=2/2 title=第二话 screen=3/3 atEnd=true countdown=0ms fired=false reason=碰屏` */
+    fun format(): String = buildString {
+        append("chapter=").append(chapterIndex + 1).append('/').append(chapterCount)
+        append(" title=").append(chapterTitle.ifBlank { "-" })
+        append(" screen=").append(screen + 1).append('/').append(screenCount)
+        append(" atEnd=").append(atEnd)
+        append(" appBar=").append(appBarVisible)
+        append(" countdown=").append(countdownMs).append("ms")
+        append(" fired=").append(fired)
+        append(" reason=").append(cancelReason ?: "-")
+        append(" mode=").append(readingMode)
+    }
+}

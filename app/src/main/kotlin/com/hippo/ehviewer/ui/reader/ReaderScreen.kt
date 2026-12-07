@@ -57,6 +57,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -139,6 +140,7 @@ import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.Serializable
 import moe.tarsin.snackbar
@@ -199,9 +201,6 @@ fun resolveReadingMode(preference: Int, webtoon: Boolean): ReadingModeType {
         mode
     }
 }
-
-/** 跨话自动衔接的一档倒计时（3 档 ≈ 2.1 秒）。 */
-private const val AUTO_NEXT_CHAPTER_STEP_MS = 700L
 
 /**
  * 切话后要显示的那句话名。
@@ -392,10 +391,50 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
     // 这里镜像一份 Compose state 供 UI 重组
     var autoPagePlaying by remember { mutableStateOf(autoPageController.playing) }
     var autoPageHint by remember { mutableStateOf<String?>(null) }
-    // 跨话自动衔接：末屏倒计时（null = 没在倒计时）；切换后新阅读器用这个提示话名
-    var autoNextCountdown by remember { mutableStateOf<Int?>(null) }
+    // 跨话自动衔接：末屏倒计时状态机（判据与日志都在 AutoNextChapter.kt）；切换后新阅读器用这个提示话名
+    var autoNextState by remember { mutableStateOf(AutoNextChapterState()) }
     // 下一话预加载的开关状态：碰屏取消、翻页后恢复
     val prefetchGate = remember { NextChapterPrefetchGate() }
+    // 「翻到头了」：单页/双页用 pager 的页号（双页时是屏幕号），条漫看滚动
+    val atEnd by remember(isWebtoon, pageLoader, twoPage) {
+        derivedStateOf {
+            if (isWebtoon) {
+                !lazyListState.canScrollForward
+            } else {
+                // 双页模式下 pager 的单位是「屏」，不是逻辑页：拿 pageLoader.size 比永远到不了
+                pagerState.currentPage == lastPagerIndex(twoPage, pageLoader.size)
+            }
+        }
+    }
+    val autoNextStateNow = rememberUpdatedState(autoNextState)
+
+    // 自动衔接的状态日志：话号/标题、屏号、是否末屏、剩余毫秒、取消原因都在一行里。
+    // 质检判断「跳了没、为什么没跳」只看这一行，不再依赖截图时刻。
+    fun logAutoNext(event: String) {
+        val state = autoNextState
+        val chapters = pageLoader.chapters
+        val index = pageLoader.currentChapterIndex
+        val title = chapters.getOrNull(index)?.title.orEmpty()
+        val chapterCount = chapters.size.takeIf { it > 0 } ?: 1
+        val screens = twoPage?.screenCount ?: pageLoader.size
+        AppLog.i(
+            "AUTO-NEXT",
+            "$event chapter=${index + 1}/$chapterCount title=${title.ifBlank { "-" }}" +
+                " screen=${pagerState.currentPage + 1}/$screens atEnd=$atEnd" +
+                " countdown=${state.remainingMs}ms reason=${state.cancelReason?.label ?: "-"}" +
+                " fired=${state.fired}",
+        )
+    }
+
+    // 用户碰屏幕：取消倒计时和下一话预加载。pointerInput 与 ReaderHarness 共用这一条路径，
+    // 测试走的就是真实触摸的处理逻辑，不是「直接改状态」的捷径。
+    fun onUserTouchedScreen() {
+        if (autoNextState.running) {
+            autoNextState = autoNextChapterCancel(autoNextState, AutoNextCancelReason.TOUCH)
+            logAutoNext("cancel")
+        }
+        prefetchGate.onTouch()
+    }
     LaunchedEffect(Unit) {
         ReaderChapterHint.pending?.let {
             ReaderChapterHint.pending = null
@@ -609,8 +648,7 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
                             // 用户一碰屏幕就暂停自动翻页，别和手动翻页打架
                             if (isAutoPagePlaying) stopAutoPage("自动翻页已暂停")
                             // 也取消「读完自动进下一话」的倒计时和下一话预加载
-                            autoNextCountdown = null
-                            prefetchGate.onTouch()
+                            onUserTouchedScreen()
                         }
                     }.fillMaxSize().windowInsetsPadding(insets),
                 )
@@ -644,7 +682,7 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
             }
         }
         // 末屏自动进下一话的倒计时；碰一下屏幕就取消（见上面的 pointerInput）
-        autoNextCountdown?.let { second ->
+        autoNextState.displaySecond?.let { second ->
             Box(
                 Modifier.align(Alignment.TopCenter)
                     .padding(top = 24.dp)
@@ -705,41 +743,36 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
                 if (isWebtoon) !lazyListState.canScrollBackward else pagerState.currentPage == 0
             }
         }
-        val atEnd by remember(isWebtoon, pageLoader, twoPage) {
-            derivedStateOf {
-                if (isWebtoon) {
-                    !lazyListState.canScrollForward
-                } else {
-                    // 双页模式下 pager 的单位是「屏」，不是逻辑页：拿 pageLoader.size 比永远到不了
-                    // （3 页开 coverAlone 只有 2 屏），浮层就出不来。单页路径仍然是 size - 1。
-                    pagerState.currentPage == lastPagerIndex(twoPage, pageLoader.size)
-                }
-            }
-        }
         // 读完自动进下一话（默认关）：停在末屏两秒就切，期间碰屏幕取消。
-        // 边界仍走 lastPagerIndex —— 双页的单位是屏，不是逻辑页。
+        // 判据在 autoNextChapterEvaluate（双页的单位是屏，不是逻辑页）。
         val autoNextChapter by Settings.autoNextChapter.collectAsState()
         LaunchedEffect(autoNextChapter, pageLoader, twoPage, pagerState.currentPage, appbarVisible, isWebtoon) {
-            val shouldAdvance = !appbarVisible && shouldAutoAdvanceChapter(
+            val evaluated = autoNextChapterEvaluate(
+                state = autoNextState,
                 enabled = autoNextChapter,
                 webtoon = isWebtoon,
                 hasNextChapter = pageLoader.hasNextChapter,
-                currentPage = pagerState.currentPage,
-                pageCount = pageLoader.size,
-                twoPage = twoPage,
+                atEnd = atEnd,
+                appBarVisible = appbarVisible,
             )
-            if (!shouldAdvance) {
-                autoNextCountdown = null
-                return@LaunchedEffect
+            if (evaluated != autoNextState) {
+                autoNextState = evaluated
+                logAutoNext(if (evaluated.running) "start" else "skip")
             }
-            for (second in 3 downTo 1) {
-                autoNextCountdown = second
+            if (!evaluated.running) return@LaunchedEffect
+            while (true) {
                 delay(AUTO_NEXT_CHAPTER_STEP_MS)
-                if (autoNextCountdown == null) return@LaunchedEffect // 用户碰了屏幕
+                // 期间碰了屏幕：状态机已被 onUserTouchedScreen 取消
+                if (!autoNextState.running) return@LaunchedEffect
+                val ticked = autoNextChapterTick(autoNextState)
+                autoNextState = ticked
+                logAutoNext(if (ticked.fired) "fire" else "tick")
+                if (ticked.fired) break
+                if (!ticked.running) return@LaunchedEffect
             }
-            autoNextCountdown = null
             val nextIndex = pageLoader.currentChapterIndex + 1
             val nextTitle = pageLoader.chapters.getOrNull(nextIndex)?.title?.takeIf { it.isNotBlank() }
+            AppLog.i("AUTO-NEXT", "switch chapter=${pageLoader.currentChapterIndex + 1} -> ${nextIndex + 1}")
             // 切话会重建整个阅读器（外层 key(loader)），提示先寄存，新实例来取
             ReaderChapterHint.pending = nextTitle ?: "第 ${nextIndex + 1} 話"
             pageLoader.saveProgress()
@@ -774,7 +807,57 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
             }
         }
         DisposableEffect(Unit) {
-            onDispose { PagePrefetchCache.clear() }
+            onDispose {
+                // 退出阅读器（切话重建也会走到这里）：还在倒计时就记一行，日志能解释「为什么没跳」
+                val state = autoNextStateNow.value
+                if (state.running) {
+                    AppLog.i(
+                        "AUTO-NEXT",
+                        "leave-reader countdown=${state.remainingMs}ms reason=${AutoNextCancelReason.LEAVE_READER.label}",
+                    )
+                }
+                PagePrefetchCache.clear()
+            }
+        }
+        // instrumentation 控制通道（ReaderHarness）：动作直接落在真实状态上——
+        // 翻末屏走 pagerState.scrollToPage、碰屏走 onUserTouchedScreen，和手动操作同一条路径。
+        val harnessScope = rememberCoroutineScope()
+        DisposableEffect(pageLoader) {
+            val handle = object : ReaderHarness.Handle {
+                override fun snapshot() = ReaderHarnessSnapshot(
+                    chapterIndex = pageLoader.currentChapterIndex,
+                    chapterCount = pageLoader.chapters.size,
+                    chapterTitle = pageLoader.chapters.getOrNull(pageLoader.currentChapterIndex)?.title.orEmpty(),
+                    screen = pagerState.currentPage,
+                    screenCount = twoPage?.screenCount ?: pageLoader.size,
+                    atEnd = atEnd,
+                    appBarVisible = appbarVisible,
+                    countdownMs = autoNextStateNow.value.remainingMs,
+                    fired = autoNextStateNow.value.fired,
+                    cancelReason = autoNextStateNow.value.cancelReason?.label,
+                    readingMode = effectiveReadingMode.name,
+                )
+
+                override fun turnToScreen(screen: Int) {
+                    val last = (twoPage?.screenCount ?: pageLoader.size) - 1
+                    harnessScope.launch { pagerState.scrollToPage(screen.coerceIn(0, last.coerceAtLeast(0))) }
+                }
+
+                override fun lastScreen() = turnToScreen((twoPage?.screenCount ?: pageLoader.size) - 1)
+
+                override fun switchChapter(index: Int) {
+                    pageLoader.saveProgress()
+                    pageLoader.chapters.getOrNull(index)?.let { pageLoader.switchChapter(it.id) }
+                }
+
+                override fun toggleAppBar() {
+                    appbarVisible = !appbarVisible
+                }
+
+                override fun touch() = onUserTouchedScreen()
+            }
+            ReaderHarness.attach(handle)
+            onDispose { ReaderHarness.detach(handle) }
         }
         if (!appbarVisible) {
             if (pageLoader.hasPreviousChapter && atStart) {

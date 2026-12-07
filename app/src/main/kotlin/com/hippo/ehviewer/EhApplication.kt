@@ -19,11 +19,13 @@ package com.hippo.ehviewer
 import android.app.Application
 import android.content.ComponentCallbacks2
 import android.content.Context
+import android.content.IntentFilter
 import android.os.StrictMode
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.appcompat.content.res.AppCompatResources
 import androidx.compose.runtime.Composer
 import androidx.compose.runtime.tooling.ComposeStackTraceMode
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.coroutineScope
 import coil3.EventListener
@@ -124,6 +126,15 @@ class EhApplication : Application(), SingletonImageLoader.Factory {
         PicacgDownloader().install()
         // 内测假数据的图片本地生成（debug 包才装）
         PicacgDownloadGlue.installFakeImages()
+        // 阅读器调试控制通道（debug 包）：am broadcast 发步骤串，进程不重启，见 ReaderHarness
+        if (BuildConfig.DEBUG) {
+            ContextCompat.registerReceiver(
+                this@EhApplication,
+                com.hippo.ehviewer.ui.reader.ReaderHarnessReceiver(),
+                IntentFilter(com.hippo.ehviewer.ui.reader.ReaderHarness.ACTION),
+                ContextCompat.RECEIVER_EXPORTED,
+            )
+        }
         // Initialize Settings on first access
         launchIO {
             val mode = Settings.theme.value
