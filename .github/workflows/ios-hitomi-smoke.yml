@@ -221,7 +221,7 @@ jobs:
             done
             report_alive "$route" "$pid"
           }
-          fav_seq picacg-fav-add picacg-fav-menu 3 picacg-fav-added 3 picacg-fav-button 5
+          fav_seq picacg-fav-add picacg-fav-menu 3 picacg-fav-added 2 picacg-fav-button 6
           # 列表 3 项 → 自动进详情取消收藏 → 返回列表应为 2 项
           fav_seq picacg-fav-refresh picacg-fav-refresh-before 3 picacg-fav-refresh-after 11
 

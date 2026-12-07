@@ -71,7 +71,55 @@
 `picacg-fav-add` 和 `picacg-fav-refresh` 用它——这两条要的是「同一个进程里的前后变化」，
 一条路由一张截图看不出来。
 
-## 6. 已知限制
+## 6. CI 与实拍
+
+- 全量：[run 47808295699](https://github.com/NanMuFengtai/ehviewer-pro-apk/actions/runs/47808295699) SUCCESS，
+  63 条路由 `ALIVE=63 / GONE=0 / UNKNOWN=0`。产物 `out/fav3/`（上一轮 63 条的产物在 `out/fav2/`）。
+- 编译门禁：[run 47808291976](https://github.com/NanMuFengtai/ehviewer-pro-apk/actions/runs/47808291976) SUCCESS
+  （自动触发，17 分钟，见下面第 7 节）。
+
+| 画面 | 文件 | 判据 |
+| --- | --- | --- |
+| 菜单：加入前 | `out/fav3/picacg-fav-menu.png` | 顶栏「收藏」，菜单「本地收藏」+「加入网络收藏」 |
+| 菜单：加入后 | `out/fav2/picacg-fav-menu.png` | 顶栏「已收藏」，菜单「移出网络收藏」 |
+| 菜单关闭 | `out/fav3/picacg-fav-added.png` | 顶栏「已收藏」 |
+| 未登录菜单 | `out/fav3/picacg-fav-signedout.png` | 「网络收藏夹（需登录）」置灰 + 「需要登录，当前只切换本地收藏」 |
+| 列表 3 项 | `out/fav3/picacg-fav-list.png` | 3 张卡（48 / 54 / 60 页） |
+| 空态 | `out/fav3/picacg-fav-list-empty.png` | 「网络收藏是空的」+ 引导文案 |
+| 列表失败 | `out/fav3/picacg-fav-list-signedout.png` | 「哔咔需要登录后才能浏览…」+ 重试 |
+| 取消后返回 | `out/fav3/picacg-fav-refresh-before.png` → `picacg-fav-refresh-after.png` | 3 张卡 → 2 张卡（48 页那本消失） |
+
+日志（同一份 `ios-diag.log`）：
+
+```
+[fav] picacg menu open loggedIn=true net=false local=false   # 菜单打开时的两条轴
+[fav] picacg network=true id=000000640000000000000000        # 加入网络收藏
+[fav] picacg menu open loggedIn=false                        # 会话过期后置灰
+[fav] list failed page=0: 哔咔需要登录后才能浏览，先去设置里登录账号
+[fav] list page=0 got=3 total=3 hasMore=false                # 预置 3 本
+[fav] picacg network=false id=000000640000000000000000       # 详情里移出
+[fav] list page=0 got=2 total=2 hasMore=false                # 返回列表已经只剩 2 本
+```
+
+**说明一处**：「加入后」那一帧（`out/fav2/`）来自上一轮（run 47793110639）——那一轮第二张截图
+卡在 6.2s、菜单已经关了，只有第一张拍到了「移出网络收藏」。这一轮只改了未登录两条路由和截图时刻，
+菜单/收藏这条轴的代码一行没动，所以那张图仍然对应当前代码。workflow 的连拍时刻已改成 3s / 2s / 6s，
+下一轮起三张都会在预期的时刻。
+
+## 7. CI 编译门禁（.github/workflows/ios-compile-check.yml）
+
+`core/**` / `shared/**` / `iosApp/**` 有改动时自动跑，不跑 63 条路由，只做：
+
+```
+framework 编译 → XcodeGen → xcodebuild → 装模拟器 → 起 picacg-gate（纯本地假数据）→ kill -0
+```
+
+实测 [run 47793019746](https://github.com/NanMuFengtai/ehviewer-pro-apk/actions/runs/47793019746)
+**17 分钟**（09:44:23Z → 10:01:31Z），`PROCESS_ALIVE pid=18496`；之后每次推 `shared/**` 都会自动触发。
+目的只有一个：枚举/密封类没补分支、commonMain 用了 `java.*` 或 JVM 版 `@Volatile` 这类问题在编译期就红，
+不用等 70 分钟的全量冒烟。
+
+## 8. 已知限制
 
 - 「加载更多」是按钮不是滚到底自动加载：假数据只有一页，自动加载在假数据上验不出来，
   不做没证据的功能。
