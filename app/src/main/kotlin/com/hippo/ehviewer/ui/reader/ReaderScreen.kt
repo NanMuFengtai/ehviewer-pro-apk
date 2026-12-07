@@ -365,6 +365,8 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
     var brightnessDrag by remember { mutableStateOf<Int?>(null) }
     var brightnessDragStart by remember { mutableStateOf(50) }
     val brightness = readerBrightnessOverride(brightnessEnabled, brightnessDrag ?: brightnessPercent)
+    // 同 readingMode：普通 val 在 DisposableEffect 的闭包里会被固化，快照要读最新的
+    val brightnessNow = rememberUpdatedState(brightness)
     // 旧版「自定义亮度」搬到新设置，只跑一次
     LaunchedEffect(Unit) { migrateLegacyReaderBrightness() }
     LaunchedEffect(brightness) { activity.setWindowBrightness(brightness) }
@@ -864,6 +866,7 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
                     cancelReason = autoNextStateNow.value.cancelReason?.label,
                     readingMode = effectiveReadingModeNow.value.name,
                     savedPage = pageLoader.startPage,
+                    brightness = brightnessNow.value,
                 )
 
                 override fun turnToScreen(screen: Int) {
