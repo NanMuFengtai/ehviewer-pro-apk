@@ -26,18 +26,12 @@ internal fun shouldAutoAdvanceChapter(
     twoPage: TwoPagePager?,
 ): Boolean = enabled && !webtoon && hasNextChapter && currentPage == lastPagerIndex(twoPage, pageCount)
 
-/** 章节浮层贴哪一边。 */
-internal enum class ChapterHintSide { START, END }
-
 /**
- * 「上一話 / 下一話」浮层贴哪条边。
- *
- * 浮层要贴在**翻页本来就没反应**的那条边上，否则会把该方向的点按翻页抢走：
- * RTL（从右往左）里左缘 = 下一页、右缘 = 上一页。所以
- * - 「上一話」：LTR 贴左缘（首屏时往左翻是上一页，本来就没页）、RTL 贴右缘；
- * - 「下一話」：LTR 贴右缘（末屏往前翻没页）、RTL 贴左缘。
- *
- * 以前不管阅读方向都写死「上一話在左、下一話在右」，RTL 下正好压住有效方向
- * （2026-12-07 手势矩阵回归时发现：RTL 首屏点左缘想翻下一页，结果跳回了上一话）。
+ * 章节浮层的贴边规则在 `core/common` 的 `com.ehviewer.core.reader.chapterHintSide`，
+ * 这里只把结果转成 Compose 的对齐方式——两端（Android 竖条、iOS 底栏/浮层）共用一套判据，
+ * 不要再各自写一份方向判断（2026-12-07 就是两份实现里 Android 那份写死了左/右）。
  */
-internal fun chapterHintSide(isPrevious: Boolean, isRtl: Boolean): ChapterHintSide = if (isPrevious xor isRtl) ChapterHintSide.START else ChapterHintSide.END
+internal fun chapterHintAlignment(isPrevious: Boolean, isRtl: Boolean): androidx.compose.ui.Alignment = when (com.ehviewer.core.reader.chapterHintSide(isPrevious, isRtl)) {
+    com.ehviewer.core.reader.ChapterHintSide.START -> androidx.compose.ui.Alignment.CenterStart
+    com.ehviewer.core.reader.ChapterHintSide.END -> androidx.compose.ui.Alignment.CenterEnd
+}

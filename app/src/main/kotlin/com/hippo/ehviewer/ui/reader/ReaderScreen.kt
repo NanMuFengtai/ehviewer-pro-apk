@@ -739,10 +739,7 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
         // 浮层贴在「这个方向翻页本来就没页」的那条边，别把有效的点按翻页抢走（RTL 左右相反）
         val readerIsRtl = effectiveReadingMode == ReadingModeType.RIGHT_TO_LEFT ||
             effectiveReadingMode == ReadingModeType.TWO_PAGE_REVERSED
-        fun hintAlignment(isPrevious: Boolean) = when (chapterHintSide(isPrevious, readerIsRtl)) {
-            ChapterHintSide.START -> Alignment.CenterStart
-            ChapterHintSide.END -> Alignment.CenterEnd
-        }
+        fun hintAlignment(isPrevious: Boolean) = chapterHintAlignment(isPrevious, readerIsRtl)
         if (!appbarVisible) {
             if (pageLoader.hasPreviousChapter && atStart) {
                 ChapterSwitchHint(

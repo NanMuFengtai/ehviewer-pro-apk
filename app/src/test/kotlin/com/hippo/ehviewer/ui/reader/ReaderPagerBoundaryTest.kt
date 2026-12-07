@@ -39,18 +39,6 @@ class ReaderPagerBoundaryTest {
         assertEquals(20, lastPagerIndex(twoPage = null, pageCount = 21))
     }
 
-    // ---- 章节浮层贴边（别抢有效的翻页点按）----
-
-    @Test
-    fun chapterHintSitsOnDeadSideOnly() {
-        // LTR：左缘 = 上一页，所以「上一話」贴左；右缘 = 下一页，「下一話」贴右
-        assertEquals(ChapterHintSide.START, chapterHintSide(isPrevious = true, isRtl = false))
-        assertEquals(ChapterHintSide.END, chapterHintSide(isPrevious = false, isRtl = false))
-        // RTL：左右反过来（左缘 = 下一页、右缘 = 上一页）
-        assertEquals(ChapterHintSide.END, chapterHintSide(isPrevious = true, isRtl = true))
-        assertEquals(ChapterHintSide.START, chapterHintSide(isPrevious = false, isRtl = true))
-    }
-
     // ---- 读完自动进下一话 ----
 
     @Test

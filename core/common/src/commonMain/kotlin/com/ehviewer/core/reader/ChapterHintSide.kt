@@ -28,5 +28,4 @@ enum class ChapterHintSide {
  * 纯函数，两端共用；iOS 目前的「下一話」在底栏章节行，没有边缘浮层，
  * 但同样用这个函数决定将来浮层的贴边，避免两端各写一套方向判断。
  */
-fun chapterHintSide(isPrevious: Boolean, isRtl: Boolean): ChapterHintSide =
-    if (isPrevious xor isRtl) ChapterHintSide.START else ChapterHintSide.END
+fun chapterHintSide(isPrevious: Boolean, isRtl: Boolean): ChapterHintSide = if (isPrevious xor isRtl) ChapterHintSide.START else ChapterHintSide.END
