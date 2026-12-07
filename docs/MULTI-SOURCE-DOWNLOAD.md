@@ -302,6 +302,61 @@ fileIndex，改动比收益大，等 M4 真需要再说。
 `ReaderPagerBoundaryTest` 里 5 条钉住（关着不跳、双页按屏、单页按页、最后一话不跳、条漫不参与）。
 切话会重建整个阅读器，话名提示通过 `ReaderChapterHint.pending` 交接给新实例。
 
+### 7.2 手工构造多话本夹具（QA / 回归用）
+
+想验章节信息、章节表跳话、跨话自动衔接、RTL 竖条方向，需要一本「多话、已下载完成」的书。
+线上下真本要账号，所以用构造目录 + 三行 DB 记录（5560 上就是这套）。
+
+**目录**（`download/` 下，文件夹名随便取，可以带中文；`gid-title` 只是 runner 的惯例）：
+
+```
+download/429990078598931958-测试多话本/
+  01-第一话/ 00000001.jpg 00000002.jpg 00000003.jpg pages.json
+  02-第二话/ 00000001.jpg 00000002.jpg 00000003.jpg pages.json
+```
+
+**`pages.json`（每话一份，原样照抄）**
+
+```json
+{"version": 1, "site": "picacg", "galleryId": "5f7a1b2c3d4e5f6a7b8c9d0e", "title": "测试多话本 第一话", "chapterId": "1", "pages": [{"url": "https://example.invalid/1/1.jpg", "headers": {}, "ext": "jpg"}, {"url": "https://example.invalid/1/2.jpg", "headers": {}, "ext": "jpg"}, {"url": "https://example.invalid/1/3.jpg", "headers": {}, "ext": "jpg"}], "savedAt": 0}
+```
+
+字段规则（`DownloadManifests.parse` 的真实行为，踩过的坑都在这里）：
+
+| 字段 | 规则 |
+|---|---|
+| `site` | **必须 `picacg`**。写 `hitomi` 会按 hitomi 去联网取页表，报 `Not found .../galleries/<gid>.js`，卡片也不会显示「N 話」 |
+| `galleryId` | 完整 24 位十六进制，和 `GID_TEXT` 一致 |
+| `chapterId` | **必须是字符串** `"1"`。写成数字 `1` 会让整份清单解析失败（`parse` 只记一条 WARN），卡片静默退回「6P」 |
+| `title` | 章节名；为空或老清单没写就用目录名 |
+| `pages` | 必填数组；**空数组仍算一话**（0 頁） |
+| `url` | **可以是空串**（下载页只用页数，不解析地址）；阅读器缺页才回网络 |
+| `ext` | 可省，但要**和落盘文件真实后缀一致**（`jpg`/`webp`）——写成 `webp` 而文件是 `.jpg`，页表读得到、图全红 |
+| `version` | 缺省按 1；写了别的版本整份清单当不认识 |
+
+**DB 三行**（`am force-stop` 之后再写，别开着库改）
+
+```sql
+-- 画廊元数据：PAGES 填总页数，卡片右侧的「6P」取它
+INSERT OR REPLACE INTO GALLERIES (GID,TOKEN,TITLE,CATEGORY,RATING,PAGES,FAVORITE_SLOT,SITE,LOCAL_FAVORITED,GID_TEXT)
+VALUES (429990078598931958,'','测试多话本',0,0.0,6,0,'picacg',0,'5f7a1b2c3d4e5f6a7b8c9d0e');
+
+-- 下载记录：STATE 必须 3（FINISH），否则卡片不走完成态、也不显示章节
+INSERT OR REPLACE INTO DOWNLOADS (GID,STATE,LEGACY,TIME,LABEL,SITE,GID_TEXT)
+VALUES (429990078598931958,3,0,1765000000000,NULL,'picacg','5f7a1b2c3d4e5f6a7b8c9d0e');
+
+-- 目录映射：只写目录名本身，不带 download/ 父路径；缺这行 = 文件在、页面当没下载
+INSERT OR REPLACE INTO DOWNLOAD_DIRNAME (SITE,GID,DIRNAME)
+VALUES ('picacg',429990078598931958,'429990078598931958-测试多话本');
+```
+
+- `GID` 是 24 位 hex **前 15 位当十六进制**转成的十进制：`5f7a1b2c3d4e5f6` → `429990078598931958`
+- 想挂在「默认」标签下要 `LABEL='默认'` 且 `DOWNLOAD_LABELS` 里已有该行（有外键）；省事就直接 `NULL`
+- `GID_TEXT` 写完整 24 hex；缺了会退回 60 bit 前缀，本地查找仍能对上但不建议
+
+**验什么**：下载页卡片「2 話 · 6P」→ 点开「章節 · 2 話 · 共 6 頁 / 1. … 3 頁 / 2. … 3 頁」→
+点第 2 行直接进阅读器 `1/3`（第二话第一页）；双页 + coverAlone 时末屏出「下一話」。
+
 ### 7.1 下载页「库里有行、页面却是空的」
 
 下载页的列表不是直接读库，而是 `DownloadManager.downloadInfoList`（启动时 `loadDownloadInfo` 查一次，
