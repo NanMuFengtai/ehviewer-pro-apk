@@ -194,6 +194,8 @@ jobs:
           # 判据是诊断日志里的 `[perf] page 0 ready +Nms prefetch=...`
           shoot multi-chapter-prefetch multi-chapter-prefetch 70
           shoot multi-chapter-noprefetch multi-chapter-noprefetch 70
+          # 预取完成后碰一下屏：日志应出现 clear reason=碰屏，且不切话
+          shoot multi-chapter-prefetch-tap multi-chapter-prefetch-tap 50
           # 按话下载：只下第 2 话 → 再下第 1 话 → 删第 2 话 → 单话本
           shoot picacg-dl-ch2 picacg-dl-ch2 90
           shoot picacg-dl-ch1 picacg-dl-ch1 90

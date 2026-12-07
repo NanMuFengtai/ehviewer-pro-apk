@@ -710,7 +710,12 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
     // 两条都停在第 1 话末页（末屏），3 秒后自动切第 2 话；差别只有 prefetchEnabled。
     // 判据看诊断日志里的 `[perf] page 0 ready +Nms prefetch=true/false`（同一进程、同一夹具）。
     LaunchedEffect(route) {
-        if (route !in setOf("multi-chapter-prefetch", "multi-chapter-noprefetch")) return@LaunchedEffect
+        if (route !in setOf(
+                "multi-chapter-prefetch", "multi-chapter-noprefetch", "multi-chapter-prefetch-tap",
+            )
+        ) {
+            return@LaunchedEffect
+        }
         val chapters = ensureTwoChapterFixture() ?: return@LaunchedEffect
         ReaderPrefs.horizontal = true
         ReaderPrefs.twoPage = false
@@ -719,7 +724,10 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
         // 末页（3 页本的最后一页）→ atLastScreen
         ReadProgress.write(Site.HITOMI, SMOKE_CHAPTER_ID.toLong(), 2, chapter = 0)
         val refs = chapterReaderPages(Site.HITOMI, SMOKE_CHAPTER_ID, 0) ?: return@LaunchedEffect
-        IosLog.append("[smoke] prefetch route=$route enabled=${route != "multi-chapter-noprefetch"}")
+        IosLog.append(
+            "[smoke] prefetch route=$route enabled=${route != "multi-chapter-noprefetch"}" +
+                if (route == "multi-chapter-prefetch-tap") " tap-cancel" else "",
+        )
         screen = Screen.Reader(
             site = Site.HITOMI,
             id = SMOKE_CHAPTER_ID.toLong(),
@@ -1049,6 +1057,8 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                 smokeTap = when (route) {
                     "multi-chapter-2-rtl-tap" -> "left"
                     "multi-chapter-2-ltr-tap" -> "right"
+                    // 预取完成后碰一下屏（末屏点「下一页」不会翻走），验「碰屏取消」
+                    "multi-chapter-prefetch-tap" -> "right"
                     else -> null
                 },
                 // 同一份构建里跑「预取 / 不预取」两组（对照组走的是预取关掉后的原路径）
