@@ -188,21 +188,18 @@ fun AnimatedVisibilityScope.NhentaiListScreen(
                             ),
                         )
                     },
-                    shapes = IconButtonDefaults.shapes(),
                 ) {
                     Text(text = "⇄", style = MaterialTheme.typography.titleMedium)
                 }
             }
             IconButton(
                 onClick = { vm.reload() },
-                shapes = IconButtonDefaults.shapes(),
             ) {
                 Icon(imageVector = Icons.Default.Refresh, contentDescription = null)
             }
             // 时间段筛选：nhentai 接口没有日期参数，靠 gallery id 与上传时间的对应关系在本地筛
             IconButton(
                 onClick = { showDateFilter = true },
-                shapes = IconButtonDefaults.shapes(),
             ) {
                 Icon(
                     imageVector = Icons.Default.DateRange,
@@ -213,7 +210,6 @@ fun AnimatedVisibilityScope.NhentaiListScreen(
             // 和 E 站搜索栏右上角一样：账号/登录入口
             IconButton(
                 onClick = { navigator.navigate(NhentaiAccountScreenDestination) },
-                shapes = IconButtonDefaults.shapes(),
             ) {
                 Icon(
                     imageVector = if (signedIn) Icons.Default.Person else Icons.Default.NoAccounts,

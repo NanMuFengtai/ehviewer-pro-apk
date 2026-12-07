@@ -1,8 +1,15 @@
 package com.hippo.ehviewer.picacg
 
+import com.ehviewer.core.download.ChapterPlan
+import com.ehviewer.core.download.DownloadPage
+import com.ehviewer.core.download.DownloadPlan
+import com.ehviewer.core.download.SourceDownloader
+import com.ehviewer.core.download.extensionFromUrl
+import com.ehviewer.core.model.SiteKey
 import com.ehviewer.core.source.SourceException
 import com.ehviewer.core.source.SourceImage
 import com.ehviewer.core.source.picacg.PicacgSource
+import com.hippo.ehviewer.download.source.SourceDownloaders
 
 /**
  * 一章要下的页 + 落盘用目录名。
@@ -55,21 +62,85 @@ data class PicacgDownloadPlan(
  * 为什么一本一任务：一话一任务会让下载页出现「一本 12 话 = 12 张卡」，多选、批量、导出全乱；
  * 章节目录就是任务内的分段，进度按「几/几话」显示。
  *
- * 取页顺序：先一次不带 chapter 的 `detail`（拿章节表 + 第 1 话页），再逐话 `detail(id, order)`。
- * 每话那次 `detail` 顺带会拉一次相关推荐（`PicacgSource.detail` 里的容错逻辑），
- * 属于已知的多余请求，等 core 暴露「只取页表」的入口再省掉。
+ * 取页顺序：先一次不带 chapter 的 `detail`（拿章节表 + 第 1 话页），再逐话 `detail(id, order)`；
+ * 两次都传 `includeRelated = false`，不再多打每话那次 `/recommendation`。
  */
 class PicacgDownloader(
+    /**
+     * 这本已经**下完整**的话 id 集合。
+     *
+     * 默认查本地下载目录；单测注入假实现，不碰真磁盘。
+     * 只有「整话页面全在」才算完成——下一页就算，续传仍要走 plan 拿页表。
+     *
+     * 参数放在 [source] 前面是为了让 `PicacgDownloader { source(...) }` 这种尾随 lambda
+     * 仍然绑到 source（老调用点不用改）。
+     */
+    private val completedChapters: suspend (galleryId: String) -> Set<String> = {
+        runCatching { PicacgDownloads.completedChapters(it) }.getOrDefault(emptySet())
+    },
     private val source: () -> PicacgSource = { PicacgRepository.source() },
-) {
+) : SourceDownloader {
+
+    /**
+     * M1 公共层要的形状：`DownloadPlan{chapters}`。
+     *
+     * 多话本按阅读顺序返回每一话，`dirName` 是 `01-标题` 这种子目录名；
+     * 取页失败被跳过的话**不塞进 chapters**（runner 把空页当「没有」处理），
+     * 缺哪几话在 [loadPlan] 的 `skipped` 里，由 UI 侧展示。
+     */
+    override suspend fun plan(galleryId: String, chapter: String?): DownloadPlan {
+        val full = loadPlan(galleryId)
+        // runner 只传 null（它不知道用户点了哪一话），一次性选择从 [PicacgChapterRequest] 取
+        val requested = chapter?.takeIf { it.isNotBlank() } ?: PicacgChapterRequest.get(galleryId)
+        val candidates = if (requested == null) {
+            full.chapters
+        } else {
+            val wanted = full.chapters.filter { it.id == requested }
+            if (wanted.isEmpty()) {
+                throw SourceException.Parse(
+                    "哔咔没有第 $requested 话（可下的是 ${full.chapters.joinToString { it.id }}）",
+                )
+            }
+            wanted
+        }
+        // 已经整话下完的直接跳过：整本重复点不会重下一遍，单话重复点就是空计划（runner 会当完成结算）
+        val done = completedChapters(galleryId)
+        val selected = candidates.filterNot { it.id in done }
+        return DownloadPlan(
+            chapters = selected.map { planned ->
+                ChapterPlan(
+                    // picacg 的章节 id 就是 order，阅读器/进度都按它对上
+                    id = planned.id,
+                    title = planned.title,
+                    dirName = planned.dirName,
+                    pages = planned.pages.map { image ->
+                        DownloadPage(
+                            url = image.primaryUrl,
+                            headers = image.headers,
+                            ext = extensionFromUrl(image.primaryUrl),
+                        )
+                    },
+                )
+            },
+        )
+    }
+
+    /** 放进注册表；`EhApplication.onCreate` 调一次。 */
+    fun install() {
+        SourceDownloaders.register(SiteKey.PICACG, this)
+        // 分话下载时 runner 的 total 只是那一话，整本页数由源自己按本地清单算
+        SourceDownloaders.registerPageTotal(SiteKey.PICACG) { galleryId ->
+            runCatching { PicacgDownloads.bookPageTotal(galleryId) }.getOrDefault(0)
+        }
+    }
 
     /**
      * 拉一本的计划。整本一页都取不到时抛 [SourceException]；
      * 单章失败只记进 [PicacgDownloadPlan.skipped]，不让整本失败。
      */
-    suspend fun plan(galleryId: String): PicacgDownloadPlan {
+    suspend fun loadPlan(galleryId: String): PicacgDownloadPlan {
         val src = source()
-        val first = src.detail(galleryId)
+        val first = src.detail(galleryId, includeRelated = false)
         val galleryTitle = first.gallery.title
 
         // 没有章节表：当单话本，第 1 话就是整本
@@ -100,7 +171,7 @@ class PicacgDownloader(
             val pages = if (order == 1) {
                 first.pages
             } else {
-                runCatching { src.detail(galleryId, chapter.id).pages }
+                runCatching { src.detail(galleryId, chapter.id, includeRelated = false).pages }
                     .getOrElse { error ->
                         skipped += PicacgSkippedChapter(order, title, picacgErrorText(error))
                         continue

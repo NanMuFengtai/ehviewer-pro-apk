@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.ehviewer.core.source.picacg.PicacgFake
 import com.hippo.ehviewer.BuildConfig
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.picacg.PicacgRepository
@@ -163,6 +164,7 @@ fun AnimatedVisibilityScope.PicacgAccountScreen(navigator: DestinationsNavigator
 @Composable
 private fun PicacgTuningBlock() {
     var fake by remember { mutableStateOf(Settings.picacgFake.value) }
+    var fakeSignedOut by remember { mutableStateOf(PicacgFake.signedOut) }
 
     Text(text = "哔咔设置", style = MaterialTheme.typography.titleSmall)
     Spacer(Modifier.height(6.dp))
@@ -213,6 +215,25 @@ private fun PicacgTuningBlock() {
             },
             label = { Text(text = if (fake) "内测假数据：开" else "内测假数据：关") },
         )
+        if (fake) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "模拟未登录：打开后假数据的业务请求回 code=1005，用来看「网络收藏需要登录」那些界面。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(6.dp))
+            FilterChip(
+                selected = fakeSignedOut,
+                onClick = {
+                    fakeSignedOut = !fakeSignedOut
+                    PicacgFake.signedOut = fakeSignedOut
+                    PicacgRepository.resetSource()
+                    PicacgRepository.syncState()
+                },
+                label = { Text(text = if (fakeSignedOut) "模拟未登录：开" else "模拟未登录：关") },
+            )
+        }
     }
     Spacer(Modifier.height(24.dp))
 }

@@ -37,6 +37,7 @@ fun ResearchSource.toSite(): Site = when (this) {
     ResearchSource.NHENTAI -> Site.NHENTAI
     ResearchSource.HITOMI -> Site.HITOMI
     ResearchSource.HTMANGA -> Site.HTMANGA
+    ResearchSource.PICACG -> Site.PICACG
 }
 
 /**

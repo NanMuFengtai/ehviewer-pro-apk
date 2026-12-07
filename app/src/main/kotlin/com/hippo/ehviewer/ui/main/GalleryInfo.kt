@@ -94,7 +94,7 @@ fun GalleryInfoListItem(
                             Text(text = it, modifier = Modifier.alignByBaseline(), fontStyle = FontStyle.Italic)
                         }
                     } else {
-                        val showFav by FavouriteStatusRouter.collectAsState(info) { it != NOT_FAVORITED }
+                        val showFav by FavouriteStatusRouter.collectAsState(info) { it.favoriteSlot != NOT_FAVORITED || it.localFavorited }
                         if (showFav) {
                             Icon(
                                 Icons.Default.Favorite,
@@ -212,7 +212,7 @@ fun GalleryInfoGridItem(
             }
         }
         if (showFavoriteStatus) {
-            val isFavorited by FavouriteStatusRouter.collectAsState(info) { it != NOT_FAVORITED }
+            val isFavorited by FavouriteStatusRouter.collectAsState(info) { it.favoriteSlot != NOT_FAVORITED || it.localFavorited }
             if (isFavorited) {
                 Icon(
                     imageVector = Icons.Default.Favorite,

@@ -1,13 +1,12 @@
-package com.hippo.ehviewer.download.source
+package com.ehviewer.core.download
 
-import com.ehviewer.core.model.SiteKey
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class SourceDownloaderTest {
+class DownloadModelsTest {
     @Test
     fun `扩展名规范化`() {
         assertEquals("webp", normalizeExtension("webp"))
@@ -69,28 +68,5 @@ class SourceDownloaderTest {
         assertEquals(setOf(0, 2), result.keys)
         assertEquals(100L, result[0])
         assertEquals(300L, result[2])
-    }
-
-    @Test
-    fun `注册表按站点分发且 E 站永远走 SpiderQueen`() {
-        val hitomi = FakeDownloader()
-        SourceDownloaders.clearForTest()
-        try {
-            SourceDownloaders.register("hitomi", hitomi)
-            assertSame(hitomi, SourceDownloaders.of("hitomi"))
-            assertSame(hitomi, SourceDownloaders.forSiteOrNull("hitomi"))
-            // 没注册的站：不接
-            assertNull(SourceDownloaders.forSiteOrNull("htmanga"))
-            // 就算有人给 E 站注册了，也不许走新链路（SpiderQueen 负责 E 站）
-            SourceDownloaders.register(SiteKey.EH, FakeDownloader())
-            assertNull(SourceDownloaders.forSiteOrNull(SiteKey.EH))
-            assertSame(SourceDownloaders.of(SiteKey.EH), SourceDownloaders.of(SiteKey.EH))
-        } finally {
-            SourceDownloaders.clearForTest()
-        }
-    }
-
-    private class FakeDownloader : SourceDownloader {
-        override suspend fun pages(gallery: com.ehviewer.core.model.GalleryInfo): List<DownloadPage> = listOf(DownloadPage("https://example/00000001.webp"))
     }
 }

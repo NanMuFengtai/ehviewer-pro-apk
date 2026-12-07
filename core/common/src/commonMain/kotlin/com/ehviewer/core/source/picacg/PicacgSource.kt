@@ -54,6 +54,7 @@ class PicacgSource(
         SourceCapability.TAG_BROWSE,
         SourceCapability.RELATED,
         SourceCapability.RANDOM,
+        SourceCapability.FAVORITES,
         SourceCapability.LOGIN,
     )
 
@@ -116,7 +117,7 @@ class PicacgSource(
         }
     }
 
-    override suspend fun detail(id: String, chapter: String?): SourceGalleryDetail = guard {
+    override suspend fun detail(id: String, chapter: String?, includeRelated: Boolean): SourceGalleryDetail = guard {
         requireSignedIn()
         val comic = api.comic(id)
         val chapters = PicacgMapper.episodes(api.episodeTitles(id))
@@ -125,8 +126,12 @@ class PicacgSource(
             throw SourceException.Parse("picacg 没有第 $order 话（共 ${chapters.size} 话）")
         }
         val pages = api.episodePages(id, order)
-        // 相关推荐失败不该让整个详情页挂掉
-        val related = runCatching { api.recommendation(id) }.getOrElse { emptyList() }
+        // 相关推荐失败不该让整个详情页挂掉；批量下载逐话取页时传 false，省掉这一次请求
+        val related = if (includeRelated) {
+            runCatching { api.recommendation(id) }.getOrElse { emptyList() }
+        } else {
+            emptyList()
+        }
         PicacgMapper.detail(comic, pages, chapters).copy(relatedIds = related.map { it.id })
     }
 
@@ -168,6 +173,31 @@ class PicacgSource(
         page = page,
         hasMore = comics.pages > 0 && page + 1 < comics.pages,
     )
+
+    // ---------- 网络收藏 ----------
+
+    /**
+     * 加入 / 移出网络收藏。
+     *
+     * 和 E 站的区别：哔咔没有夹子，就是一个开关；未登录直接抛 [SourceException.Unauthorized]，
+     * UI 据此把菜单项置灰并说明原因，不要「点了没反应」。
+     */
+    suspend fun setFavorite(id: String, favorite: Boolean): Unit = guard {
+        requireSignedIn()
+        api.setFavorite(id, favorite)
+    }
+
+    /** 当前是否已在网络收藏里；未登录抛 Unauthorized。 */
+    suspend fun favoriteState(id: String): Boolean = guard {
+        requireSignedIn()
+        api.favoriteState(id)
+    }
+
+    /** 我的网络收藏列表（分页，0 基页号）。 */
+    suspend fun favorites(page: Int = 0): SourcePage = guard {
+        requireSignedIn()
+        pageOf(api.favorites(page), page)
+    }
 
     private suspend fun <T> guard(block: suspend () -> T): T = try {
         block()

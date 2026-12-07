@@ -61,6 +61,15 @@
 
 ---
 
+### 1.5 实现时踩到的两个真问题（M1 已修）
+
+1. **Android 的 `SystemFileSystem.sink()` 是 `TODO()`**（`core/common/src/androidMain/.../AndroidFileSystem.kt:202`）。
+   第一版用它写页文件，设备上每页都抛 `NotImplementedError: An operation is not implemented`，
+   17 页全失败。正确写法是 core 的 `Path.openOutputStream().sink()`。
+2. **`CommonOperations.startDownload` 的续传只带 gid**（`DownloadService.startRangeDownload(LongArray)`），
+   按 E 站查。非 E 站条目（甚至 E 站同 gid）在下载列表里点「继续」时找不到，表现为**点了没反应**。
+   改成按站点逐本 `DownloadService.startDownload(entity)` 下发。
+
 ## 2. 目标架构：三层
 
 ```
@@ -78,27 +87,38 @@
 
 ### 2.1 接口草案（不给实现，只定形状）
 
+落地后的形状（M1 已合入、按多话源的反馈定稿）：
+
 ```kotlin
 // app 模块，和下载器同层；不进 core：下载是 Android 独有的能力
 interface SourceDownloader {
-    val site: String
-
-    /** 拿到这本（或这一话）的页表。hitomi/htmanga 只调一次；picacg 每话一次。 */
-    suspend fun plan(gid: Long, chapter: String?): DownloadPlan
+    /**
+     * 这本（或这一话）的页表，顺序就是阅读顺序；失败直接抛，由 runner 转成任务失败。
+     *
+     * id 用 String：picacg 的 comic id 是 24 位十六进制，装不进 Long。
+     * 需要数字的源自己 toLongOrNull()，拿不到就抛。
+     */
+    suspend fun plan(galleryId: String, chapter: String? = null): DownloadPlan
 }
 
-data class DownloadPlan(
-    val gid: Long,
-    val title: String,
-    val chapters: List<ChapterPlan> = emptyList(),   // 空 = 单话本
-)
+data class DownloadPlan(val chapters: List<ChapterPlan>)
 
 data class ChapterPlan(
-    val id: String?,                 // null = 单话本
-    val title: String,
-    val pages: List<SourceImage>,    // 现有模型，urls + headers 够用
+    val id: String? = null,          // 单话源 null；picacg 是 "1".."n"
+    val title: String? = null,       // 展示用；清单里的 title 优先用它
+    val dirName: String? = null,     // picacg 形如 "01-标题"；null 用补零序号
+    val pages: List<DownloadPage> = emptyList(),
 )
+
+data class DownloadPage(val url: String, val headers: Map<String, String> = emptyMap(), val ext: String? = null)
 ```
+
+**为什么不是扁平的 `List<DownloadPage>`**：picacg 一本多话，扁平结构表达不了「这本书有哪几话、
+每话落哪个目录、每话多少页」。单话源（hitomi/绅士漫画/E 站）返回一个 `id = null` 的 chapter，
+runner 那边不建子目录，行为和扁平版完全一样。
+
+`DownloadPage` 只描述「这一页怎么拿、存成什么扩展名」；落盘、断点、进度、CBZ 全在
+`SourceDownloadRunner` 和 `SpiderDen` 里，所以每接一个源只要十几行。
 
 **为什么复用 `Source`/`SourceGalleryDetail` 而不是新造接口**：`Source.detail(id, chapter)` 已经统一 `chapters` + `pages`（`core/source/SourceModels.kt:131`），iOS 也吃同一套契约，单测可以 fake。一个 `SourceDownloader` 的实现里 90% 就是「调 detail，把 pages 拿出去」。只有 picacg 的章节表需要多一层，因为它得逐章 `detail(id, chapter)`。
 
@@ -164,6 +184,60 @@ val runner = when (info.site) {
 
 ---
 
+### 4.1 下载目录清单 `pages.json`（v1）
+
+下载任务拿到页表时，往下载目录里写一份清单。**没有它就等于下载完离线打不开**：
+阅读器进一本要先拿「第 1..N 页分别是什么」，这一步原来是联网的，飞行模式下直接
+「网络连接失败」。
+
+位置：`downloadLocation/<dirname>/pages.json`，和页文件放在一起。
+**多话源每话一份**：`downloadLocation/<dirname>/<话目录>/pages.json`（目录名取
+`ChapterPlan.dirName`，没给就用补零序号 `01`、`02`…）。
+
+```json
+{
+  "version": 1,
+  "site": "hitomi",
+  "galleryId": "4383139",
+  "title": "ISH BARBARIA",
+  "pages": [
+    {
+      "url": "https://w2.gold-usergeneratedcontent.net/1796551202/48/f417...webp",
+      "headers": { "user-agent": "Mozilla/5.0 ..." },
+      "ext": "webp"
+    }
+  ],
+  "savedAt": 1796551202000
+}
+```
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `version` | Int | 清单格式版本，当前 `1`。**读到不认识的版本就当没有清单**，回网络 |
+| `site` | String | `SiteKey`（`hitomi` / `htmanga` / `picacg`…） |
+| `galleryId` | String | 站点自己的作品 id；picacg 是 24 位十六进制，所以必须是字符串 |
+| `title` | String | 展示了用的标题（离线时详情页/阅读器标题栏用它） |
+| `chapterId` | String? | **v1 可选**：多话源这一话的 id（picacg `"1".."n"`）；单话源 null。老文件没有它时按目录名前缀兜底 |
+| `pages[].url` | String | 页地址；**可能过期**（htmanga 的 `verify` 当天有效），本地文件在就不会用到 |
+| `pages[].headers` | Map | 请求头（hitomi 的 `Referer` 就靠它） |
+| `pages[].ext` | String? | 不带点；空则按 URL 后缀推，再不行 `jpg` |
+| `savedAt` | Long | 写入时间（毫秒），排查用，逻辑上不依赖 |
+
+规则：
+
+- 文件名固定 `%08d.<ext>`（`perFilename`），扩展名规则见上；一本里扩展名可以不同（htmanga 实测 webp/jpg 混排）。
+- 写入时机：任务开始拿到页表时写一次；运行中重拉页表（gg.js 轮换、签名过期）也重写一次。
+- 体积：一页约 150–250 字节，300 页约 60 KB，可以忽略。
+- 读法：iOS 以后按同一份 schema 解析；`version` 不认识就当没有。
+- `chapterId` 是后加的可选字段（v1 不变）：老文件没有它时，阅读器按目录名前缀（`01-`、`02-`…）匹配；
+  两者都对不上就**回网络**，不允许退回「反正只有一个话目录」——那是串页。
+- 多话源整本「有哪几话」由各话目录里 `pages.json` 的 `chapterId` + 目录名还原，不需要额外索引；
+  Android 侧 `ChapterStore` 已按 `(site, gid, chapter)` 实现，iOS 等 M2/M4 接同一份规则。
+
+**多话源打 CBZ 的选择（已实现）**：**每话一个包**，落在各自话目录里（文件名沿用
+`<gid>.cbz`，有话目录隔离不会覆盖）。整本打一个包要把各话目录并进 `SpiderDen` 的
+fileIndex，改动比收益大，等 M4 真需要再说。
+
 ## 5. 断点、进度与恢复
 
 三层状态要分清：
@@ -201,6 +275,133 @@ val runner = when (info.site) {
 | picacg 详情 | 同样只有「开始阅读」（`ui/screen/picacg/PicacgDetailScreen.kt:183`） | 加按钮，默认下全部章节；要不要长按选章节看拍板 |
 | 下载页 | 卡片已按 `(site,gid)` 取状态（`ui/main/DownloadCard.kt:90,111`） | 加站点角标；picacg 进度文案「x/y 话」 |
 | 多选/批量/导出 | 现成 | 自动生效 |
+
+### 7.0 多话本的章节信息（下载页）
+
+多话本（picacg 这类）下载完，卡片上除了总页数还要能看出「几話」：完成态文案是
+`「2 話 · 6P」`，点这段文字弹章节表，每话一行「序号. 章节名 — N 頁」加总数。
+
+数据全来自下载目录本身（`download/source/DownloadChapters.kt`）：
+
+- 读 `<书名>/<话目录>/pages.json`，**不联网**，飞行模式照样显示，下载页没有新增任何加载/失败态；
+- 章节名取清单里的 `title`，为空或老清单没写就用目录名；
+- 根目录自己有清单 = 单话源（hitomi/绅漫），`DownloadChapters.read()` 直接返回 null，
+  卡片保持原来的「6P」，不多一行；
+- 缺清单的话目录不算话（和阅读器查找规则一致：宁可不显示，也不拿别的话凑数）。
+
+章节表的每一行都能点：**直接进那一话的第 1 页**。章节 id（清单里的 `chapterId`）原样交给阅读器，
+定位复用 `ChapterStore.find(chapter)`，不在这里做「第几项 = 第几话」的换算
+（`ui/ChapterReaderArgs.kt` 的 `readerArgsForChapter`，单测 `ChapterReaderArgsTest` 钉住
+「点第 2 话 → `chapter="2"`」）；没有章节 id 的老目录行不可点，多选态下也不响应。
+
+单测 `DownloadChaptersTest` 5 条（多话解析、标题兜底目录名、缺清单返回 null、单话源不触发、目录不存在）。
+
+**跨话自动衔接（阅读器设置「读完自动进入下一话」，默认关）**：打开后停在末屏 2.1 秒自动切到
+下一话第 1 页，期间任意触摸取消；最后一话停住；单话源无感。边界仍走 `lastPagerIndex`
+（双页按屏，3 页开 coverAlone 的末屏是屏 1），判定抽成 `shouldAutoAdvanceChapter`，
+`ReaderPagerBoundaryTest` 里 5 条钉住（关着不跳、双页按屏、单页按页、最后一话不跳、条漫不参与）。
+切话会重建整个阅读器，话名提示通过 `ReaderChapterHint.pending` 交接给新实例。
+
+**下一话预加载**：停在末屏（「下一話」浮层出现）时，后台把**下一话第一屏**解好放进
+进程级的 `PagePrefetchCache`（`gallery/PagePrefetchCache.kt`），切过去时新 loader 的
+`request(0)` 直接命中、跳过磁盘读和解码。
+
+- 只预取第一屏（单页 1 张、双页不封面独占 2 张），不预取整话；
+- 只对**本地已下载的多话本**做，在线本不预取（抢带宽、不一定更快）；
+- 取消：碰一下屏幕（`NextChapterPrefetchGate.onTouch`）、翻走、退出阅读器都会停，
+  没被取走的图在取消时 `discardScope` 释放，不占内存；
+- 设备实测（构造两话本）：切话后 `PagerItem page 1 Queued → Ready` 从 **323ms 降到 71ms**，
+  日志 `page 1 hit next-chapter prefetch`；单测 `NextChapterPrefetchTest` 7 条钉住
+  「末屏 + 本地 + 有下一话才预取 / 在线不预取 / 已预取不重复 / 碰屏取消 / 翻页恢复 /
+  第一屏取哪几页」。
+
+### 7.2 手工构造多话本夹具（QA / 回归用）
+
+想验章节信息、章节表跳话、跨话自动衔接、RTL 竖条方向，需要一本「多话、已下载完成」的书。
+线上下真本要账号，所以用构造目录 + 三行 DB 记录（5560 上就是这套）。
+
+**目录**（`download/` 下，文件夹名随便取，可以带中文；`gid-title` 只是 runner 的惯例）：
+
+```
+download/429990078598931958-测试多话本/
+  01-第一话/ 00000001.jpg 00000002.jpg 00000003.jpg pages.json
+  02-第二话/ 00000001.jpg 00000002.jpg 00000003.jpg pages.json
+```
+
+**`pages.json`（每话一份，原样照抄）**
+
+```json
+{"version": 1, "site": "picacg", "galleryId": "5f7a1b2c3d4e5f6a7b8c9d0e", "title": "测试多话本 第一话", "chapterId": "1", "pages": [{"url": "https://example.invalid/1/1.jpg", "headers": {}, "ext": "jpg"}, {"url": "https://example.invalid/1/2.jpg", "headers": {}, "ext": "jpg"}, {"url": "https://example.invalid/1/3.jpg", "headers": {}, "ext": "jpg"}], "savedAt": 0}
+```
+
+字段规则（`DownloadManifests.parse` 的真实行为，踩过的坑都在这里）：
+
+| 字段 | 规则 |
+|---|---|
+| `site` | **必须 `picacg`**。写 `hitomi` 会按 hitomi 去联网取页表，报 `Not found .../galleries/<gid>.js`，卡片也不会显示「N 話」 |
+| `galleryId` | 完整 24 位十六进制，和 `GID_TEXT` 一致 |
+| `chapterId` | **必须是字符串** `"1"`。写成数字 `1` 会让整份清单解析失败（`parse` 只记一条 WARN），卡片静默退回「6P」 |
+| `title` | 章节名；为空或老清单没写就用目录名 |
+| `pages` | 必填数组；**空数组仍算一话**（0 頁） |
+| `url` | **可以是空串**（下载页只用页数，不解析地址）；阅读器缺页才回网络 |
+| `ext` | 可省，但要**和落盘文件真实后缀一致**（`jpg`/`webp`）——写成 `webp` 而文件是 `.jpg`，页表读得到、图全红 |
+| `version` | 缺省按 1；写了别的版本整份清单当不认识 |
+
+**DB 三行**（`am force-stop` 之后再写，别开着库改）
+
+```sql
+-- 画廊元数据：PAGES 填总页数，卡片右侧的「6P」取它
+INSERT OR REPLACE INTO GALLERIES (GID,TOKEN,TITLE,CATEGORY,RATING,PAGES,FAVORITE_SLOT,SITE,LOCAL_FAVORITED,GID_TEXT)
+VALUES (429990078598931958,'','测试多话本',0,0.0,6,0,'picacg',0,'5f7a1b2c3d4e5f6a7b8c9d0e');
+
+-- 下载记录：STATE 必须 3（FINISH），否则卡片不走完成态、也不显示章节
+INSERT OR REPLACE INTO DOWNLOADS (GID,STATE,LEGACY,TIME,LABEL,SITE,GID_TEXT)
+VALUES (429990078598931958,3,0,1765000000000,NULL,'picacg','5f7a1b2c3d4e5f6a7b8c9d0e');
+
+-- 目录映射：只写目录名本身，不带 download/ 父路径；缺这行 = 文件在、页面当没下载
+INSERT OR REPLACE INTO DOWNLOAD_DIRNAME (SITE,GID,DIRNAME)
+VALUES ('picacg',429990078598931958,'429990078598931958-测试多话本');
+```
+
+- `GID` 是 24 位 hex **前 15 位当十六进制**转成的十进制：`5f7a1b2c3d4e5f6` → `429990078598931958`
+- 想挂在「默认」标签下要 `LABEL='默认'` 且 `DOWNLOAD_LABELS` 里已有该行（有外键）；省事就直接 `NULL`
+- `GID_TEXT` 写完整 24 hex；缺了会退回 60 bit 前缀，本地查找仍能对上但不建议
+
+**验什么**：下载页卡片「2 話 · 6P」→ 点开「章節 · 2 話 · 共 6 頁 / 1. … 3 頁 / 2. … 3 頁」→
+点第 2 行直接进阅读器 `1/3`（第二话第一页）；双页 + coverAlone 时末屏出「下一話」。
+
+### 7.1 下载页「库里有行、页面却是空的」
+
+下载页的列表不是直接读库，而是 `DownloadManager.downloadInfoList`（启动时 `loadDownloadInfo` 查一次，
+之后在内存里增删）再过一层 `DownloadsFilterState`：
+
+```kotlin
+mode.take(info, label) && (state == -1 || info.state == state) && 标题/日文名/标签包含 keyword
+```
+
+所以「空页」只可能是**全被过滤掉**，不是库没读到。两个坑都跟 `Settings.recentDownloadLabel` 有关：
+
+1. **没设置过是 null**。而 `CUSTOM`/`ARTIST` 模式下 null 的语义是「**没有标签** / 没有画师」那个桶
+   （`DownloadsFilterMode.CUSTOM.take = label == "" || info.label == label`），不是「全部」。
+   迁移过来的下载都带默认标签「默认」，于是一条都不匹配 → 首帧就是空页，重启也一样。
+   抽屉里第二行文案写着「默认」，实际筛的是 label 为 NULL 的行，很容易看岔。
+2. **标签被删/换库/清数据**之后，`recent_download_label` 还指着一个库里已经没有的名字，
+   CUSTOM 模式下同样把整页锁死。
+
+修法（`ui/screen/DownloadsScreen.kt` + `download/DownloadFilterLabel.kt`）：
+
+- 首帧 `initialDownloadLabel(saved) = saved ?: ""`——没设置过就落「全部」；
+- 进页后用 `sanitizeDownloadLabel(label, 可选值)` 校正，标签已不存在也回「全部」并写回设置；
+  可选值按当前模式取（CUSTOM 比标签名、ARTIST 比画师名，用错一组会误清用户的过滤条件），
+  标签/画师表还没读到或 label 为 null（用户主动点的未分类桶）时**不动**。
+
+单测 `DownloadFilterLabelTest` 5 条钉住；设备复现方法见下（不带 GID_TEXT 的那台机子）：
+
+```bash
+# 造一个「有下载、页却空」的库：下载行带标签，但 recent_download_label 从没写过（null）
+sqlite3 eh.db "INSERT INTO DOWNLOAD_LABELS VALUES ('默认',0,1); UPDATE DOWNLOADS SET LABEL='默认';"
+# 然后删掉 DataStore 里的 recent_download_label 键（或换一台从没进过下载页的设备）
+```
 
 ---
 

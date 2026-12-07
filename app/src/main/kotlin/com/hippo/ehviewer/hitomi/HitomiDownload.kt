@@ -1,13 +1,14 @@
 package com.hippo.ehviewer.hitomi
 
+import com.ehviewer.core.download.ChapterPlan
+import com.ehviewer.core.download.DownloadPage
+import com.ehviewer.core.download.DownloadPlan
+import com.ehviewer.core.download.SourceDownloader
 import com.ehviewer.core.files.mkdirs
-import com.ehviewer.core.model.GalleryInfo
 import com.ehviewer.core.model.SiteKey
 import com.hippo.ehviewer.download.source.DownloadDirs
 import com.hippo.ehviewer.download.source.DownloadManifest
 import com.hippo.ehviewer.download.source.DownloadManifests
-import com.hippo.ehviewer.download.source.DownloadPage
-import com.hippo.ehviewer.download.source.SourceDownloader
 import com.hippo.ehviewer.download.source.SourceDownloaders
 import com.hippo.ehviewer.spider.perFilename
 import okio.Path
@@ -20,11 +21,14 @@ import okio.Path
  * 阅读器读本地文件走 [HitomiDownloads.localPage]。
  */
 object HitomiDownloader : SourceDownloader {
-    override suspend fun pages(gallery: GalleryInfo): List<DownloadPage> {
-        val detail = HitomiRepository.detail(gallery.gid.toString())
-        return detail.pages.map { image ->
+    override suspend fun plan(galleryId: String, chapter: String?): DownloadPlan {
+        val gid = galleryId.toLongOrNull() ?: error("hitomi id 应该是数字：$galleryId")
+        val detail = HitomiRepository.detail(gid.toString())
+        val pages = detail.pages.map { image ->
             DownloadPage(url = image.primaryUrl, headers = image.headers, ext = "webp")
         }
+        // hitomi 没有多话概念：一个 chapter，目录直接用书名
+        return DownloadPlan(listOf(ChapterPlan(title = detail.gallery.title, pages = pages)))
     }
 
     /** 放进注册表；`EhApplication.onCreate` 调一次。 */

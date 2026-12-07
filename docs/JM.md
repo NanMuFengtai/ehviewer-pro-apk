@@ -164,12 +164,19 @@ Chapters（多话本）
 
 | 入口 | 位置 | 条件 |
 |---|---|---|
-| 「下一話」竖条 | 屏幕右边缘，半透明 | 条漫：`!lazyListState.canScrollForward`（已滚到最底）；翻页：`pagerState.currentPage == last` |
+| 「下一話」竖条 | 屏幕右边缘，半透明 | 条漫：`!lazyListState.canScrollForward`（已滚到最底）；翻页：`pagerState.currentPage == lastPagerIndex(twoPage, size)` |
 | 「上一話」竖条 | 屏幕左边缘，半透明 | 条漫：`!lazyListState.canScrollBackward`；翻页：`currentPage == 0` |
 | 「章節」按钮 | 阅读器底部栏第 4 个（列表图标） | `chapters` 非空 |
 
 - `PageLoader.chapters / currentChapterIndex / switchChapter()`：禁漫从 `album.series` 按 `sort` 排序填进去
+- **边界要按 pager 的单位算**（`lastPagerIndex`，`ui/reader/ReaderPagerBoundary.kt`）：双页模式下 pager 的单位是「屏」
+  （`TwoPagePager.screenCount`），只有其它模式才是逻辑页。用 `pageLoader.size - 1` 去比双页的 `currentPage`，
+  最后一屏永远判不到边界（3 页开 coverAlone 只有 2 屏），浮层就不出现——这是 2026-12-06 修的 bug，
+  单测 `ReaderPagerBoundaryTest` 钉住
 - 竖条做成 52dp 宽、整屏高、`Color.Black.copy(alpha = 0.28f)`，文字竖排；`appbarVisible` 时不显示，避免和菜单抢位置
+- **竖条只贴「这个方向翻页本来就没页」的那条边**（`chapterHintSide`）：LTR 下「上一話」贴左、「下一話」贴右；
+  RTL 左右相反。以前写死「上一話在左、下一話在右」，RTL 下正好压住有效方向——首屏点左缘想翻下一页，
+  结果跳回上一话（2026-12-07 手势矩阵回归发现，已修 + 单测）
 - 切章走 `nav.popBackStack()` + `navigate(ReaderScreenDestination(Jm(albumId, 新章节, 0)))`，
   栈里不会越堆越深，返回直接回详情页；切之前先 `saveProgress()`
 - 底部栏按钮从 4 个变 5 个，`BottomReaderBar(onClickChapters = null)` 时保持原样（E 站 / nhentai / 单话本不显示）

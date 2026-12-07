@@ -339,3 +339,26 @@ lib/arm64-v8a/libehviewer.so  14.3 MB
 APK -> D:\dev\EhViewerPro-verify\out\很太之家.apk (131.2 MB, app-universal-debug.apk)
 ```
 
+
+## iOS 编译的强制检查（改 core 的枚举 / 密封类 / 并发原语时）
+
+core 是双端共用的，Android 侧改动经常在 iOS 上当场编不过，而本机（Windows）编不了 iOS，
+只有 macOS runner 的 `Build Kotlin framework (simulator arm64)` 这一步会照出来。
+
+已经踩过三次：
+
+| 改动 | iOS 报什么 | 修在哪 |
+| --- | --- | --- |
+| `ResearchSource.PICACG`（渔夫 `43506e5`） | 穷尽 `when` 少分支：`must be exhaustive. Add the 'PICACG' branch` | `c255645`（iOS `ResearchSheet.kt`） |
+| `PicacgFake` 用 `java.util.concurrent...` + `@Volatile`（渔夫 `3331d52`） | `Unresolved reference 'java'` / `'Volatile'` | `ccb264f`（改 `AtomicReference` + `kotlin.concurrent.Volatile`） |
+| `PicacgSession` 的 `@Volatile`（更早） | 同上 | `91ad053` |
+
+**规矩：PR 里只要动了 `core/` 的枚举、密封类，或 commonMain 里的并发原语（`@Volatile`、`java.*`、`synchronized`），必须附一次 iOS CI 结果。**
+
+```bash
+gh workflow run ios-hitomi-smoke.yml --ref <分支>
+gh run view <run-id> --json jobs -q '.jobs[].steps[]|(.number|tostring)+" "+.name+" "+(.conclusion//"")'
+# 第 6 步 Build Kotlin framework (simulator arm64) 必须是 success
+```
+
+JVM 单测（`:core:common:testAndroidHostTest`）**照不出**这类问题：JVM 上 `java.*` 和 `@Volatile` 都是合法的。

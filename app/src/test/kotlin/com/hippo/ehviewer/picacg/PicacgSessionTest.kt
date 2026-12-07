@@ -1,6 +1,8 @@
 package com.hippo.ehviewer.picacg
 
 import com.ehviewer.core.source.SourceException
+import com.ehviewer.core.source.picacg.PicacgCredentialStore
+import com.ehviewer.core.source.picacg.PicacgSession
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

@@ -253,7 +253,6 @@ fun AnimatedVisibilityScope.GalleryListScreen(
                                 }
                             }
                         },
-                        shapes = IconButtonDefaults.shapes(),
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Default.Help,
@@ -302,7 +301,6 @@ fun AnimatedVisibilityScope.GalleryListScreen(
                                 }
                             }
                         },
-                        shapes = IconButtonDefaults.shapes(),
                         enabled = data.loadState.isIdle,
                     ) {
                         Icon(
@@ -390,7 +388,6 @@ fun AnimatedVisibilityScope.GalleryListScreen(
                                     trailingContent = {
                                         IconButton(
                                             onClick = {},
-                                            shapes = IconButtonDefaults.shapes(),
                                             modifier = Modifier.draggableHandle(
                                                 onDragStarted = {
                                                     hapticFeedback.performHapticFeedback(HapticFeedbackType.START)
@@ -503,12 +500,11 @@ fun AnimatedVisibilityScope.GalleryListScreen(
                     onClick = {
                         navigator.navigate(SourceResearchScreenDestination(source = SiteKey.EH, query = swapQuery))
                     },
-                    shapes = IconButtonDefaults.shapes(),
                 ) {
                     Text(text = "⇄", style = MaterialTheme.typography.titleMedium)
                 }
             }
-            IconButton(onClick = { launch { sheetState.open() } }, shapes = IconButtonDefaults.shapes()) {
+            IconButton(onClick = { launch { sheetState.open() } }) {
                 Icon(imageVector = Icons.Outlined.Bookmarks, contentDescription = stringResource(id = R.string.quick_search))
             }
             AvatarIcon()

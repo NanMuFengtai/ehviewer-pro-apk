@@ -540,6 +540,8 @@
     <string name="pref_reader_preview_first_summary">先用低清预览图垫着，原图下载完成后自动替换。E 站和 nhentai 都生效。</string>
     <string name="pref_reader_fast_mode">极速模式</string>
     <string name="pref_reader_fast_mode_summary">当前页同时向 H@H 和原图源请求，哪个先下完用哪个。慢节点上更快，代价是多花一点流量。</string>
+    <string name="pref_reader_auto_next_chapter">读完自动进入下一话</string>
+    <string name="pref_reader_auto_next_chapter_summary">多话本停在最后一屏时，等两秒自动载入下一话第 1 页；中途碰一下屏幕就不跳。</string>
     <string name="pref_show_reader_seekbar">显示跳页拖动条</string>
     <string name="pref_double_tap_to_zoom">双击缩放</string>
     <string name="pref_custom_brightness">自定义亮度</string>
@@ -703,6 +705,7 @@
     <string name="picacg_site">最新（内测）</string>
     <string name="picacg_popular">热门（内测）</string>
     <string name="picacg_category">分类（内测）</string>
+    <string name="picacg_favorites">收藏（内测）</string>
     <string name="nhentai_login">登录</string>
     <string name="nhentai_logout">退出登录</string>
     <string name="nhentai_favorites">收藏</string>

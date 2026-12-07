@@ -67,6 +67,16 @@ class GalleryEntity(
      */
     @ColumnInfo(name = "LOCAL_FAVORITED", defaultValue = "0")
     override var localFavorited: Boolean = false,
+
+    /**
+     * 字符串主键（v27 起）。
+     *
+     * E 站 / nhentai / hitomi 的 id 是纯数字，这一列留 NULL；picacg 的 id 是 24 位十六进制，
+     * `GID` 只存前 15 位（见 `PicacgId.toLongGid`），**完整 id 在这**。
+     * 下载页跳详情、发请求都读这一列，别拿 `GID` 反推。
+     */
+    @ColumnInfo(name = "GID_TEXT")
+    override var gidText: String? = null,
 ) : BaseGalleryInfo() {
 
     @Ignore

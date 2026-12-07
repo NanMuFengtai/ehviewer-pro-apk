@@ -165,6 +165,26 @@ internal class PicacgApi(
         return token
     }
 
+    /**
+     * 加入 / 移出网络收藏。
+     *
+     * 服务端不返回有用数据，只看信封的 `code`：非 0 由 [PicacgErrors] 映射成
+     * Unauthorized / RateLimited 等，所以这里返回 Unit。
+     */
+    suspend fun setFavorite(id: String, favorite: Boolean) {
+        val path = if (favorite) PicacgEndpoints.favorite(id) else PicacgEndpoints.unfavorite(id)
+        data(path, method = "POST", body = "{}")
+    }
+
+    /** 当前是否已在网络收藏里（详情接口的 `isFavourite`）。 */
+    suspend fun favoriteState(id: String): Boolean = comic(id).isFavourite
+
+    /** 我的收藏列表，0 基页号。 */
+    suspend fun favorites(page: Int): PicacgComicsPage {
+        val path = PicacgEndpoints.favorites(page + 1)
+        return decode<PicacgComicsData>(data(path), path).comics
+    }
+
     private companion object {
         /** 防服务端给个巨大 pages 把客户端拖死；正常一本几百话也就 10 页以内。 */
         const val MAX_EP_PAGES = 50

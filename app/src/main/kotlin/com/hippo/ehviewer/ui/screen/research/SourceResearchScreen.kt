@@ -53,6 +53,7 @@ import com.hippo.ehviewer.ui.Screen
 import com.hippo.ehviewer.ui.destinations.HitomiDetailScreenDestination
 import com.hippo.ehviewer.ui.destinations.HtmangaDetailScreenDestination
 import com.hippo.ehviewer.ui.destinations.NhentaiDetailScreenDestination
+import com.hippo.ehviewer.ui.destinations.PicacgDetailScreenDestination
 import com.hippo.ehviewer.ui.main.NavigationIcon
 import com.hippo.ehviewer.ui.main.requestOf
 import com.hippo.ehviewer.ui.screen.asDst
@@ -60,6 +61,7 @@ import com.hippo.ehviewer.ui.screen.hitomi.HitomiCover
 import com.hippo.ehviewer.ui.screen.hitomi.HitomiDetailArgs
 import com.hippo.ehviewer.ui.screen.htmanga.HtmangaDetailArgs
 import com.hippo.ehviewer.ui.screen.nhentai.NhentaiDetailArgs
+import com.hippo.ehviewer.ui.screen.picacg.PicacgImage
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
@@ -122,7 +124,7 @@ fun AnimatedVisibilityScope.SourceResearchScreen(
                 },
                 navigationIcon = { NavigationIcon() },
                 actions = {
-                    IconButton(onClick = { vm.retry() }, shapes = IconButtonDefaults.shapes()) {
+                    IconButton(onClick = { vm.retry() }) {
                         Icon(imageVector = Icons.Default.Refresh, contentDescription = "重试")
                     }
                 },
@@ -257,6 +259,8 @@ private fun open(navigator: DestinationsNavigator, item: ResearchItem) {
         ResearchSource.NHENTAI -> navigator.navigate(NhentaiDetailScreenDestination(NhentaiDetailArgs(item.id.toLongOrNull() ?: return)))
         ResearchSource.HITOMI -> navigator.navigate(HitomiDetailScreenDestination(HitomiDetailArgs(item.id)))
         ResearchSource.HTMANGA -> navigator.navigate(HtmangaDetailScreenDestination(HtmangaDetailArgs(item.id)))
+        // 哔咔的 id 是 24 位十六进制字符串，详情页直接吃字符串
+        ResearchSource.PICACG -> navigator.navigate(PicacgDetailScreenDestination(item.id))
     }
 }
 
@@ -307,6 +311,11 @@ private fun ResearchCard(item: ResearchItem, onClick: () -> Unit) {
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop,
                     )
+                }
+                ResearchSource.PICACG -> {
+                    // 走 picacg 现有封面组件：内测假数据（fake-image:）也能出图
+                    val gallery = item.payload as? SourceGallery
+                    PicacgImage(image = gallery?.cover, modifier = Modifier.fillMaxSize())
                 }
             }
             SourceBadge(

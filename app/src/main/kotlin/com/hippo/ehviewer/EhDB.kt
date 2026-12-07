@@ -16,17 +16,21 @@
 package com.hippo.ehviewer
 
 import android.database.sqlite.SQLiteDatabase
+import android.os.Looper
 import androidx.room.execSQL
 import androidx.room.immediateTransaction
 import androidx.room.useWriterConnection
 import arrow.fx.coroutines.resource
 import arrow.fx.coroutines.resourceScope
 import com.ehviewer.core.data.model.asEntity
+import com.ehviewer.core.data.model.mergedGidText
+import com.ehviewer.core.database.DbImportGuard
 import com.ehviewer.core.database.EhDatabase
 import com.ehviewer.core.database.Schema17to18
 import com.ehviewer.core.database.Schema23to24
 import com.ehviewer.core.database.Schema24to25
 import com.ehviewer.core.database.Schema25to26
+import com.ehviewer.core.database.Schema26to27
 import com.ehviewer.core.database.getDatabasePath
 import com.ehviewer.core.database.model.DownloadArtist
 import com.ehviewer.core.database.model.DownloadDirname
@@ -41,14 +45,19 @@ import com.ehviewer.core.database.model.LocalFavoriteInfo
 import com.ehviewer.core.database.model.ProgressInfo
 import com.ehviewer.core.database.model.QuickSearch
 import com.ehviewer.core.database.roomDb
+import com.ehviewer.core.files.SystemFileSystem
 import com.ehviewer.core.files.delete
 import com.ehviewer.core.files.sendTo
 import com.ehviewer.core.model.GalleryInfo
 import com.ehviewer.core.util.logcat
 import com.hippo.ehviewer.download.DownloadManager
 import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import okio.Path
+import okio.Path.Companion.toPath
 import splitties.init.appCtx
 
 object EhDB {
@@ -56,6 +65,17 @@ object EhDB {
 
     /** 迁移前的备份目录（filesDir 下，不占用户可见空间）。 */
     private const val BACKUP_DIR = "migration-backup"
+
+    /**
+     * 本 App 支持的 schema 版本。
+     *
+     * 跟 `EhDatabase.version` 必须同步改；启动成功后会拿真实版本比一次，不一致就报错日志，
+     * 免得改版本号时漏了这一处、导出的库被自己判成「来自更新版本」。
+     */
+    internal const val SCHEMA_VERSION = 27
+
+    /** 迁移失败时尽力做出的一份单文件副本，用户可以从设置页导出后导回来。 */
+    const val RECOVERED_DB = "recovered.db"
 
     private val db: EhDatabase by lazy { openDatabase() }
 
@@ -75,9 +95,14 @@ object EhDB {
     private fun openDatabase(): EhDatabase {
         val backup = backupBeforeMigration()
         return try {
-            roomDb<EhDatabase>(DB_NAME) {
-                addMigrations(Schema17to18(), Schema23to24(), Schema24to25(), Schema25to26())
+            val opened = openMigrated()
+            // 自检：常量跟真实版本对不上，说明改版本号时漏了这一处（导出/导入的版本闸门会跟着错）
+            val actual = runCatching { opened.openHelper.readableDatabase.version }.getOrDefault(-1)
+            when {
+                actual < 0 -> logcat(TAG) { "schema 版本读取不可用，按常量 $SCHEMA_VERSION 处理" }
+                actual != SCHEMA_VERSION -> logcat(TAG) { "Schema version mismatch: db=$actual, EhDB.SCHEMA_VERSION=$SCHEMA_VERSION" }
             }
+            opened
         } catch (t: Throwable) {
             val dir = quarantineUnmigratableDatabase(t, backup)
             migrationFailure = MigrationFailure(
@@ -85,10 +110,31 @@ object EhDB {
                 backupDir = dir,
             )
             logcat(TAG) { "Database migration failed: ${t.message}; backup at $dir" }
-            roomDb<EhDatabase>(DB_NAME) {
-                addMigrations(Schema17to18(), Schema23to24())
-            }
+            val fresh = openMigrated()
+            // 空库也要把版本常量对齐（Room 会按 @Database(version) 建表）
+            logcat(TAG) { "Continuing with a fresh database; recover the old one from the backup above" }
+            fresh
         }
+    }
+
+    /**
+     * 建实例并**真正打开一次**。
+     *
+     * Room 的迁移是懒的：`databaseBuilder().build()` 不碰文件，迁移要等第一次真正取连接才跑。
+     * 以前直接 `build()` 就 return，迁移异常落到第一个业务查询上，`catch` 根本接不住——
+     * 用户看到的是启动就崩，备份/隔离/空库顶上那套从来没执行过。
+     *
+     * 主线程不做这一下（Room 自己也禁止主线程写入），留给原来的懒行为，避免把
+     * 「主线程访问」误判成「迁移失败」去隔离一个没问题的库。
+     */
+    private fun openMigrated(): EhDatabase {
+        val opened = roomDb<EhDatabase>(DB_NAME) {
+            addMigrations(Schema17to18(), Schema23to24(), Schema24to25(), Schema25to26(), Schema26to27())
+        }
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            runBlocking { opened.useWriterConnection { writer -> writer.immediateTransaction { } } }
+        }
+        return opened
     }
 
     /**
@@ -101,8 +147,9 @@ object EhDB {
         val dbFile = getDatabasePath(DB_NAME).toFile()
         if (!dbFile.exists()) return null
         val version = readUserVersion(dbFile)
-        // 只在「确实需要升级」时备份；已是 24 或空库不折腾
-        if (version < 1 || version > 23) return null
+        // 只有「确实需要升级」才备份：最新版本、空库都不折腾。
+        // 以前写死 > 23 才跳过，等于 24/25/26 的库升级失败时没有迁移前备份（只能靠 quarantine 的现场）
+        if (version < 1 || version >= SCHEMA_VERSION) return null
         return runCatching {
             checkpointWal(dbFile)
             val root = File(appCtx.filesDir, BACKUP_DIR)
@@ -142,9 +189,19 @@ object EhDB {
         return runCatching {
             stamp.mkdirs()
             val dbFile = getDatabasePath(DB_NAME).toFile()
-            dbFile.takeIf { it.exists() }?.renameTo(File(stamp, DB_NAME))
+            val moved = File(stamp, DB_NAME)
+            dbFile.takeIf { it.exists() }?.renameTo(moved)
             File("${dbFile.path}-wal").takeIf { it.exists() }?.renameTo(File(stamp, "$DB_NAME-wal"))
             File("${dbFile.path}-shm").takeIf { it.exists() }?.renameTo(File(stamp, "$DB_NAME-shm"))
+            // 再尽力做一份「单文件、带 user_version」的副本：设置页可以用 SAF 把它导出后导回来。
+            // 原库坏到 VACUUM 都做不出来时就跳过，原始 db/wal/shm 仍在目录里。
+            runCatching {
+                val recovered = File(stamp, RECOVERED_DB)
+                SQLiteDatabase.openDatabase(moved.absolutePath, null, SQLiteDatabase.OPEN_READWRITE).use { raw ->
+                    raw.execSQL("VACUUM INTO '${recovered.absolutePath.replace("'", "''")}'")
+                }
+                recovered.length()
+            }.onFailure { logcat(TAG) { "recovered.db failed: ${it.message}" } }
             stamp.absolutePath
         }.getOrElse {
             logcat(TAG) { "Quarantine failed: ${it.message}; original due to ${t.message}" }
@@ -164,12 +221,42 @@ object EhDB {
         val dao = db.galleryDao()
         dao.load(galleryInfo.site, galleryInfo.gid)?.let { existing ->
             galleryInfo.localFavorited = existing.localFavorited
+            // 快照不带 gidText（历史/收藏/同步的旧 payload），不能把库里 picacg 的完整 id 洗成 NULL
+            galleryInfo.gidText = mergedGidText(galleryInfo.gidText, existing.gidText)
         }
         dao.upsert(galleryInfo)
     }
 
     private suspend fun deleteGalleryInfo(galleryInfo: GalleryEntity) {
         runCatching { db.galleryDao().delete(galleryInfo) }
+    }
+
+    /**
+     * 仅 androidTest：改一本的标题，用来在设备上造「两台设备改了同一本」的并发场景。
+     *
+     * 走 DAO / 同一个 Room 连接池。**不要**为了测试另开一个 Room 实例——同一进程里两个实例
+     * 会互相看到对方的数据，读出来的东西不可信（§5.6 就是被这个坑住的）。
+     *
+     * @return 实际更新的行数
+     */
+    @androidx.annotation.VisibleForTesting
+    internal suspend fun testSetGalleryTitle(site: String, gid: Long, title: String): Int {
+        val dao = db.galleryDao()
+        val entity = dao.load(site, gid) ?: return 0
+        entity.title = title
+        dao.upsert(entity)
+        return 1
+    }
+
+    /**
+     * 仅 androidTest：读一本的当前值（同步落库之后「我这台最终读到什么」）。
+     *
+     * @return `title|category|pages|favSlot|localFav`，不存在返回 null
+     */
+    @androidx.annotation.VisibleForTesting
+    internal suspend fun testReadGallery(site: String, gid: Long): String? {
+        val e = db.galleryDao().load(site, gid) ?: return null
+        return "${e.title}|${e.category}|${e.pages}|${e.favoriteSlot}|${e.localFavorited}"
     }
 
     suspend fun updateGalleryInfo(galleryInfoList: List<GalleryEntity>) {
@@ -400,7 +487,13 @@ object EhDB {
 
     suspend fun syncProgressRows() = db.progressDao().list()
 
-    suspend fun syncUpsertGallery(entity: GalleryEntity) = db.galleryDao().upsert(entity)
+    suspend fun syncUpsertGallery(entity: GalleryEntity) {
+        val dao = db.galleryDao()
+        // WebDAV 拉回来的 gallery 是同一条记录的另一个快照：gidText 缺失时保留本地的
+        val existing = dao.load(entity.site, entity.gid)?.gidText
+        entity.gidText = mergedGidText(entity.gidText, existing)
+        dao.upsert(entity)
+    }
 
     suspend fun syncGalleryExists(site: String, gid: Long): Boolean = db.galleryDao().load(site, gid) != null
 
@@ -457,63 +550,161 @@ object EhDB {
         db.filterDao().update(filter)
     }
 
-    suspend fun exportDB(file: Path) {
-        db.useWriterConnection { conn ->
-            conn.execSQL("PRAGMA wal_checkpoint(FULL)")
-            conn.execSQL("VACUUM")
+    /**
+     * 导出整库的一致快照。
+     *
+     * 不用「checkpoint 之后拷 eh.db」：那样要求先对线上库做一次全量 VACUUM（锁库、耗时），
+     * 中途失败还会留下半截。改用 `VACUUM INTO`：SQLite 自己写一份干净副本，
+     * 已经提交到 WAL 里的内容也会带上，整个过程不碰线上库。
+     *
+     * 副本的 `user_version` 就是 schema 版本，导入时用它做「来自更新版本」的判定。
+     *
+     * @return 这次导出的 schema 版本
+     */
+    suspend fun exportDB(file: Path): Int {
+        val version = currentSchemaVersion()
+        val temp = File(appCtx.cacheDir, "export-${System.currentTimeMillis()}.db")
+        try {
+            snapshotInto(temp)
+            stampSchemaVersion(temp, version)
+            SystemFileSystem.copy(temp.absolutePath.toPath(), file)
+            logcat(TAG) { "exportDB: schema v$version, ${temp.length()} bytes" }
+        } finally {
+            // 中途取消、SAF 写失败、进程被打断，临时文件都不留
+            temp.delete()
         }
-        val dbFile = getDatabasePath(DB_NAME)
-        dbFile sendTo file
+        return version
     }
 
-    suspend fun importDB(file: Path) = resourceScope {
-        val tempDBName = "tmp.db"
-        val dbFile = getDatabasePath(tempDBName)
-        file sendTo dbFile
-        val oldDB = resource {
-            roomDb<EhDatabase>(tempDBName) {
-                addMigrations(Schema17to18(), Schema23to24())
-            }
-        } release { db ->
+    data class ImportResult(val schemaVersion: Int, val rows: Int, val backupPath: String?)
+
+    /**
+     * 从备份导入。
+     *
+     * **整库替换，不是合并**：同一进程里再开一个 Room 实例并不可靠（AndroidSQLiteDriver 的
+     * 连接池会让两个实例互相看到对方的数据，实测「导入」变成自己导自己），所以这里不碰
+     * 第二个 Room，直接换文件：
+     *
+     * 1. 拷到本地临时文件，读 `user_version`——比当前 App 新就拒绝；
+     * 2. 用框架 SQLite 读一遍候选库的关键表行数（顺便验证文件可读）；
+     * 3. `VACUUM INTO` 备份当前库；
+     * 4. 关库 → 覆盖 `eh.db`、删掉旧的 `-wal`/`-shm`（不删会把旧页面重放回来）；
+     * 5. 重新读行数核对，不对就整份换回备份；
+     * 6. 调用方负责重启进程（库已经关了，`EhDB.db` 这个 lazy 实例不能重开）。
+     */
+    suspend fun importDB(file: Path): ImportResult = withContext(Dispatchers.IO) {
+        val currentVersion = currentSchemaVersion()
+        val temp = File(appCtx.cacheDir, "import-${System.currentTimeMillis()}.db")
+        try {
+            SystemFileSystem.copy(file, temp.absolutePath.toPath())
+
+            val candidateVersion = readUserVersion(temp)
+            val decision = DbImportGuard.check(candidateVersion, currentVersion)
+            check(decision.allowed) { decision.reason ?: "备份文件不可导入" }
+            val candidateCounts = readTableCounts(temp)
+            check(candidateCounts.values.any { it > 0 }) { "备份文件里没有任何数据" }
+
+            val backup = backupForImport()
+            val dbFile = appCtx.getDatabasePath(DB_NAME)
             db.close()
-            dbFile.delete()
-        }
+            replaceDatabase(temp, dbFile)
 
-        db.galleryDao().insertOrIgnore(oldDB.galleryDao().list())
-        db.progressDao().insertOrIgnore(oldDB.progressDao().list())
+            val importedCounts = readTableCounts(dbFile)
+            val missing = DbImportGuard.verifyTables(candidateCounts, importedCounts)
+            if (missing.isNotEmpty()) {
+                rollbackDatabase(backup, dbFile)
+                error("导入后数据不完整：${missing.joinToString()}，已回滚到导入前")
+            }
 
-        val downloadLabelList = oldDB.downloadLabelDao().list()
-        DownloadManager.addDownloadLabel(downloadLabelList)
-
-        oldDB.downloadDirnameDao().list().let {
-            importDownloadDirname(it)
-        }
-
-        val downloadInfoList = oldDB.loadDownloadInfo().asReversed()
-        DownloadManager.addDownload(downloadInfoList)
-
-        val historyInfoList = oldDB.historyDao().list()
-        importHistoryInfo(historyInfoList)
-
-        val quickSearchList = oldDB.quickSearchDao().list()
-        val currentQuickSearchList = db.quickSearchDao().list()
-        val offset = currentQuickSearchList.size
-        val importList = quickSearchList.filter { newQS ->
-            currentQuickSearchList.none { it.name == newQS.name }
-        }.onEachIndexed { index, q ->
-            q.id = null
-            q.position = index + offset
-        }
-        importQuickSearch(importList)
-
-        oldDB.localFavoritesDao().list().let {
-            importLocalFavorites(it)
-        }
-
-        oldDB.filterDao().list().forEach {
-            addFilter(it)
+            val rows = candidateCounts.values.sum()
+            logcat(TAG) {
+                "importDB: schema v$candidateVersion, candidate=$candidateCounts, imported=$rows rows, backup=$backup"
+            }
+            ImportResult(schemaVersion = candidateVersion, rows = rows, backupPath = backup)
+        } finally {
+            temp.delete()
         }
     }
+
+    /** 用框架 SQLite 读关键表行数（也顺便验证文件能不能打开）。 */
+    private fun readTableCounts(file: File): Map<String, Int> = runCatching {
+        SQLiteDatabase.openDatabase(file.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { raw ->
+            listOf(
+                "GALLERIES",
+                "PROGRESS",
+                "DOWNLOAD_LABELS",
+                "HISTORY",
+                "QUICK_SEARCH",
+                "LOCAL_FAVORITES",
+                "FILTER",
+            ).associateWith { table ->
+                runCatching {
+                    raw.rawQuery("SELECT COUNT(*) FROM $table", null).use { cursor ->
+                        if (cursor.moveToFirst()) cursor.getInt(0) else 0
+                    }
+                }.getOrDefault(0)
+            }
+        }
+    }.getOrElse {
+        logcat(TAG) { "readTableCounts failed on ${file.name}: ${it.message}" }
+        emptyMap()
+    }
+
+    /** 把候选库文件换上；旧的 WAL/SHM 必须删掉，否则会把旧页面重放回来。 */
+    private fun replaceDatabase(source: File, dbFile: File) {
+        File("${dbFile.path}-wal").delete()
+        File("${dbFile.path}-shm").delete()
+        source.copyTo(dbFile, overwrite = true)
+    }
+
+    /** 导入失败时整份换回备份。 */
+    private fun rollbackDatabase(backupPath: String?, dbFile: File) {
+        val backup = backupPath?.let(::File)?.takeIf { it.isFile } ?: run {
+            logcat(TAG) { "rollback skipped: no backup file" }
+            return
+        }
+        runCatching {
+            File("${dbFile.path}-wal").delete()
+            File("${dbFile.path}-shm").delete()
+            backup.copyTo(dbFile, overwrite = true)
+            logcat(TAG) { "rollback: restored ${backup.name}" }
+        }.onFailure { logcat(TAG) { "rollback failed: ${it.message}" } }
+    }
+
+    private fun currentSchemaVersion(): Int = runCatching { db.openHelper.readableDatabase.version }.getOrDefault(0).takeIf { it > 0 } ?: SCHEMA_VERSION
+
+    /** 用 `VACUUM INTO` 把线上库写成一份一致副本（含 WAL 里已提交的内容）。 */
+    private suspend fun snapshotInto(target: File) {
+        target.parentFile?.mkdirs()
+        if (target.exists()) target.delete()
+        db.useWriterConnection { conn ->
+            conn.execSQL("VACUUM INTO '${target.absolutePath.replace("'", "''")}'")
+        }
+    }
+
+    /** 把 schema 版本写进副本，导入方据此判断「来自哪个版本」。 */
+    private fun stampSchemaVersion(file: File, version: Int) {
+        if (version <= 0) return
+        runCatching {
+            SQLiteDatabase.openDatabase(file.absolutePath, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+                db.execSQL("PRAGMA user_version = $version")
+            }
+        }.onFailure { logcat(TAG) { "stampSchemaVersion failed: ${it.message}" } }
+    }
+
+    /** 导入前备份当前库，返回备份文件路径。 */
+    private suspend fun backupForImport(): String? = runCatching {
+        val root = File(appCtx.filesDir, BACKUP_DIR)
+        if (!root.isDirectory) root.mkdirs()
+        val target = File(root, "import-${System.currentTimeMillis()}.db")
+        snapshotInto(target)
+        // 只留最近两份导入备份
+        root.listFiles()?.filter { it.name.startsWith("import-") }?.sortedByDescending { it.name }
+            ?.drop(2)?.forEach { it.delete() }
+        target.absolutePath
+    }.onFailure {
+        logcat(TAG) { "Backup before import failed: ${it.message}" }
+    }.getOrNull()
 }
 
 /**
@@ -529,7 +720,7 @@ internal suspend fun EhDatabase.loadDownloadInfo(): List<DownloadInfo> {
     val galleries = rows.groupBy { it.site }
         .flatMap { (site, group) -> galleryDao().listByGids(site, group.map { it.gid }) }
         .associateBy { it.site to it.gid }
-    return rows.mapNotNull { row ->
+    val assembled = rows.mapNotNull { row ->
         val key = row.site to row.gid
         val gallery = galleries[key] ?: return@mapNotNull null
         DownloadInfo(
@@ -539,6 +730,17 @@ internal suspend fun EhDatabase.loadDownloadInfo(): List<DownloadInfo> {
             downloadInfo = row.toEntity(),
         )
     }
+    // 有下载行但配不到 GALLERIES（(site,gid) 对不上）时这里会丢行；不记日志的话
+    // 界面上只是「下载页少了几本」，查起来只能翻库。下载页空列表排查先看这一行。
+    if (assembled.size != rows.size) {
+        logcat("EhDB") {
+            "loadDownloadInfo: dropped ${rows.size - assembled.size}/${rows.size} rows " +
+                "(no GALLERIES match for site+gid: " +
+                rows.filter { (it.site to it.gid) !in galleries }.joinToString { "${it.site}:${it.gid}" } +
+                ")"
+        }
+    }
+    return assembled
 }
 
 private fun DownloadInfo.settleTransientState() {

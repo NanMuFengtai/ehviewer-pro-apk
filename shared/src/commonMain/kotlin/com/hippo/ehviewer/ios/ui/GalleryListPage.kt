@@ -182,6 +182,8 @@ fun GalleryListPage(
                 Site.HITOMI -> emptyList<ListEntry>() to true
                 // 绅士漫画也走 SourceListScreen（core 契约），同样只为让 when 穷尽
                 Site.HTMANGA -> emptyList<ListEntry>() to true
+                // 哔咔同样走 SourceListScreen
+                Site.PICACG -> emptyList<ListEntry>() to true
             }
         }.onSuccess { (list, end) ->
             if (reset) entries.clear()

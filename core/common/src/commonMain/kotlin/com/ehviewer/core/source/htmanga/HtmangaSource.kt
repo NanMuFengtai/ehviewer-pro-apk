@@ -69,7 +69,7 @@ class HtmangaSource(
         )
     }
 
-    override suspend fun detail(id: String, chapter: String?): SourceGalleryDetail = guard {
+    override suspend fun detail(id: String, chapter: String?, includeRelated: Boolean): SourceGalleryDetail = guard {
         // 章节参数只为契约兼容，这个源没有多话
         val detailHtml = fetchText(HtmangaEndpoints.detail(baseUrl, id))
         val meta = HtmangaParser.parseDetail(detailHtml)

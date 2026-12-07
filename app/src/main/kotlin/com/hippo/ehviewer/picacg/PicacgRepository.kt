@@ -5,7 +5,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.ehviewer.core.source.SourceException
 import com.ehviewer.core.source.SourceHttp
-import com.ehviewer.core.source.SourceSession
+import com.ehviewer.core.source.picacg.PicacgFake
+import com.ehviewer.core.source.picacg.PicacgFakeHttp
+import com.ehviewer.core.source.picacg.PicacgFakeSession
+import com.ehviewer.core.source.picacg.PicacgSession
 import com.ehviewer.core.source.picacg.PicacgSource
 import com.hippo.ehviewer.BuildConfig
 import com.hippo.ehviewer.Settings
@@ -32,12 +35,6 @@ object PicacgRepository {
 
     private val realHttp: SourceHttp = PicacgHttp
 
-    /** 假会话：只给内测用，永远「已登录」。 */
-    private val fakeSession = object : SourceSession {
-        override val signedIn: Boolean = true
-        override suspend fun authHeaders(): Map<String, String> = mapOf("authorization" to PicacgFake.TOKEN)
-    }
-
     val session: PicacgSession = PicacgSession(AndroidPicacgCredentialStore) { email, password ->
         realRawSource.signIn(email, password)
     }
@@ -57,7 +54,7 @@ object PicacgRepository {
 
     /** 浏览用的源；开关/设置变了要 [resetSource] 重建。 */
     fun source(): PicacgSource = if (fakeMode()) {
-        cachedFake ?: PicacgSource(http = PicacgFakeHttp, session = fakeSession).also { cachedFake = it }
+        cachedFake ?: PicacgSource(http = PicacgFakeHttp, session = PicacgFakeSession).also { cachedFake = it }
     } else {
         cachedReal ?: PicacgSource(
             http = authedHttp,
@@ -74,7 +71,11 @@ object PicacgRepository {
         cachedFake = null
     }
 
-    fun signedIn(): Boolean = fakeMode() || session.signedIn
+    /**
+     * 内测假数据下不恒为 true：`PicacgFake.signedOut` 打开时按「未登录」处理，
+     * 这样「网络收藏项置灰」这种只有未登录才出现的界面在设备上才验得到。
+     */
+    fun signedIn(): Boolean = if (fakeMode()) !PicacgFake.signedOut else session.signedIn
 
     fun accountEmail(): String? = if (fakeMode()) "内测假数据" else session.email
 

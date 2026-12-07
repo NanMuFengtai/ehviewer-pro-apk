@@ -186,7 +186,7 @@ fun AnimatedVisibilityScope.GalleryDetailScreen(args: GalleryDetailScreenArgs, n
                 actions = {
                     AppBarRow(
                         overflowIndicator = {
-                            IconButton(onClick = { it.show() }, shapes = IconButtonDefaults.shapes()) {
+                            IconButton(onClick = { it.show() }) {
                                 Icon(imageVector = Icons.Default.MoreVert, contentDescription = null)
                             }
                         },

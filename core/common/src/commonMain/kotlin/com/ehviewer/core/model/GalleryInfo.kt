@@ -17,6 +17,14 @@ package com.ehviewer.core.model
 
 interface GalleryInfo {
     /**
+     * 字符串主键（picacg 的 24 位十六进制 id），其它源为 null。
+     *
+     * 带默认实现：只有 `GALLERIES.GID_TEXT` 那一列需要它，老实现（E 站、hitomi…）不用动。
+     * 下载任务、跳详情、发请求都读它；[gid] 只是 60 bit 的键。
+     */
+    val gidText: String? get() = null
+
+    /**
      * 站点标识，见 [SiteKey]。
      *
      * 三个站的 gallery id 都是纯数字，会撞号；数据库主键是 (SITE, GID)，

@@ -24,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
@@ -62,30 +63,57 @@ import coil3.compose.setSingletonImageLoaderFactory
 import coil3.network.ktor3.KtorNetworkFetcherFactory
 import coil3.request.crossfade
 import com.ehviewer.core.source.QueryMode
+import com.ehviewer.core.source.eh.EhFavoritesApi
+import com.ehviewer.core.source.SourceHttp
+import com.ehviewer.core.source.SourceResponse
+import com.ehviewer.core.source.picacg.PicacgCredentialStore
+import com.ehviewer.core.source.picacg.PicacgFake
+import com.ehviewer.core.source.picacg.PicacgId
+import com.ehviewer.core.source.picacg.PicacgSession
 import com.ehviewer.core.source.SourceId
 import com.ehviewer.core.source.SourceQuery
 import com.ehviewer.core.source.search.QueryMapping
 import com.ehviewer.core.source.search.ResearchSource
+import com.hippo.ehviewer.ios.download.CbzExporter
+import com.hippo.ehviewer.ios.download.ChapterFixture
+import com.hippo.ehviewer.ios.download.CbzShare
+import com.hippo.ehviewer.ios.download.DownloadState
+import com.hippo.ehviewer.ios.download.DownloadStore
+import com.hippo.ehviewer.ios.download.IosDownloader
+import com.hippo.ehviewer.ios.download.PagesManifest
+import com.hippo.ehviewer.ios.net.IosLog
+import com.hippo.ehviewer.ios.source.AuthedPicacgHttp
 import com.hippo.ehviewer.ios.source.CoreSources
+import com.hippo.ehviewer.ios.source.IosPicacg
+import com.hippo.ehviewer.ios.source.IosPicacgCredentialStore
+import com.hippo.ehviewer.ios.source.coreSourceId
 import com.hippo.ehviewer.ios.source.NhentaiApi
 import com.hippo.ehviewer.ios.source.ReadProgress
 import com.hippo.ehviewer.ios.source.Site
 import com.hippo.ehviewer.ios.source.installPlatformSources
+import com.hippo.ehviewer.ios.source.smokeOffline
 import com.hippo.ehviewer.ios.source.smokeRoute
 import com.hippo.ehviewer.ios.source.toResearchSource
 import com.hippo.ehviewer.ios.store.Account
 import com.hippo.ehviewer.ios.store.LocalFavoritesStore
 import com.hippo.ehviewer.ios.store.Prefs
 import com.hippo.ehviewer.ios.ui.DetailScreen
+import com.hippo.ehviewer.ios.ui.DownloadsScreen
 import com.hippo.ehviewer.ios.ui.GalleryListPage
 import com.hippo.ehviewer.ios.ui.HistoryScreen
 import com.hippo.ehviewer.ios.ui.ListMode
 import com.hippo.ehviewer.ios.ui.LocalFavoritesScreen
+import com.hippo.ehviewer.ios.ui.NextChapterPrefetch
 import com.hippo.ehviewer.ios.ui.LoginScreen
 import com.hippo.ehviewer.ios.ui.PageRef
+import com.hippo.ehviewer.ios.ui.PicacgFavoritesScreen
 import com.hippo.ehviewer.ios.ui.ReaderPrefs
+import com.hippo.ehviewer.ios.ui.TapInvert
 import com.hippo.ehviewer.ios.ui.ReaderScreen
 import com.hippo.ehviewer.ios.ui.ResearchNoticeBar
+import com.hippo.ehviewer.ios.ui.FakeImageFetcher
+import com.hippo.ehviewer.ios.ui.FavoriteMenu
+import com.hippo.ehviewer.ios.ui.FakeImageMapper
 import com.hippo.ehviewer.ios.ui.ResearchSheet
 import com.hippo.ehviewer.ios.ui.SettingsScreen
 import com.hippo.ehviewer.ios.ui.SourceDetailScreen
@@ -100,6 +128,16 @@ sealed interface Screen {
         val id: Long,
         val title: String,
         val pages: List<PageRef>,
+        /** 多话本：当前第几话（0 基）与章节名；单话本留空。 */
+        val chapterIndex: Int = 0,
+        val chapterTitles: List<String> = emptyList(),
+        /**
+         * 下载目录/清单用的字符串 gallery id。
+         *
+         * picacg 的 id 装不进 [id]，下载目录是按完整 24 位十六进制登记的；
+         * 空串表示「和 [id] 一样」（hitomi/绅漫 的老行为）。
+         */
+        val token: String = "",
     ) : Screen
 
     data object Login : Screen
@@ -108,6 +146,15 @@ sealed interface Screen {
 
     /** 本地收藏。按当前站点隔离，和 Android 的本地收藏一致。 */
     data class LocalFavorites(val site: Site) : Screen
+
+    /** 网络收藏（站点账号那边）。目前只有哔咔有。 */
+    data class NetworkFavorites(val site: Site) : Screen
+
+    /** 下载页。五站共用、按当前站点隔离。 */
+    data class Downloads(val site: Site) : Screen
+
+    /** 冒烟：单独渲染收藏菜单（E 站 10 夹 / 未登录 / nhentai 单行开关）。 */
+    data class FavProbe(val guest: Boolean, val nhentai: Boolean) : Screen
 }
 
 private data class NavEntry(val label: String, val icon: ImageVector)
@@ -118,6 +165,7 @@ private fun navItemsOf(site: Site): List<NavEntry> = when (site) {
         NavEntry("主页", Icons.Default.Home),
         NavEntry("收藏", Icons.Default.Favorite),
         NavEntry("本地收藏", Icons.Default.FavoriteBorder),
+        NavEntry("下载", Icons.Default.Download),
         NavEntry("历史", Icons.Default.History),
         NavEntry("设置", Icons.Default.Settings),
     )
@@ -127,6 +175,7 @@ private fun navItemsOf(site: Site): List<NavEntry> = when (site) {
         NavEntry("热门", Icons.Default.Whatshot),
         NavEntry("收藏", Icons.Default.Favorite),
         NavEntry("本地收藏", Icons.Default.FavoriteBorder),
+        NavEntry("下载", Icons.Default.Download),
         NavEntry("历史", Icons.Default.History),
         NavEntry("设置", Icons.Default.Settings),
     )
@@ -136,6 +185,7 @@ private fun navItemsOf(site: Site): List<NavEntry> = when (site) {
         NavEntry("主页", Icons.Default.Home),
         NavEntry("热门", Icons.Default.Whatshot),
         NavEntry("本地收藏", Icons.Default.FavoriteBorder),
+        NavEntry("下载", Icons.Default.Download),
         NavEntry("历史", Icons.Default.History),
         NavEntry("设置", Icons.Default.Settings),
     )
@@ -144,6 +194,20 @@ private fun navItemsOf(site: Site): List<NavEntry> = when (site) {
         NavEntry("主页", Icons.Default.Home),
         NavEntry("收藏", Icons.Default.Favorite),
         NavEntry("本地收藏", Icons.Default.FavoriteBorder),
+        NavEntry("下载", Icons.Default.Download),
+        NavEntry("历史", Icons.Default.History),
+        NavEntry("设置", Icons.Default.Settings),
+    )
+
+    // 哔咔：必须登录、一本书多话。没有账号时列表/详情会给「需要登录」；
+    // 本地收藏/下载/历史照旧，和别的 core 源一样
+    Site.PICACG -> listOf(
+        NavEntry("主页", Icons.Default.Home),
+        NavEntry("热门", Icons.Default.Whatshot),
+        // 哔咔的网络收藏（站点那边），和下面「本地收藏」是两条独立的轴
+        NavEntry("网络收藏", Icons.Default.Favorite),
+        NavEntry("本地收藏", Icons.Default.FavoriteBorder),
+        NavEntry("下载", Icons.Default.Download),
         NavEntry("历史", Icons.Default.History),
         NavEntry("设置", Icons.Default.Settings),
     )
@@ -152,6 +216,7 @@ private fun navItemsOf(site: Site): List<NavEntry> = when (site) {
     Site.HTMANGA -> listOf(
         NavEntry("主页", Icons.Default.Home),
         NavEntry("本地收藏", Icons.Default.FavoriteBorder),
+        NavEntry("下载", Icons.Default.Download),
         NavEntry("历史", Icons.Default.History),
         NavEntry("设置", Icons.Default.Settings),
     )
@@ -162,12 +227,30 @@ fun App() {
     Account.load()
     // 把 core 的源装进 iOS（传输层是 Ktor Darwin），必须在任何列表请求之前
     installPlatformSources()
+    // 上次被系统杀掉时状态会停在「下载中」，开 App 先统一改成「已暂停」
+    DownloadStore.markInterruptedAsPaused()
+    // 文件其实完整、状态却停在暂停/失败的（续传时被系统杀过），校正成「已完成」
+    DownloadStore.repairCompleted()
+    // 冒烟排查用：把开关状态写进诊断日志（正式包 DSH_DIAG 不开，不留痕迹）
+    IosLog.append("[smoke] offline=${smokeOffline()}")
 
     setSingletonImageLoaderFactory { context ->
-        ImageLoader.Builder(context)
-            .components { add(KtorNetworkFetcherFactory()) }
+        // 冒烟断网模式：不发网络请求、也不许用 Coil 自己的磁盘/内存缓存。
+        // 这样「页面还能显示」就只可能是读了下载目录里的本地文件（`PageRef.localPath`）。
+        val offline = smokeOffline()
+        val builder = ImageLoader.Builder(context)
+            .components {
+                // picacg 假数据的 fake-image: 地址：Mapper 先把它换成 FakeImageData，
+                // 否则 Ktor 的 String→Url Mapper 会把它当成 URL 交给 NSURLSession（-1002）
+                add(FakeImageMapper())
+                add(FakeImageFetcher.Factory())
+                if (!offline) add(KtorNetworkFetcherFactory())
+            }
             .crossfade(true)
-            .build()
+        if (offline) {
+            builder.memoryCache(null).diskCache(null)
+        }
+        builder.build()
     }
 
     var dark by remember { mutableStateOf(Prefs.getString("theme.dark") == "1") }
@@ -209,6 +292,9 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
     // 从详情进阅读器时记住来源：阅读器返回应该回详情（Android 也是这样），
     // 从冒烟路由直接进阅读器时是 null，返回照旧回主列表
     var readerParent by remember { mutableStateOf<Screen?>(null) }
+    // 从收藏页/历史页进详情时记住来源：详情返回应该回那一页。
+    // 这条不是礼节问题——收藏页进详情取消收藏后，返回得回收藏页才能看到「少了一条」
+    var detailParent by remember { mutableStateOf<Screen?>(null) }
     // 换源重搜：非 null 时弹出源选择框；notice 是被切过去那页顶部的降级提示
     var researchQuery by remember { mutableStateOf<String?>(null) }
     var researchNotice by remember { mutableStateOf<String?>(null) }
@@ -327,6 +413,566 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
         }
     }
 
+    // DSH_SMOKE_ROUTE=hitomi-unfav / local-favs-empty：删掉本地收藏后的两张图。
+    // 前一条看详情按钮回到「收藏」，后一条看收藏页空态
+    // （收藏页的删除入口在「编辑」里的 ✕，走的是同一个 LocalFavoritesStore.remove）
+    LaunchedEffect(route) {
+        if (route != "hitomi-unfav" && route != "local-favs-empty") return@LaunchedEffect
+        LocalFavoritesStore.remove(Site.HITOMI, 4380650L)
+        val title = runCatching { CoreSources.detail(SourceId.HITOMI, "4380650") }.getOrNull()
+            ?.gallery?.title.orEmpty()
+        screen = if (route == "hitomi-unfav") {
+            Screen.Detail(Site.HITOMI, 4380650L, "4380650", title)
+        } else {
+            Screen.LocalFavorites(Site.HITOMI)
+        }
+    }
+
+    // DSH_SMOKE_ROUTE=download-hitomi：M1 还没有下载 UI，直接调引擎把 4383139（6 页）下下来，
+    // 然后进阅读器截图。文件清单由 workflow 在产物里列（Application Support 不在 Documents 里）。
+    LaunchedEffect(route) {
+        if (route != "download-hitomi") return@LaunchedEffect
+        // 每轮从干净状态跑，避免上一轮的断点让「下完 6 页」看起来像没下
+        DownloadStore.remove(Site.HITOMI, "4383139")
+        IosDownloader.download(Site.HITOMI, SourceId.HITOMI, "4383139")
+        val refs = localReaderPages(Site.HITOMI, "4383139")
+        if (refs != null) {
+            screen = Screen.Reader(Site.HITOMI, 4383139L, DownloadStore.titleOf(Site.HITOMI, "4383139"), refs)
+        }
+    }
+
+    // DSH_SMOKE_ROUTE=hitomi-read-local：页表从下载目录的 pages.json 还原，每页带 localPath，
+    // 并且**把 URL 换成不可解析的探针地址** —— 图还能出来就只能是本地文件的功劳。
+    LaunchedEffect(route) {
+        if (route != "hitomi-read-local") return@LaunchedEffect
+        val refs = localReaderPages(Site.HITOMI, "4383139", withLocalPath = true, probeUrls = true)
+            ?: return@LaunchedEffect
+        screen = Screen.Reader(Site.HITOMI, 4383139L, DownloadStore.titleOf(Site.HITOMI, "4383139"), refs)
+    }
+
+    // DSH_SMOKE_ROUTE=hitomi-net-offline：对照组。同样的探针 URL、同样的页表，
+    // 但既不带 localPath 也不许读本地（allowLocalFiles=false）→ 必须报错。
+    LaunchedEffect(route) {
+        if (route != "hitomi-net-offline") return@LaunchedEffect
+        val refs = localReaderPages(Site.HITOMI, "4383139", withLocalPath = false, probeUrls = true)
+            ?: return@LaunchedEffect
+        screen = Screen.Reader(Site.HITOMI, 4383139L, DownloadStore.titleOf(Site.HITOMI, "4383139"), refs)
+    }
+
+    // M2：下载页 / 详情页下载区。三条都先确保 4383139 已下载（同一安装里前面路由可能已经下过）。
+    LaunchedEffect(route) {
+        if (route != "downloads-page" && route != "downloads-paused" && route != "hitomi-dl-detail") {
+            return@LaunchedEffect
+        }
+        ensureSmokeDownload()
+        if (route == "downloads-paused") {
+            // 只截图用：把状态摆成「暂停在第 3/6 页」，验暂停态的按钮和进度条
+            DownloadStore.setState(Site.HITOMI, SMOKE_DOWNLOAD_ID, DownloadState.PAUSED)
+            DownloadStore.setProgress(Site.HITOMI, SMOKE_DOWNLOAD_ID, 3, 6)
+        }
+        screen = if (route == "hitomi-dl-detail") {
+            Screen.Detail(
+                Site.HITOMI,
+                SMOKE_DOWNLOAD_ID.toLong(),
+                SMOKE_DOWNLOAD_ID,
+                DownloadStore.titleOf(Site.HITOMI, SMOKE_DOWNLOAD_ID),
+            )
+        } else {
+            Screen.Downloads(Site.HITOMI)
+        }
+    }
+
+    // DSH_SMOKE_ROUTE=downloads-cbz：下载 → 导出 CBZ → 弹系统分享面板（M4）
+    LaunchedEffect(route) {
+        if (route != "downloads-cbz") return@LaunchedEffect
+        ensureSmokeDownload()
+        runCatching { CbzExporter.export(Site.HITOMI, SMOKE_DOWNLOAD_ID, SourceId.HITOMI) }
+            .onSuccess { result ->
+                IosLog.append(
+                    "[cbz] smoke export files=${result.files.size} pages=${result.totalPages} bytes=${result.totalBytes}",
+                )
+                result.files.forEach { file ->
+                    IosLog.append("[cbz] file ${file.path.substringAfterLast('/')} ${file.bytes}B entries=${file.entries.size}")
+                }
+                result.files.firstOrNull()?.path?.let { CbzShare.present(it) }
+            }
+            .onFailure { IosLog.append("[cbz] smoke export failed: ${it.message}") }
+        screen = Screen.Downloads(Site.HITOMI)
+    }
+
+    // 多话章节跳转（M5）：iOS 没有 picacg 源，用构造目录验 —— 把已下载的 6 页拆成两话各 3 页。
+    // 四条路由分别验：章节行 / 末页「下一話」/ 切到第二话 / 双页按屏判末屏。
+    LaunchedEffect(route) {
+        if (route !in setOf("multi-chapter", "multi-chapter-end", "multi-chapter-2", "multi-chapter-2page")) {
+            return@LaunchedEffect
+        }
+        val chapters = ensureTwoChapterFixture() ?: return@LaunchedEffect
+        val index = if (route == "multi-chapter-2") 1 else 0
+        ReaderPrefs.horizontal = true
+        ReaderPrefs.autoPage = false
+        if (route == "multi-chapter-2page") {
+            // 双页 + 首页单独一屏：3 页 = 两屏（[1] / [2,3]），第 2 页落在末屏
+            ReaderPrefs.twoPage = true
+            ReaderPrefs.twoPageReversed = false
+            ReadProgress.write(Site.HITOMI, SMOKE_CHAPTER_ID.toLong(), 1, chapter = 0)
+        } else {
+            ReaderPrefs.twoPage = false
+            val page = when (route) {
+                // 末页：3 页本的最后一页
+                "multi-chapter-end" -> 2
+                else -> 0
+            }
+            ReadProgress.write(Site.HITOMI, SMOKE_CHAPTER_ID.toLong(), page, chapter = index)
+        }
+        val refs = chapterReaderPages(Site.HITOMI, SMOKE_CHAPTER_ID, index) ?: return@LaunchedEffect
+        screen = Screen.Reader(
+            site = Site.HITOMI,
+            id = SMOKE_CHAPTER_ID.toLong(),
+            title = "测试多话本",
+            pages = refs,
+            chapterIndex = index,
+            chapterTitles = chapters.map { it.title },
+        )
+    }
+
+    // DSH_SMOKE_ROUTE=picacg-*：哔咔。列表/详情/阅读/下载全走 core 的 `PicacgFake`
+    // （不需要账号），gate 故意用真源验登录闸门。
+    LaunchedEffect(route) {
+        if (route == null || !route.startsWith("picacg")) return@LaunchedEffect
+        site = Site.PICACG
+        navIndex = 0
+        screen = Screen.Main
+        // gate：未登录进列表，应该看到「哔咔需要登录后才能浏览」；list：假数据 6 本
+        if (route == "picacg-gate" || route == "picacg-list") return@LaunchedEffect
+
+        val page = runCatching {
+            CoreSources.list(
+                SourceId.PICACG,
+                SourceQuery(mode = QueryMode.LATEST, page = 0, pageSize = 20),
+            )
+        }.getOrNull()
+        val first = page?.galleries?.firstOrNull()
+        if (first == null) {
+            IosLog.append("[smoke] picacg list failed route=$route")
+            return@LaunchedEffect
+        }
+        IosLog.append("[smoke] picacg list=${page.galleries.size} first=${first.id} ${first.title}")
+        val gid = runCatching { PicacgId.toLongGid(first.id) }.getOrDefault(0L)
+
+        when (route) {
+            "picacg-detail" -> screen = Screen.Detail(Site.PICACG, gid, first.id, first.title)
+
+            "picacg-read", "picacg-chapter" -> {
+                val chapter = if (route == "picacg-chapter") "2" else null
+                val d = runCatching {
+                    CoreSources.detail(SourceId.PICACG, first.id, chapter, includeRelated = false)
+                }.getOrNull() ?: return@LaunchedEffect
+                val refs = d.pages.map { img ->
+                    PageRef(url = img.primaryUrl, width = img.width, height = img.height, headers = img.headers)
+                }
+                IosLog.append(
+                    "[smoke] picacg read chapter=${chapter ?: "1"} pages=${refs.size} chapters=${d.chapters.size}",
+                )
+                screen = Screen.Reader(
+                    site = Site.PICACG,
+                    id = gid,
+                    title = d.gallery.title,
+                    pages = refs,
+                    chapterIndex = if (chapter == "2") 1 else 0,
+                    chapterTitles = d.chapters.map { it.title },
+                    token = first.id,
+                )
+            }
+
+            "picacg-download" -> {
+                // 每轮从干净目录跑：2 话 × 12 页，假图直接写盘（不走网络）
+                DownloadStore.remove(Site.PICACG, first.id)
+                val state = IosDownloader.download(Site.PICACG, SourceId.PICACG, first.id)
+                val chapters = DownloadStore.chapters(Site.PICACG, first.id)
+                IosLog.append(
+                    "[smoke] picacg download $state chapters=${chapters.size} " +
+                        "dirs=${chapters.joinToString(",") { it.dir.name }} " +
+                        "chapterIds=${chapters.joinToString(",") { it.manifest.chapterId ?: "null" }}",
+                )
+                // 下完直接读本地第一话：章节行应显示「共 2 話」，证明下载目录 + 清单能被阅读器接上
+                val refs = chapterReaderPages(Site.PICACG, first.id, 0)
+                screen = if (refs != null) {
+                    Screen.Reader(
+                        site = Site.PICACG,
+                        id = gid,
+                        title = DownloadStore.titleOf(Site.PICACG, first.id),
+                        pages = refs,
+                        chapterTitles = chapters.map { it.manifest.title },
+                        token = first.id,
+                    )
+                } else {
+                    Screen.Downloads(Site.PICACG)
+                }
+            }
+        }
+    }
+
+    // DSH_SMOKE_ROUTE=picacg-401：401 → 重登一次 → 重放。假传输/假会话，不联网。
+    // A=首次 401 重放成功；B=一直 401 只重放一次；C=重登失败不重放。
+    LaunchedEffect(route) {
+        if (route != "picacg-401") return@LaunchedEffect
+        val store = object : PicacgCredentialStore {
+            override suspend fun email(): String = "a@b.c"
+            override suspend fun password(): String = "pw"
+            override suspend fun save(email: String, password: String) = Unit
+            override suspend fun clear() = Unit
+        }
+
+        // A：第一次 401，重登成功，重放拿到 200
+        var callsA = 0
+        var refreshA = 0
+        val delegateA = object : SourceHttp {
+            override suspend fun get(
+                url: String,
+                headers: Map<String, String>,
+                range: LongRange?,
+            ): SourceResponse {
+                callsA++
+                val code = if (callsA == 1) 401 else 200
+                return SourceResponse(code, "{}".encodeToByteArray())
+            }
+
+            override suspend fun post(
+                url: String,
+                headers: Map<String, String>,
+                body: ByteArray,
+            ): SourceResponse = get(url, headers, null)
+        }
+        val authedA = AuthedPicacgHttp(delegateA, PicacgSession(store) { _, _ -> refreshA++; "new-token" })
+        val a = runCatching { authedA.get("https://example.invalid/a", mapOf("authorization" to "old"), null) }
+        IosLog.append("[smoke] 401-A status=${a.getOrNull()?.status} calls=$callsA refresh=$refreshA")
+
+        // B：一直 401 → 只重放一次（calls 应为 2）
+        var callsB = 0
+        val delegateB = object : SourceHttp {
+            override suspend fun get(
+                url: String,
+                headers: Map<String, String>,
+                range: LongRange?,
+            ): SourceResponse {
+                callsB++
+                return SourceResponse(401, ByteArray(0))
+            }
+
+            override suspend fun post(
+                url: String,
+                headers: Map<String, String>,
+                body: ByteArray,
+            ): SourceResponse = get(url, headers, null)
+        }
+        val authedB = AuthedPicacgHttp(delegateB, PicacgSession(store) { _, _ -> "new-token" })
+        val b = runCatching { authedB.get("https://example.invalid/b", mapOf("authorization" to "old"), null) }
+        IosLog.append("[smoke] 401-B status=${b.getOrNull()?.status} calls=$callsB")
+
+        // C：重登失败 → 不重放（calls 应为 1）
+        var callsC = 0
+        val delegateC = object : SourceHttp {
+            override suspend fun get(
+                url: String,
+                headers: Map<String, String>,
+                range: LongRange?,
+            ): SourceResponse {
+                callsC++
+                return SourceResponse(401, ByteArray(0))
+            }
+
+            override suspend fun post(
+                url: String,
+                headers: Map<String, String>,
+                body: ByteArray,
+            ): SourceResponse = get(url, headers, null)
+        }
+        val authedC = AuthedPicacgHttp(
+            delegateC,
+            PicacgSession(store) { _, _ -> throw IllegalStateException("bad password") },
+        )
+        val c = runCatching { authedC.get("https://example.invalid/c", mapOf("authorization" to "old"), null) }
+        IosLog.append("[smoke] 401-C status=${c.getOrNull()?.status} calls=$callsC")
+
+        screen = Screen.Settings
+    }
+
+    // DSH_SMOKE_ROUTE=picacg-keychain：Keychain 读写自检（凭据持久化的唯一证据）
+    LaunchedEffect(route) {
+        if (route != "picacg-keychain") return@LaunchedEffect
+        val store = IosPicacgCredentialStore
+        store.save("probe@example.invalid", "probe-password")
+        val email = store.email()
+        val password = store.password()
+        store.clear()
+        val afterClear = store.email()
+        IosLog.append(
+            "[smoke] keychain write=${email == "probe@example.invalid"} " +
+                "read=${password == "probe-password"} cleared=${afterClear == null}",
+        )
+        screen = Screen.Settings
+    }
+
+    // DSH_SMOKE_ROUTE=multi-chapter-prefetch / -noprefetch：下一话首屏预取的前后对照。
+    // 两条都停在第 1 话末页（末屏），3 秒后自动切第 2 话；差别只有 prefetchEnabled。
+    // 判据看诊断日志里的 `[perf] page 0 ready +Nms prefetch=true/false`（同一进程、同一夹具）。
+    LaunchedEffect(route) {
+        if (route !in setOf(
+                "multi-chapter-prefetch", "multi-chapter-noprefetch", "multi-chapter-prefetch-tap",
+                "multi-chapter-prefetch-exit",
+            )
+        ) {
+            return@LaunchedEffect
+        }
+        val chapters = ensureTwoChapterFixture() ?: return@LaunchedEffect
+        ReaderPrefs.horizontal = true
+        ReaderPrefs.twoPage = false
+        ReaderPrefs.autoPage = false
+        ReaderPrefs.tapInvert = TapInvert.NONE.value
+        // 末页（3 页本的最后一页）→ atLastScreen
+        ReadProgress.write(Site.HITOMI, SMOKE_CHAPTER_ID.toLong(), 2, chapter = 0)
+        val refs = chapterReaderPages(Site.HITOMI, SMOKE_CHAPTER_ID, 0) ?: return@LaunchedEffect
+        IosLog.append(
+            "[smoke] prefetch route=$route enabled=${route != "multi-chapter-noprefetch"}" +
+                if (route == "multi-chapter-prefetch-tap") " tap-cancel" else "",
+        )
+        screen = Screen.Reader(
+            site = Site.HITOMI,
+            id = SMOKE_CHAPTER_ID.toLong(),
+            title = "测试多话本",
+            pages = refs,
+            chapterIndex = 0,
+            chapterTitles = chapters.map { it.title },
+        )
+    }
+
+    // DSH_SMOKE_ROUTE=multi-chapter-2-rtl-tap / -ltr-tap：第二话首屏自动点一次边缘，
+    // 验「有效翻页方向没被抢」——RTL 点左缘（下一页）、LTR 点右缘（下一页），都应到 2/3。
+    LaunchedEffect(route) {
+        if (route !in setOf("multi-chapter-2-rtl-tap", "multi-chapter-2-ltr-tap")) return@LaunchedEffect
+        val chapters = ensureTwoChapterFixture() ?: return@LaunchedEffect
+        ReaderPrefs.horizontal = true
+        ReaderPrefs.twoPage = false
+        ReaderPrefs.autoPage = false
+        // RTL 用「左右反转」表达：点按坐标镜像，等价于从右往左读
+        ReaderPrefs.tapInvert = if (route == "multi-chapter-2-rtl-tap") {
+            TapInvert.HORIZONTAL.value
+        } else {
+            TapInvert.NONE.value
+        }
+        // 第二话首屏（1/3）
+        ReadProgress.write(Site.HITOMI, SMOKE_CHAPTER_ID.toLong(), 0, chapter = 1)
+        val refs = chapterReaderPages(Site.HITOMI, SMOKE_CHAPTER_ID, 1) ?: return@LaunchedEffect
+        IosLog.append("[smoke] tap route=$route invert=${ReaderPrefs.tapInvert}")
+        screen = Screen.Reader(
+            site = Site.HITOMI,
+            id = SMOKE_CHAPTER_ID.toLong(),
+            title = "测试多话本",
+            pages = refs,
+            chapterIndex = 1,
+            chapterTitles = chapters.map { it.title },
+        )
+    }
+
+    // DSH_SMOKE_ROUTE=picacg-dl-ch2 / -ch1 / -del-ch2 / -single：按话下载（假数据，不联网）。
+    // 顺序跑出「只下第 2 话 → 再下第 1 话 → 删第 2 话」的卡片变化；single 是单话本回归。
+    LaunchedEffect(route) {
+        if (route !in setOf(
+                "picacg-dl-ch2", "picacg-dl-ch1", "picacg-dl-del-ch2",
+                "picacg-single", "picacg-single-dl", "picacg-single-read",
+            )
+        ) {
+            return@LaunchedEffect
+        }
+        site = Site.PICACG
+        navIndex = 0
+        val page = runCatching {
+            CoreSources.list(
+                SourceId.PICACG,
+                SourceQuery(mode = QueryMode.LATEST, page = 0, pageSize = 20),
+            )
+        }.getOrNull()
+        val galleries = page?.galleries.orEmpty()
+        val target = when (route) {
+            "picacg-single", "picacg-single-dl", "picacg-single-read" -> galleries.firstOrNull {
+                PicacgFake.numberOf(it.id) in PicacgFake.SINGLE_CHAPTER_NUMBERS
+            }
+
+            else -> galleries.firstOrNull {
+                PicacgFake.numberOf(it.id) !in PicacgFake.SINGLE_CHAPTER_NUMBERS
+            }
+        } ?: run {
+            IosLog.append("[smoke] picacg dl target not found route=$route list=${galleries.size}")
+            return@LaunchedEffect
+        }
+        val gid = runCatching { PicacgId.toLongGid(target.id) }.getOrDefault(0L)
+        when (route) {
+            "picacg-single" -> {
+                DownloadStore.remove(Site.PICACG, target.id)
+                val state = IosDownloader.download(Site.PICACG, SourceId.PICACG, target.id)
+                IosLog.append(
+                    "[smoke] single download $state chapters=${DownloadStore.chapterPageCounts(Site.PICACG, target.id)}",
+                )
+                screen = Screen.Detail(Site.PICACG, gid, target.id, target.title)
+            }
+
+            "picacg-dl-ch2" -> {
+                DownloadStore.remove(Site.PICACG, target.id)
+                val state = IosDownloader.download(Site.PICACG, SourceId.PICACG, target.id, chapterId = "2")
+                IosLog.append(
+                    "[smoke] ch2 download $state chapters=${DownloadStore.chapterPageCounts(Site.PICACG, target.id)}",
+                )
+                screen = Screen.Downloads(Site.PICACG)
+            }
+
+            "picacg-dl-ch1" -> {
+                val state = IosDownloader.download(Site.PICACG, SourceId.PICACG, target.id, chapterId = "1")
+                IosLog.append(
+                    "[smoke] ch1 download $state chapters=${DownloadStore.chapterPageCounts(Site.PICACG, target.id)}",
+                )
+                screen = Screen.Downloads(Site.PICACG)
+            }
+
+            "picacg-dl-del-ch2" -> {
+                DownloadStore.removeChapter(Site.PICACG, target.id, "2")
+                IosLog.append(
+                    "[smoke] del ch2 chapters=${DownloadStore.chapterPageCounts(Site.PICACG, target.id)}",
+                )
+                screen = Screen.Downloads(Site.PICACG)
+            }
+
+            "picacg-single-dl" -> {
+                // 单话本整本下载后进下载页：卡片应是「1 話 · 12P」
+                DownloadStore.remove(Site.PICACG, target.id)
+                val state = IosDownloader.download(Site.PICACG, SourceId.PICACG, target.id)
+                IosLog.append(
+                    "[smoke] single-dl $state chapters=${DownloadStore.chapterPageCounts(Site.PICACG, target.id)} " +
+                        "total=${DownloadStore.downloadedPageTotal(Site.PICACG, target.id)}",
+                )
+                screen = Screen.Downloads(Site.PICACG)
+            }
+
+            "picacg-single-read" -> {
+                // 读上一条下好的本地 01 话：单话本没有章节行，页码应 1/12
+                val refs = chapterReaderPages(Site.PICACG, target.id, 0)
+                if (refs == null) {
+                    IosLog.append("[smoke] single-read no local pages")
+                    screen = Screen.Downloads(Site.PICACG)
+                } else {
+                    IosLog.append("[smoke] single-read pages=${refs.size}")
+                    screen = Screen.Reader(
+                        site = Site.PICACG,
+                        id = gid,
+                        title = target.title,
+                        pages = refs,
+                        chapterTitles = emptyList(),
+                        token = target.id,
+                    )
+                }
+            }
+        }
+    }
+
+    // DSH_SMOKE_ROUTE=picacg-fav*：哔咔网络收藏（假数据，不联网）。
+    // 同一进程内预设收藏，再打开详情/列表，判据是菜单行文案和列表条数。
+    LaunchedEffect(route) {
+        if (route == null || !route.startsWith("picacg-fav")) return@LaunchedEffect
+        site = Site.PICACG
+        navIndex = 0
+        // 列表的未登录那条要「一进来就失败」：假会话直接设成未登录。
+        // 菜单的未登录那条相反——先正常进详情，再由 smokeFav="signedout" 翻开关，
+        // 否则连详情都拉不下来（假数据未登录时 comics/* 也回 1005）。
+        PicacgFake.signedOut = route == "picacg-fav-list-signedout"
+        PicacgFake.resetFavorites()
+
+        // 列表页的两条（空态 / 失败）不需要先把书拉出来，直接进页面
+        if (route == "picacg-fav-list-empty" || route == "picacg-fav-list-signedout") {
+            IosLog.append("[smoke] fav list route=$route signedOut=${PicacgFake.signedOut}")
+            screen = Screen.NetworkFavorites(Site.PICACG)
+            return@LaunchedEffect
+        }
+
+        val page = runCatching {
+            CoreSources.list(
+                SourceId.PICACG,
+                SourceQuery(mode = QueryMode.LATEST, page = 0, pageSize = 20),
+            )
+        }.getOrNull()
+        val galleries = page?.galleries.orEmpty()
+
+        when (route) {
+            "picacg-fav-menu", "picacg-fav-add", "picacg-fav-signedout" -> {
+                val first = galleries.firstOrNull()
+                if (first == null) {
+                    IosLog.append("[smoke] fav detail failed route=$route")
+                    return@LaunchedEffect
+                }
+                val gid = runCatching { PicacgId.toLongGid(first.id) }.getOrDefault(0L)
+                screen = Screen.Detail(Site.PICACG, gid, first.id, first.title)
+            }
+
+            else -> {
+                // 预置 3 本收藏：走的就是菜单里「加入网络收藏」那条 core 接口
+                var added = 0
+                galleries.take(3).forEach { g ->
+                    runCatching { IosPicacg.setFavorite(g.id, true) }
+                        .onSuccess { added++; IosLog.append("[smoke] fav preset ${g.id}") }
+                }
+                IosLog.append("[smoke] fav preset done n=$added route=$route")
+                screen = Screen.NetworkFavorites(Site.PICACG)
+            }
+        }
+    }
+
+    // DSH_SMOKE_ROUTE=eh-fav*：E 站网络收藏夹（假传输，不联网）
+    // eh-fav 验三种请求形状；eh-fav-guest 验未登录禁用；eh-fav-nh 验 nhentai 单行开关
+    LaunchedEffect(route) {
+        if (route !in setOf("eh-fav", "eh-fav-guest", "eh-fav-nh")) return@LaunchedEffect
+        if (route == "eh-fav") {
+            var lastUrl = ""
+            var lastForm = ""
+            val fakeHttp = object : SourceHttp {
+                override suspend fun get(
+                    url: String,
+                    headers: Map<String, String>,
+                    range: LongRange?,
+                ): SourceResponse {
+                    lastUrl = url
+                    // favoriteSlot 认 `<option value="3" selected>` → 当前夹 3
+                    val html = "<select name=\"favcat\"><option value=\"1\">Favorites 1</option>" +
+                        "<option value=\"3\" selected>Favorites 3</option></select>"
+                    return SourceResponse(200, html.encodeToByteArray())
+                }
+
+                override suspend fun post(
+                    url: String,
+                    headers: Map<String, String>,
+                    body: ByteArray,
+                ): SourceResponse {
+                    lastUrl = url
+                    lastForm = body.decodeToString()
+                    return SourceResponse(200, "ok".encodeToByteArray())
+                }
+            }
+            val api = EhFavoritesApi(http = fakeHttp, intervalMillis = 0)
+            runCatching { api.modifyFavorites(4382956L, "abc", 3) }
+            val addUrl = lastUrl
+            val addForm = lastForm
+            runCatching { api.modifyFavorites(4382956L, "abc", -1) }
+            val removeUrl = lastUrl
+            val removeForm = lastForm
+            val slot = runCatching { api.favoriteSlot(4382956L, "abc") }.getOrNull()
+            val addLine = "[smoke] eh-fav addUrl=$addUrl addForm=$addForm"
+            val removeLine = "[smoke] eh-fav removeUrl=$removeUrl removeForm=$removeForm slot=$slot"
+            // 文件日志 + stdout：sim-log.txt 收 stdout，CI 取消时也能从日志里拿到
+            IosLog.append(addLine)
+            IosLog.append(removeLine)
+            println(addLine)
+            println(removeLine)
+        }
+        screen = Screen.FavProbe(guest = route == "eh-fav-guest", nhentai = route == "eh-fav-nh")
+    }
+
     // DSH_SMOKE_ROUTE=nh-related：取 nhentai 热门第一本进详情，验「相关推荐」那一行
     // （nhentai 不需要登录，runner 上能直接跑；E 站要能访问 e-hentai.org 才验得到）
     LaunchedEffect(route) {
@@ -386,22 +1032,23 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
             .onFailure { screen = Screen.Detail(Site.HITOMI, 4380650L, "4380650", "") }
     }
 
-    fun goMain() {
-        screen = Screen.Main
-    }
-
     when (val s = screen) {
-        is Screen.Detail -> if (s.site == Site.HITOMI || s.site == Site.HTMANGA) {
+        is Screen.Detail -> if (s.site.coreSourceId != null) {
             // core 契约的通用详情页（SourceGalleryDetail），和 E/N/禁 那套分开
             SourceDetailScreen(
-                sourceId = if (s.site == Site.HITOMI) SourceId.HITOMI else SourceId.HTMANGA,
+                sourceId = s.site.coreSourceId!!,
                 site = s.site,
                 galleryIdText = s.token.ifBlank { s.id.toString() },
                 fallbackTitle = s.title,
-                onBack = { goMain() },
-                onRead = { si, id, title, pages ->
+                onBack = {
+                    // 从收藏页/历史页进来就回那一页；从列表进来回主列表
+                    screen = detailParent ?: Screen.Main
+                    detailParent = null
+                },
+                onRead = { si, id, token, title, pages ->
                     readerParent = s
-                    screen = Screen.Reader(si, id, title, pages)
+                    // token 是下载目录/清单的字符串 id（picacg 的 24 位十六进制装不进 Long）
+                    screen = Screen.Reader(si, id, title, pages, token = token)
                 },
                 onTagClick = { tag ->
                     screen = Screen.Main
@@ -410,10 +1057,23 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                     searchSeq += 1
                 },
                 onOpenRelated = { si, id, token, title ->
+                    // 相关推荐是从详情点进去的，返回要回原来那本的详情
+                    detailParent = s
                     screen = Screen.Detail(si, id, token, title)
                 },
+                smokeFav = when (route) {
+                    "picacg-fav-menu" -> "menu"
+                    // 先正常进详情，再由 smoke 翻 signedOut 开关，验「会话过期后菜单置灰」
+                    "picacg-fav-signedout" -> "signedout"
+                    "picacg-fav-add" -> "add"
+                    // 从网络收藏列表点进详情再取消：只有这一条走「取消 + 返回」
+                    "picacg-fav-refresh" -> if (detailParent is Screen.NetworkFavorites) "unfav-back" else null
+                    else -> null
+                },
                 autoScrollToRelated = route == "hitomi-related" || route == "htmanga-related" ||
-                    route == "hitomi-resume" || route == "hitomi-fav",
+                    route == "picacg-related" ||
+                    route == "hitomi-resume" || route == "hitomi-fav" || route == "hitomi-unfav" ||
+                    route == "hitomi-dl-detail",
                 modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
             )
         } else {
@@ -422,10 +1082,15 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                 galleryId = s.id,
                 token = s.token,
                 fallbackTitle = s.title,
-                onBack = { goMain() },
-                onRead = { si, id, title, pages ->
+                onBack = {
+                    // 从收藏页/历史页进来就回那一页；从列表进来回主列表
+                    screen = detailParent ?: Screen.Main
+                    detailParent = null
+                },
+                onRead = { si, id, token, title, pages ->
                     readerParent = s
-                    screen = Screen.Reader(si, id, title, pages)
+                    // token 是下载目录/清单的字符串 id（picacg 的 24 位十六进制装不进 Long）
+                    screen = Screen.Reader(si, id, title, pages, token = token)
                 },
                 onTagClick = { tag ->
                     screen = Screen.Main
@@ -434,6 +1099,8 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                     searchSeq += 1
                 },
                 onOpenRelated = { si, id, token, title ->
+                    // 相关推荐是从详情点进去的，返回要回原来那本的详情
+                    detailParent = s
                     screen = Screen.Detail(si, id, token, title)
                 },
                 // 冒烟要截「相关推荐」那一行，它在页面最底部，需要自动滚下去
@@ -442,18 +1109,51 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
             )
         }
 
-        is Screen.Reader -> ReaderScreen(
-            site = s.site,
-            galleryId = s.id,
-            title = s.title,
-            pages = s.pages,
-            // 返回详情（进阅读器前记了父页面）；从冒烟直接进阅读器时回主列表
-            onBack = {
-                screen = readerParent ?: Screen.Main
-                readerParent = null
-            },
-            modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
-        )
+        is Screen.Reader -> {
+            // 找下载目录用字符串 id（picacg 是 24 位十六进制），进度仍用 Long
+            val readerKey = s.token.ifBlank { s.id.toString() }
+            ReaderScreen(
+                site = s.site,
+                galleryId = s.id,
+                galleryKey = readerKey,
+                title = s.title,
+                pageRefs = s.pages,
+                // 离线对照组：不许读本地文件，只能走网络（断了就该报错）
+                allowLocalFiles = route != "hitomi-net-offline",
+                chapterIndex = s.chapterIndex,
+                chapterTitles = s.chapterTitles,
+                smokeTap = when (route) {
+                    "multi-chapter-2-rtl-tap" -> "left"
+                    "multi-chapter-2-ltr-tap" -> "right"
+                    // 预取完成后碰一下屏（末屏点「下一页」不会翻走），验「碰屏取消」
+                    "multi-chapter-prefetch-tap" -> "right"
+                    else -> null
+                },
+                // 同一份构建里跑「预取 / 不预取」两组（对照组走的是预取关掉后的原路径）
+                prefetchEnabled = route != "multi-chapter-noprefetch",
+                smokeNextAfterMs = if (route == "multi-chapter-prefetch" || route == "multi-chapter-noprefetch") {
+                    3_000L
+                } else {
+                    null
+                },
+                // 预取完成后退出阅读器：应出现 clear reason=退出阅读器
+                smokeBackAfterMs = if (route == "multi-chapter-prefetch-exit") 4_000L else null,
+                onSelectChapter = { index ->
+                    val refs = chapterReaderPages(s.site, readerKey, index)
+                    if (refs != null) {
+                        screen = s.copy(pages = refs, chapterIndex = index)
+                    }
+                },
+                // 返回详情（进阅读器前记了父页面）；从冒烟直接进阅读器时回主列表
+                onBack = {
+                    // 退出阅读器：预取缓存一起放掉，别在后台占内存
+                    NextChapterPrefetch.clear("退出阅读器")
+                    screen = readerParent ?: Screen.Main
+                    readerParent = null
+                },
+                modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
+            )
+        }
 
         is Screen.Login -> LoginScreen(
             onBack = { screen = Screen.Settings },
@@ -462,15 +1162,60 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
 
         is Screen.History -> HistoryScreen(
             onBack = { screen = Screen.Main },
-            onOpen = { si, id, token, title -> screen = Screen.Detail(si, id, token, title) },
+            onOpen = { si, id, token, title ->
+                detailParent = s
+                screen = Screen.Detail(si, id, token, title)
+            },
+            modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
+        )
+
+        is Screen.NetworkFavorites -> PicacgFavoritesScreen(
+            // 返回主列表时把抽屉选中项归位，否则高亮还停在「网络收藏」而内容是主页
+            onBack = {
+                navIndex = 0
+                screen = Screen.Main
+            },
+            onOpenDetail = { si, id, token, title ->
+                // 从网络收藏进详情：返回要回这一页，而且回来要刷新（列表页重新组合会重拉）
+                detailParent = s
+                screen = Screen.Detail(si, id, token, title)
+            },
+            smokeOpenFirstAfterMs = if (route == "picacg-fav-refresh") 4_000L else null,
             modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
         )
 
         is Screen.LocalFavorites -> LocalFavoritesScreen(
             site = s.site,
             onBack = { screen = Screen.Main },
-            onOpen = { si, id, token, title -> screen = Screen.Detail(si, id, token, title) },
+            onOpen = { si, id, token, title ->
+                detailParent = s
+                screen = Screen.Detail(si, id, token, title)
+            },
             modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
+        )
+
+        is Screen.Downloads -> DownloadsScreen(
+            site = s.site,
+            onBack = { screen = Screen.Main },
+            onOpen = { si, id, token, title ->
+                // 从下载页进详情：返回回下载页（和收藏页同一套 detailParent）
+                detailParent = s
+                screen = Screen.Detail(si, id, token, title)
+            },
+            modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
+        )
+
+        is Screen.FavProbe -> FavoriteMenu(
+            localFavorited = false,
+            networkSupported = true,
+            networkLoggedIn = !s.guest,
+            networkSlot = if (s.guest) null else 2,
+            categories = if (s.nhentai) emptyList() else (0..9).map { "Favorites $it" },
+            onDismiss = { screen = Screen.Settings },
+            onToggleLocal = {},
+            onSelectNetworkCategory = {},
+            onRemoveNetwork = {},
+            onToggleNetwork = if (s.nhentai) ({}) else null,
         )
 
         is Screen.Settings -> SettingsScreen(
@@ -504,7 +1249,9 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                                 when (label) {
                                     "历史" -> screen = Screen.History
                                     "设置" -> screen = Screen.Settings
+                                    "网络收藏" -> screen = Screen.NetworkFavorites(site)
                                     "本地收藏" -> screen = Screen.LocalFavorites(site)
+                                    "下载" -> screen = Screen.Downloads(site)
                                     else -> navIndex = index
                                 }
                             },
@@ -534,15 +1281,16 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                         ResearchNoticeBar(notice) { researchNotice = null }
                     }
                     Box(modifier = Modifier.weight(1f)) {
-                        if (site == Site.HITOMI || site == Site.HTMANGA) {
-                            // core 契约那套列表（hitomi / 绅士漫画），E/N/禁 保持原来的手写实现
+                        if (site.coreSourceId != null) {
+                            // core 契约那套列表（hitomi / 绅士漫画 / 哔咔），E/N/禁 保持原来的手写实现
                             SourceListScreen(
-                                sourceId = if (site == Site.HITOMI) SourceId.HITOMI else SourceId.HTMANGA,
+                                sourceId = site.coreSourceId!!,
                                 site = site,
                                 mode = mode,
                                 title = pageTitle,
                                 onMenu = { scope.launch { drawerState.open() } },
                                 onOpenDetail = { si, id, token, title ->
+                                    detailParent = null
                                     screen = Screen.Detail(si, id, token, title)
                                 },
                                 onResearch = onResearch,
@@ -556,6 +1304,7 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                                 title = pageTitle,
                                 onMenu = { scope.launch { drawerState.open() } },
                                 onOpenDetail = { si, id, token, title ->
+                                    detailParent = null
                                     screen = Screen.Detail(si, id, token, title)
                                 },
                                 onResearch = onResearch,
@@ -680,6 +1429,73 @@ private fun SiteCapsule(
 // 搜索请求通过这两个全局状态从详情页传回列表页
 private var searchSeq by mutableStateOf(0)
 private var searchRequest by mutableStateOf("")
+
+/** 冒烟用的那本：ISH BARBARIA，6 页，直链，最适合验下载。 */
+private const val SMOKE_DOWNLOAD_ID = "4383139"
+
+/** 冒烟用的多话构造本 id（不是真站点 id，只在本机下载目录里）。 */
+private const val SMOKE_CHAPTER_ID = "999001"
+
+/** 冒烟：造两话各 3 页的下载目录，返回章节名（失败返回 null）。 */
+private suspend fun ensureTwoChapterFixture(): List<ChapterFixture.Chapter>? {
+    ensureSmokeDownload()
+    return ChapterFixture.createTwoChapters(
+        site = Site.HITOMI,
+        sourceGalleryId = SMOKE_DOWNLOAD_ID,
+        targetGalleryId = SMOKE_CHAPTER_ID,
+        title = "测试多话本",
+    )
+}
+
+/** 冒烟：确保那本已经下完（同一安装里前面路由可能已经下过，靠断点扫描跳过）。 */
+private suspend fun ensureSmokeDownload(): Boolean {
+    if (DownloadStore.localPages(Site.HITOMI, SMOKE_DOWNLOAD_ID) != null) return true
+    return IosDownloader.download(Site.HITOMI, SourceId.HITOMI, SMOKE_DOWNLOAD_ID) ==
+        DownloadState.FINISHED
+}
+
+/** 某一话的页表（从下载目录的 pages.json 还原，不联网）。 */
+private fun chapterReaderPages(site: Site, galleryId: String, chapterIndex: Int): List<PageRef>? {
+    val chapters = DownloadStore.chapters(site, galleryId)
+    val chapter = chapters.getOrNull(chapterIndex) ?: return null
+    val localPaths = DownloadStore.chapterLocalPages(site, galleryId, chapterIndex)
+    return chapter.manifest.pages.mapIndexed { index, page ->
+        PageRef(
+            url = page.url,
+            width = 0,
+            height = 0,
+            headers = page.headers,
+            localPath = localPaths?.getOrNull(index),
+        )
+    }
+}
+
+/**
+ * 冒烟用：不联网，从下载目录里的 `pages.json` 还原阅读器页表。
+ *
+ * [withLocalPath] = true 时每页带本地路径（阅读器读盘）。
+ * [probeUrls] = true 时把每页的 URL 换成**不可解析的探针地址**（`invalid.invalid`）：
+ * 这样「页面能显示」就只可能是读了本地文件，不依赖任何网络开关或 Coil 缓存状态。
+ */
+private fun localReaderPages(
+    site: Site,
+    galleryId: String,
+    withLocalPath: Boolean = true,
+    probeUrls: Boolean = false,
+): List<PageRef>? {
+    val dir = DownloadStore.dirPathOf(site, galleryId) ?: return null
+    val manifest = PagesManifest.read(dir) ?: return null
+    val paths = if (withLocalPath) DownloadStore.localPages(site, galleryId) else null
+    return manifest.pages.mapIndexed { index, page ->
+        PageRef(
+            url = if (probeUrls) "https://invalid.invalid/probe-$index.webp" else page.url,
+            width = 0,
+            height = 0,
+            headers = if (probeUrls) emptyMap() else page.headers,
+            localPath = paths?.getOrNull(index),
+        )
+    }
+}
 
 /**
  * 抽屉顶部插画。Android 用的是一张低多边形熊猫 webp，这里用 Canvas 按同样的构图

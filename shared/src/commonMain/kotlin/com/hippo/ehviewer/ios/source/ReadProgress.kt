@@ -20,12 +20,19 @@ import com.hippo.ehviewer.ios.store.Prefs
  */
 object ReadProgress {
 
-    /** Prefs 的 key。阅读器和详情页必须走同一个函数，否则「續讀」和实际落点会不一致。 */
-    fun keyOf(site: Site, galleryId: Long): String = "progress.${site.name}.$galleryId"
+    /**
+     * Prefs 的 key。阅读器和详情页必须走同一个函数，否则「續讀」和实际落点会不一致。
+     *
+     * [chapter] 只有多话本才传：同一本书的每一话各自一条进度，否则第 1 话读到第 3 页
+     * 会让第 2 话也从第 3 页开始。单话本保持原来的 key（老进度不用迁移）。
+     */
+    fun keyOf(site: Site, galleryId: Long, chapter: Int? = null): String =
+        if (chapter == null) "progress.${site.name}.$galleryId"
+        else "progress.${site.name}.$galleryId.c$chapter"
 
     /** 原始值（0-based），没有就 null。不做越界修正。 */
-    fun raw(site: Site, galleryId: Long): Int? =
-        Prefs.getString(keyOf(site, galleryId))?.toIntOrNull()
+    fun raw(site: Site, galleryId: Long, chapter: Int? = null): Int? =
+        Prefs.getString(keyOf(site, galleryId, chapter))?.toIntOrNull()
 
     /**
      * 该从第几页接着读（0-based）；返回 null 表示「没有可用进度，从第 1 页开始」。
@@ -33,8 +40,8 @@ object ReadProgress {
      * 三种情况算没有进度：[Prefs] 里没有、记的是第 1 页（0）、页数已知而记的页号已经越界
      * （换了新版本页数变少）。越界的那种直接按最后一页算，不至于让阅读器闪一下再被夹回来。
      */
-    fun resumePage(site: Site, galleryId: Long, pageCount: Int): Int? {
-        val saved = raw(site, galleryId) ?: return null
+    fun resumePage(site: Site, galleryId: Long, pageCount: Int, chapter: Int? = null): Int? {
+        val saved = raw(site, galleryId, chapter) ?: return null
         if (saved <= 0) return null
         if (pageCount > 0) {
             val last = pageCount - 1
@@ -49,9 +56,9 @@ object ReadProgress {
         return "續讀 ${page + 1}"
     }
 
-    fun write(site: Site, galleryId: Long, page: Int) {
+    fun write(site: Site, galleryId: Long, page: Int, chapter: Int? = null) {
         if (page < 0) return
-        Prefs.putString(keyOf(site, galleryId), page.toString())
+        Prefs.putString(keyOf(site, galleryId, chapter), page.toString())
     }
 
     fun clear(site: Site, galleryId: Long) {

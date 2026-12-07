@@ -320,7 +320,10 @@ PICACG_EMAIL=... PICACG_PASSWORD=... python tools/picacg-record/record.py
 
 - 源换成 `PicacgFakeHttp`，按真实响应形状返回列表/详情/章节/页表/分类/相关推荐；
 - 图片是本地生成的位图（封面 `fake-image:` + 本地画，正文页本地生成 PNG），**完全不联网**；
-- 列表翻页 id 带页码（`fake-2-1`），避免重复 key 崩 Compose；
+- 列表翻页 id 带页码（编号 = `页码 × 100 + 序号`），避免重复 key 崩 Compose；
+- **id 是合法的 24 位十六进制**（`"%024x"` 补零，第 1 页第 1 本是 `…0064`），
+  所以 `PicacgId.toLongGid` 能过、GID_TEXT 那条链路可以离线验，不再是 `fake-1-0` 那种非法串；
+- 详情/推荐的种子从 id 编号反解（`PicacgFake.numberOf`），列表卡片页数和详情页数不再对不上；
 - 真机走通：登录闸门 → 假数据列表 → 详情（章节 2 话）→ 阅读器（p1-\*/p2-\* 分话图）→ 退出后章节行显示各自进度。
 - 证据：`D:\dev\EhViewerPro-qa\qa-evidence\picacg-ui\`。
 
@@ -376,17 +379,21 @@ DTO 形状对不上，那才是账号到位后最该先看的东西。
 - 单章取页失败只跳过该话，记在 `skipped` 里，结束后能告诉用户「缺哪几话」；
   整本一页都取不到才判整任务失败。
 
-### 11.5 阻塞项：GID 是 Long，picacg 的 id 是 24 位十六进制
+### 11.5 id 与主键：`GID` 取 60 bit 前缀 + `GID_TEXT` 存完整 id（v27，已批准）
 
 `DOWNLOADS` / `GALLERIES` / `PROGRESS` 的主键都是 `(SITE, GID: Long)`，
-而 picacg 的 `comic.id` 是 `5f7a1b2c…` 这种字符串，**装不进 Long**。两条路：
+而 picacg 的 `comic.id` 是 `5f7a1b2c…` 这种 24 位十六进制字符串，装不进 Long。
+码匠批的方案（**已实现**）：
 
-| 方案 | 做法 | 代价 |
-| --- | --- | --- |
-| **A（推荐）** | `DOWNLOADS`/`GALLERIES`/`PROGRESS` 各加一列 `GID_TEXT`（可空），picacg 写真 id、`GID` 填 0 | 三条 `ALTER TABLE ADD COLUMN`，占 v27，E 站数据不动 |
-| B | `GID` 全线改成 TEXT | 迁移大，E 站/同步/导出都要跟着改 |
+- `GID` = 完整 id 的**前 15 位十六进制**（60 bit，落在正数区间）；
+- `GID_TEXT` = 完整 id，三张表各加一列（可空，Room v27，E 站旧行全是 NULL）；
+- **`GID_TEXT` 是事实来源**：下载页跳详情、发请求都读它；`GID` 只用来做键；
+- 碰撞概率 2^-60（同站两本前 15 位相同），真撞了 `GID_TEXT` 也能区分；
+- 换算在 core：`PicacgId.toLongGid(galleryId)` / `isValid` / `prefixOf`，
+  非法 id 直接抛 `SourceException.Parse`，**不许**把 0 当 gid 写进表（那种行会跟别人的下载打架）。
 
-在码匠拍板前，`PicacgDownloadPlan` 只带 `galleryId: String`，不假设 Long。
+迁移语句：`MIGRATION_26_27_STATEMENTS`（三条 `ALTER TABLE ADD COLUMN`），
+注册在 `EhDB.openDatabase()`。读取侧规则：`gidText ?: gid.toString()`。
 
 ### 11.6 现状（本轮）
 
@@ -396,6 +403,254 @@ DTO 形状对不上，那才是账号到位后最该先看的东西。
 - 单测 `PicacgDownloaderTest` 6 条（fake http + 内测假数据）：章节顺序、章节间不串页、
   单章失败可跳过且原因可读、整本失败抛异常、未登录给登录提示、目录名可排序且无非法字符。
 - M1 合入后：把 `plan()` 的返回换成 `SourceDownloader` 的 `DownloadPlan`，取页逻辑不动。
-- 已知多余请求：每话那次 `detail` 会顺带拉一次相关推荐（`PicacgSource.detail` 的容错逻辑），
-  等 core 暴露「只取页表」的入口再省。
+- **多打的推荐请求已省掉**：`Source.detail` 加了 `includeRelated: Boolean = true`（契约加法，
+  hitomi/htmanga/nhentai 保持默认行为），下载取页传 `false`，一本 12 话少 12 次 `/recommendation`。
 - 未做：落盘/CBZ/进度写库/阅读器映射/真实链路联调（账号未到）。
+
+### 11.7 v27 迁移与测试
+
+- 实体加列：`GalleryEntity.gidText`、`DownloadEntity.gidText`、`ProgressInfo.gidText`（都放在**最后**，
+  因为 `ALTER TABLE ADD COLUMN` 只能追加，Room 的 schema 校验按声明顺序比）；
+- `DownloadRow` / `DownloadsDao.rows()` 带上 `GID_TEXT`；`DownloadInfo.gidText` 给 UI 用
+  （`GalleryInfo` 接口不认识这一列，单独暴露一个属性）；
+- 测试：`PicacgIdTest` 7 条（大小写、只取前 15 位、非法串、全 0、前缀补零、碰撞面）、
+  `Migration26to27Test` 5 条（空库列定义、E 站旧行为 NULL、picacg 行写入读回、FTS 仍可检索、外键仍生效）。
+
+---
+
+## 分话下载（2026-12-07，`feat/picacg-download`）
+
+详情页章节行现在是三态：**下载** / **已下载 x/y 页**（下了一半，点了继续）/ **已下载 N 页**（整话下完，点了弹删除确认）。
+
+### 为什么要有「一次性选择」这个中间层
+
+跑任务的是 `SourceDownloadRunner`，它只认 `(SITE, GID)` 那条下载记录，调取页器时固定传 `chapter = null`；
+`DOWNLOADS` 表也没有章节列（加列是数据层的事，不该为一个按钮动 schema）。
+
+所以单话选择放在进程内的 `PicacgChapterRequest`（`ConcurrentHashMap`，键是完整 id 小写），
+`PicacgDownloader.plan()` 在 `chapter == null` 时去读它。`DownloadService` 没有独立 process，服务里读到的是同一个对象。
+
+两条约定：**整本下载前必须 clear**（否则会接着上一话）；**任务结束不自动清**——
+runner 整本失败后会重新 `plan()` 一次（PLAN_REFRESH），清早了那次刷新就退回整本。
+
+### 计划层跳过已下完的话
+
+`PicacgDownloader` 多了一个可注入的 `completedChapters: suspend (String) -> Set<String>`
+（默认查本地目录，单测注入假实现）。判据是**整话每一页的文件都在**：
+
+- 整本点第二次 → 已下完的话不在计划里，不重下；
+- 单话点第二次 → 空计划，runner 直接结算完成，不报错；
+- 下了一半 → 不在集合里，照常下发页表续传。
+
+### 下载页的「P」按整本口径
+
+分话下载时单次任务的 `total` 只是那一话，`DownloadManager.finishCurrent` 直接写回
+`info.pages` 会变成「2 話 · 12P」——库里明明 24 页。所以结算时对 picacg 再取一次
+`PicacgDownloads.bookPageTotal()`（各话清单页数之和），取 `max(本次 total, 整本)`。
+这段只在 `DownloadManager` 里、并且用 `site == PICACG` 圈住：其它源一次任务就是整本，不需要。
+
+删除某一话时也把剩余页数写回 `GALLERIES.PAGES`，否则卡片还显示删之前的数。
+
+### 删掉一话之后卡片怎么变（2026-12-07 补）
+
+删完一话立刻刷新，不等下一次任务：`PicacgDownloads.deleteChapter` 走
+`DownloadManager.refreshPageTotal(site, gid)`，也就是任务结束那一条路——
+改 `info.pages` → 写 `GALLERIES.PAGES` → `notifyFlow` 通知。卡片那边
+`pagesNow = updatedDownloadInfo(info) { pages }` 从同一个 flow 读，页数一变，
+`produceState` 的 key 跟着变、章节摘要重扫。
+
+设备实录（5556，两话本）：下载两话 → 卡片 `2 話 · 24P`；在详情页删掉第 2 话 →
+回到下载页就是 `1 話 · 12P`，没重启、没等任务。
+
+处置规则抽成了纯函数 `picacgChapterDeleteOutcome(leftChapters)`：
+
+| 剩余话数 | 结果 |
+|---|---|
+| ≥ 1 | 重算整本页数写回并刷新卡片 |
+| 0（含扫描失败拿到 -1） | **整条下载记录撤掉**（`deleteDownload(..., deleteFiles = true)`） |
+
+不留「0 页的空记录」：卡片点进去是空目录、阅读器也打不开，比「没下载过」更让人以为坏了。
+
+### 单话本（没有章节表）
+
+假数据里放了一本**没有 eps 章节表**的书（编号 101，列表第 1 页第 2 本「冬の温泉」），
+只改假响应、不动真接口。设备实测：详情页没有「章節」区、整本下载后卡片 `1 話 · 12P`、
+阅读器 `1/12`。单测 `fakeProvidesARealSingleChapterBook` 同时盯着别的编号还是两话。
+
+### 已知限制
+
+- 同一本同时点两个不同的话：只有最后一个选择生效（一本一任务）。
+- 删到一话不剩时整条记录撤掉，此时下载页就没有这本书了（不是显示 0 页）。
+
+---
+
+## 换源重搜接哔咔（2026-12-07，`feat/picacg-download`）
+
+研究页从四个 chip（E / N / H / 漫）变成五个，多的那个是「哔」。
+
+### 规则都在 core，app 只接一层
+
+`core/common/.../source/search/QueryMapping.kt`：
+
+| 输入 | 哔咔的处理 |
+|---|---|
+| `巨乳` | 原样直传 |
+| `female:巨乳` | 降级成裸词 `巨乳`，提示「哔咔不支持 female: 语法，已按关键词「巨乳」搜索」 |
+| `language:chinese` | **判不支持**：「哔咔没有 language: 过滤，换 E 或 H 试试」 |
+| `巨乳 -ahegao` | **判不支持**：「哔咔不支持 -排除，换 E 或 H 试试」 |
+| 纯数字编号（从别的源换过来） | 判不支持：编号只在原站有效 |
+
+「不支持」在**发请求之前**就返回，页面显示一句解释、不放空列表——不然用户会以为「哔咔没有这本」。
+
+app 侧只有三处：`ResearchSource.siteKey` 多一个分支、`open()` 跳 `PicacgDetailScreenDestination(name)`、
+卡片封面走现有的 `PicacgImage`（这样内测假数据 `fake-image:` 也出图）。列表本身调
+`PicacgRepository.source().list(SourceQuery(SEARCH, ...))`，和哔咔列表页同一个源、同一套解析。
+
+### 设备实录（5556，内测假数据）
+
+- 五个 chip：`E / N / H / 漫 / 哔`；
+- `female:a` → 哔：顶部「哔咔不支持 female: 语法，已按关键词「a」搜索」+ 假数据三本卡片（带「哔」角标）；
+- `language:chinese` → 哔：「哔咔没有 language: 过滤，换 E 或 H 试试」，没有列表；
+- 五站互切：nhentai / 绅士漫画 / 哔咔 各自显示自己的文案与标题（hitomi 原文直传，没有提示）。
+
+截图 `qa-evidence/picacg-ui/33-research-picacg-degrade.png`、`34-research-picacg-language.png`。
+
+### 注意
+
+哔咔搜索**必须登录**（没登录 401），页面会显示「去登录」那句；内测假数据模式下不需要账号。
+
+---
+
+## 网络收藏（2026-12-07，`feat/picacg-download`）
+
+哔咔补上了网络收藏，和本地收藏是**两条独立的轴**（25 版起的语义，和 E 站一致）。
+
+### 接口形状（先用假 HTTP 钉住）
+
+| 动作 | 请求 | 说明 |
+|---|---|---|
+| 加入 | `POST comics/<id>/favorite` | 幂等，重复收藏不报错 |
+| 移出 | `POST comics/<id>/unfavorite` | 和加入是**两个不同路径**，不是一个布尔参数 |
+| 查状态 | `GET comics/<id>` 的 `isFavourite` | 详情页打开时读一次 |
+| 我的收藏 | `GET users/favorites?page=N&s=dd` | 分页，复用列表页的解析 |
+
+写法和 PicaComic 的 `picacg_network` 对齐；**真账号没验过**，所以形状全靠
+`PicacgFavoritesTest` 的 7 条假 HTTP 单测钉住（方法、路径、签名头、`{}` 表单体）。
+
+错误映射直接用现有的 `PicacgErrors`：未登录 / token 失效是信封 `code=1005`（不是 HTTP 401），
+映射成 `SourceException.Unauthorized`；**服务端 HTTP 200 但信封 code≠200 也算失败**，
+这条不处理就会出现「界面显示收藏成功、其实没收藏」。
+
+### 未登录不发请求
+
+`PicacgSource.setFavorite/favoriteState/favorites` 都先 `requireSignedIn()`，
+未登录直接抛 Unauthorized，一个请求都不发（单测 `signedOutDoesNotSendRequest` 断言 `calls.isEmpty()`）。
+UI 据此把「网络收藏」那行置灰并写一句「哔咔网络收藏需要登录，当前只切换本地收藏」。
+
+### 详情页菜单
+
+顶栏「收藏 / 已收藏」→ 弹菜单：
+
+- 「本地收藏」：走 `EhDB.putLocalFavorites/removeLocalFavorites`（和别的站点同一套表）；
+- 「加入网络收藏 / 移出网络收藏 ✓」：走 core 的 `setFavorite`；
+- 未登录：网络那行禁用 + 说明。
+
+按钮文案是两条轴任一为真就显示「已收藏」。
+
+### 内测假数据（有状态）
+
+`PicacgFake` 现在维护一份「我的收藏」集合：收藏/取消会真的改它，`comicJson` 的 `isFavourite`
+跟着变，`users/favorites` 返回分页列表。所以「收藏完再进详情还是已收藏」能验出来
+（无状态假数据会把这种 bug 藏住）。另外有个 `failFavorite` 开关，打开后收藏接口回 `code=1005`，
+用来验失败分支。
+
+设备实录（5556，内测假数据）：进详情 → 收藏 → 「加入网络收藏」→ 点完菜单变「移出网络收藏 ✓」
+→ 重进详情顶栏是「已收藏」→ 再点「移出」回落「加入网络收藏」。
+截图 `qa-evidence/picacg-ui/35-picacg-fav-menu.png`、`36-picacg-fav-removed.png`。
+
+### 已知限制
+
+- **App 里还没有「哔咔网络收藏页」**：core 的 `favorites(page)` 已经实现并有单测，
+  但抽屉里没有对应入口（要新增一个列表页 + 一个字符串资源）。这轮只做菜单，
+  所以「收藏页能列出」这条没兑现，下一轮补。
+- 未登录置灰只做了代码路径 + 单测；设备上内测假数据恒为「已登录」，没造出未登录现场。
+- 真接口等账号：路径、方法、错误码都按 PicaComic 的写法来，账号到位要逐条复验（尤其 `/unfavorite`）。
+
+---
+
+## 网络收藏列表页（2026-12-07 补，`feat/picacg-download`）
+
+复用 `PicacgListScreen` 加了一个 `favorites` 模式（`PICACG_MODE_FAVORITES`）：
+
+- 数据走 core 的 `favorites(page)`，分页、空态、失败重试都沿用列表页那套；
+- 空态文案是「还没有网络收藏 / 在详情页点「收藏 → 加入网络收藏」，这里就会列出来」；
+- 未登录整页显示「哔咔需要登录」，**不发请求**；
+- 抽屉入口「收藏（内测）」**只在已登录（或内测假数据已登录）时出现**——没登录点进去只能看到一句「去登录」，不如不显示。
+
+### 「取消收藏后返回，那一条要消失」
+
+`onResume` 的规则抽成了纯函数 `picacgShouldReloadOnResume(mode, signedIn, loginChanged)`：
+
+| 情况 | 重拉 |
+|---|---|
+| 收藏模式（登录态没变） | ✅ |
+| 最新 / 热门 / 分类（登录态没变） | ❌ 免得白刷还把滚动位置顶掉 |
+| 登录态由未登录变已登录 | ✅（任何模式） |
+| 未登录 | ❌ 不发请求 |
+
+以前收藏列表和其它模式共用一个 `onResume`，登录态没变就直接 return，所以「在详情页取消收藏 → 返回列表，那本还在」。
+
+设备实录（5556，内测假数据）：空态 → 详情加入网络收藏 → 回收藏页那本出现 → 从收藏页进详情移出 → 返回变回空态。
+截图 `qa-evidence/picacg-ui/37-picacg-fav-empty.png`、`38-picacg-fav-list.png`、`39-picacg-fav-after-remove.png`。
+
+### 「模拟未登录」开关（设备上验置灰的唯一办法）
+
+假会话恒为已登录，所以「网络收藏项置灰」在假数据模式下永远看不到。`PicacgFake.signedOut` 解决了这个：
+
+- 打开后 `PicacgFakeSession.signedIn = false`；
+- 业务请求（`comics*` / `users/*` / `categories`）回信封 `code=1005`，和真服务端一致；
+- 入口在账号页「内测假数据」下方，一个「模拟未登录」chip（只在假数据开着时出现）；
+- 是内存开关，重启 App 自动恢复成已登录。
+
+设备实录：打开后详情页收藏菜单变成「网络收藏（需登录）」+「哔咔网络收藏需要登录，当前只切换本地收藏」，
+抽屉里的「收藏（内测）」同时消失。截图 `40-picacg-fav-signedout.png`。
+
+### 一个假数据的坑（值得记）
+
+`users/favorites` 一开始直接返回一页固定假数据，于是「取消收藏后列表里那本还在」——
+界面看着正常，其实列表根本没按收藏过滤，典型的假绿。现在 `favoritesBody()` 只返回
+`favorites` 集合里的 id，空集合就是空 `docs`（`pages=0`）。
+
+### 已知差异：下载目录名
+
+- **Android**：目录名用 `GID`（60 bit 前缀）的十进制，如 `26843545600-测试本·図書館の静寂`；
+- **iOS**：用完整 24 位十六进制的字符串，如 `000000650000000000000000-测试本·冬の温泉`。
+
+两边各自只读自己写出来的目录，不影响功能，也**不要去「统一」**——统一等于给已下载的用户换目录，
+反而读不到旧文件。这条当已知差异记着，报告里别当 bug。
+
+---
+
+## 抽屉里的下载入口（2026-12-07，`feat/picacg-download`）
+
+在此之前下载页入口只挂在 **E 站**抽屉里：哔咔/hitomi/绅士漫画下完东西，在自己的抽屉里
+找不到下载页——功能在、入口没有。质检连着两轮卡在「下完看卡片」这一步。
+
+现在 `picacg` / `hitomi` / `htmanga` 三个站点抽屉都有「下载」，指向**同一个**
+`DownloadsScreenDestination`（不各造一个页面）；下载页内部仍然按当前站点隔离，
+行为没变。nhentai 保留自己的 `NhentaiDownloadsScreenDestination`（另一套数据），没动。
+
+`DrawerDownloadsEntryTest` 4 条钉住入口本身：
+
+- 四个站点（E / 哔 / hitomi / 绅士漫画）都有共用下载入口；
+- nhentai 仍用自己的那个，且**没有**混进共用入口；
+- 哔咔的「收藏」随登录态出现/消失，但「下载」**不依赖登录**（没登录也能看自己下过什么）；
+- 每个站点的「设置」始终在最后。
+
+设备实录（5556）：哔站抽屉「最新/热门/分类/**下载**/收藏/设置」→ 点下载 → 两张 picacg 卡片
+`1 話 · 12P`；hitomi 抽屉「hitomi/热门/**下载**/设置」；绅士漫画抽屉「绅士漫画/**下载**/设置」。
+截图 `qa-evidence/picacg-ui/41-picacg-drawer-downloads.png`。
+
+顺带记一条代价：为了让单测能直接调 `navItemsOf`，把 `navItemsOf` 和 `DrawerEntry`
+从 `private` 放到 `internal`（同模块可见，不进公开 API）。比再写一份「抽屉项清单」当测试替身更稳——
+两份清单迟早漂。

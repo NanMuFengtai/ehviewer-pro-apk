@@ -56,6 +56,20 @@ internal object PicacgEndpoints {
 
     fun comic(id: String): String = "comics/${percentEncode(id)}"
 
+    /**
+     * 网络收藏的加入 / 移出。
+     *
+     * 哔咔没有「夹子」概念，一对一的开关：`POST comics/<id>/favorite` 加入、
+     * `POST comics/<id>/unfavorite` 取消，**同一个 id 再收藏一次是幂等的**。
+     * 路径写法照 PicaComic 的 `picacg_network`；真机没账号时由假 HTTP 单测钉住。
+     */
+    fun favorite(id: String): String = "comics/${percentEncode(id)}/favorite"
+
+    fun unfavorite(id: String): String = "comics/${percentEncode(id)}/unfavorite"
+
+    /** 我的网络收藏列表（分页）。 */
+    fun favorites(page: Int, sort: String = DEFAULT_SORT): String = "users/favorites?page=$page&s=${percentEncode(sort)}"
+
     fun eps(id: String, page: Int): String = "comics/${percentEncode(id)}/eps?page=$page"
 
     /** 某一话的页表；[order] 从 1 开始（阅读顺序，第一话是 1）。 */

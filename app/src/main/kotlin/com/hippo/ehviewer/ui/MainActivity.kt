@@ -147,6 +147,7 @@ import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.download.DownloadService
 import com.hippo.ehviewer.download.downloadLocation
 import com.hippo.ehviewer.nhentai.NhentaiApi
+import com.hippo.ehviewer.picacg.PicacgRepository
 import com.hippo.ehviewer.ui.destinations.DownloadScreenDestination
 import com.hippo.ehviewer.ui.destinations.DownloadsScreenDestination
 import com.hippo.ehviewer.ui.destinations.FavouritesScreenDestination
@@ -180,6 +181,7 @@ import com.hippo.ehviewer.ui.screen.htmanga.HtmangaListArgs
 import com.hippo.ehviewer.ui.screen.navWithUrl
 import com.hippo.ehviewer.ui.screen.nhentai.NhentaiListArgs
 import com.hippo.ehviewer.ui.screen.picacg.PICACG_MODE_CATEGORY
+import com.hippo.ehviewer.ui.screen.picacg.PICACG_MODE_FAVORITES
 import com.hippo.ehviewer.ui.screen.picacg.PICACG_MODE_LATEST
 import com.hippo.ehviewer.ui.screen.picacg.PICACG_MODE_POPULAR
 import com.hippo.ehviewer.ui.screen.picacg.PicacgListArgs
@@ -212,7 +214,7 @@ import moe.tarsin.coroutines.runSuspendCatching
 import splitties.systemservices.clipboardManager
 import splitties.systemservices.connectivityManager
 
-private data class DrawerEntry(
+internal data class DrawerEntry(
     val direction: Direction,
     val label: Int,
     val icon: ImageVector,
@@ -269,15 +271,37 @@ private val hitomiNavItems = arrayOf(
         R.string.hitomi_popular,
         Icons.Default.Whatshot,
     ),
+    DrawerEntry(DownloadsScreenDestination, R.string.downloads, Icons.Default.Download),
     DrawerEntry(SettingsScreenDestination, R.string.settings, Icons.Default.Settings),
 )
 
 private val htmangaNavItems = arrayOf(
     DrawerEntry(HtmangaListScreenDestination(HtmangaListArgs()), R.string.htmanga_site, Icons.Default.Home),
+    DrawerEntry(DownloadsScreenDestination, R.string.downloads, Icons.Default.Download),
     DrawerEntry(SettingsScreenDestination, R.string.settings, Icons.Default.Settings),
 )
 
-private val picacgNavItems = arrayOf(
+/**
+ * 哔咔抽屉入口。
+ *
+ * 「收藏」只在已登录（或内测假数据）时出现：没登录点进去只能看到一句「去登录」，
+ * 不如不显示——但收藏本身是登录后才有的能力，隐藏比置灰更诚实。
+ */
+private fun picacgNavItems(signedIn: Boolean): Array<DrawerEntry> = buildList {
+    addAll(picacgBaseNavItems)
+    if (signedIn) {
+        add(
+            DrawerEntry(
+                PicacgListScreenDestination(PicacgListArgs(PICACG_MODE_FAVORITES)),
+                R.string.picacg_favorites,
+                Icons.Default.Favorite,
+            ),
+        )
+    }
+    add(DrawerEntry(SettingsScreenDestination, R.string.settings, Icons.Default.Settings))
+}.toTypedArray()
+
+private val picacgBaseNavItems = arrayOf(
     DrawerEntry(
         PicacgListScreenDestination(PicacgListArgs(PICACG_MODE_LATEST)),
         R.string.picacg_site,
@@ -293,15 +317,16 @@ private val picacgNavItems = arrayOf(
         R.string.picacg_category,
         Icons.AutoMirrored.Default.Label,
     ),
-    DrawerEntry(SettingsScreenDestination, R.string.settings, Icons.Default.Settings),
+    DrawerEntry(DownloadsScreenDestination, R.string.downloads, Icons.Default.Download),
 )
 
-private fun navItemsOf(site: Int) = when {
+// internal：抽屉入口该不该有「下载」由单测直接钉（别靠手点）。
+internal fun navItemsOf(site: Int, picacgSignedIn: Boolean = true) = when {
     Sites.isNhentai(site) -> nhentaiNavItems
     Sites.isJm(site) -> jmNavItems
     Sites.isHitomi(site) -> hitomiNavItems
     Sites.isHtmanga(site) -> htmangaNavItems
-    Sites.isPicacg(site) -> picacgNavItems
+    Sites.isPicacg(site) -> picacgNavItems(picacgSignedIn)
     else -> ehNavItems
 }
 
@@ -310,7 +335,7 @@ private fun defaultDirectionOf(site: Int, launchPage: Int): Direction = when {
     Sites.isJm(site) -> jmNavItems[0].direction
     Sites.isHitomi(site) -> hitomiNavItems[0].direction
     Sites.isHtmanga(site) -> htmangaNavItems[0].direction
-    Sites.isPicacg(site) -> picacgNavItems[0].direction
+    Sites.isPicacg(site) -> picacgNavItems(true)[0].direction
     else -> ehNavItems[launchPage.coerceIn(0, ehNavItems.size - 1)].direction
 }
 
@@ -615,7 +640,7 @@ class MainActivity : AppCompatActivity() {
                                                     switchSiteJob = scope.launch {
                                                         delay(SITE_SWITCH_ANIMATION_MS)
                                                         Settings.contentSource.value = target
-                                                        navigator.navigate(navItemsOf(target)[0].direction)
+                                                        navigator.navigate(navItemsOf(target, PicacgRepository.signedIn())[0].direction)
                                                         // 给抽屉里的导航项留一点切换时间，再整块收起
                                                         delay(240)
                                                         navDrawerState.close()
@@ -628,7 +653,7 @@ class MainActivity : AppCompatActivity() {
                                         )
                                         // 直接按视觉站点渲染：不做交叉淡化，避免新旧两组列表半透明叠在一起发白
                                         Column {
-                                            navItemsOf(visualSite).forEach { entry ->
+                                            navItemsOf(visualSite, PicacgRepository.signedIn()).forEach { entry ->
                                                 NavigationDrawerItem(
                                                     label = {
                                                         Text(text = stringResource(id = entry.label))

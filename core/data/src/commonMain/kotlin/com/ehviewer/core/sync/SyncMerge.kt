@@ -55,7 +55,8 @@ object SyncMerge {
         val live = LinkedHashMap<String, SyncOp>()
         val tombstones = LinkedHashMap<String, SyncOp>()
         val expired = LinkedHashMap<String, SyncOp>()
-        val conflicts = ArrayList<SyncConflict>()
+        // key = "$slot|$loserDev"：同一设备对同一 slot 的重复写入只留一条
+        val conflictsBySlotAndDev = LinkedHashMap<String, SyncConflict>()
         var maxSeq = 0L
 
         deduped.groupBy { it.slot }.forEach { (slot, group) ->
@@ -73,7 +74,11 @@ object SyncMerge {
             live[slot] = winner
             sorted.dropLast(1).forEach { loser ->
                 if (!loser.isDelete && loser.dev != winner.dev && loser.d != winner.d) {
-                    conflicts += SyncConflict(entity = winner.e, key = winner.k, winner = winner, loser = loser)
+                    // 同一台设备对同一个 slot 写过多次时只算一次分歧：内容一样，只是历史上被重推过
+                    // （2026-12-06 那轮 seq 抖动在日志里堆了十几条重复 op，界面上就变成「17 个冲突」，
+                    //  点了处理也只消掉其中一条）。按 (slot, loser.dev) 去重，留最新的那条。
+                    conflictsBySlotAndDev["$slot|${loser.dev}"] =
+                        SyncConflict(entity = winner.e, key = winner.k, winner = winner, loser = loser)
                 }
             }
         }
@@ -82,7 +87,7 @@ object SyncMerge {
             live = live,
             tombstones = tombstones,
             expiredTombstones = expired,
-            conflicts = conflicts.sortedWith(compareBy({ it.entity }, { it.key })),
+            conflicts = conflictsBySlotAndDev.values.sortedWith(compareBy({ it.entity }, { it.key })),
             maxSeq = maxSeq,
             appliedOps = deduped.size,
         )

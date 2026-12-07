@@ -250,12 +250,12 @@ fun SearchBarScreen(
                     },
                     leadingIcon = {
                         if (expanded) {
-                            IconButton(onClick = { hideSearchView() }, shapes = IconButtonDefaults.shapes()) {
+                            IconButton(onClick = { hideSearchView() }) {
                                 Icon(Icons.AutoMirrored.Default.ArrowBack, contentDescription = null)
                             }
                         } else {
                             val drawerState = LocalNavDrawerState.current
-                            IconButton(onClick = { scope.launch { drawerState.open() } }, shapes = IconButtonDefaults.shapes()) {
+                            IconButton(onClick = { scope.launch { drawerState.open() } }) {
                                 Icon(Icons.Default.Menu, contentDescription = null)
                             }
                         }
@@ -264,11 +264,11 @@ fun SearchBarScreen(
                         if (expanded) {
                             AnimatedContent(targetState = searchFieldState.text.isNotEmpty()) { hasText ->
                                 if (hasText) {
-                                    IconButton(onClick = { searchFieldState.clearText() }, shapes = IconButtonDefaults.shapes()) {
+                                    IconButton(onClick = { searchFieldState.clearText() }) {
                                         Icon(Icons.Default.Close, contentDescription = null)
                                     }
                                 } else {
-                                    IconButton(onClick = { navigate(ImageSearchScreenDestination) }, shapes = IconButtonDefaults.shapes()) {
+                                    IconButton(onClick = { navigate(ImageSearchScreenDestination) }) {
                                         Icon(Icons.Default.ImageSearch, contentDescription = null)
                                     }
                                 }
@@ -302,7 +302,7 @@ fun SearchBarScreen(
                             )
                         },
                         trailingContent = it.canDelete.ifTrueThen {
-                            IconButton(onClick = { deleteKeyword(it.keyword) }, shapes = IconButtonDefaults.shapes()) {
+                            IconButton(onClick = { deleteKeyword(it.keyword) }) {
                                 Icon(
                                     imageVector = Icons.Default.Close,
                                     contentDescription = null,

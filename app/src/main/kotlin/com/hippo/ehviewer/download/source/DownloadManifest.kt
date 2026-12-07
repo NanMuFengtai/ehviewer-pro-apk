@@ -1,5 +1,8 @@
 package com.hippo.ehviewer.download.source
 
+import com.ehviewer.core.download.DEFAULT_DOWNLOAD_EXT
+import com.ehviewer.core.download.extensionFromUrl
+import com.ehviewer.core.download.normalizeExtension
 import com.ehviewer.core.files.delete
 import com.ehviewer.core.files.exists
 import com.ehviewer.core.files.list
@@ -17,9 +20,18 @@ import okio.Path
 /** 下载目录里记一份页表，离线打开阅读器时不用联网。 */
 @Serializable
 data class DownloadManifest(
+    /** 清单格式版本；字段语义变了就加一，读不认识的版本就当没有清单。 */
+    val version: Int = DownloadManifests.CURRENT_VERSION,
     val site: String,
-    val gid: Long,
+    /** 站点自己的作品 id（picacg 是 24 位十六进制），统一用字符串。 */
+    val galleryId: String,
     val title: String,
+    /**
+     * 多话源这一话的 id（picacg 的 `"1".."n"`）；单话源为 null。
+     *
+     * v1 的可选字段：老文件没有就是 null，阅读器按目录名前缀兜底。
+     */
+    val chapterId: String? = null,
     val pages: List<ManifestPage>,
     /** 写这份清单的时间；htmanga 的 URL 按天有效，超过一天就别当网络地址用了。 */
     val savedAt: Long = 0,
@@ -42,7 +54,14 @@ data class ManifestPage(
 object DownloadManifests {
     const val FILE_NAME = "pages.json"
 
-    private val json = Json { ignoreUnknownKeys = true }
+    /** 当前清单版本，写进 `version` 字段；iOS 以后按同一个 schema 读写。 */
+    const val CURRENT_VERSION = 1
+
+    // encodeDefaults：version / savedAt 有默认值，不打开就不会写进文件，iOS 那边会读不到
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
 
     fun write(dir: Path, manifest: DownloadManifest) {
         runCatching {
@@ -55,7 +74,13 @@ object DownloadManifests {
         val file = dir / FILE_NAME
         if (!file.exists()) return null
         val text = file.openInputStream().use { it.readBytes().decodeToString() }
-        json.decodeFromString(DownloadManifest.serializer(), text)
+        parse(text)
+    }.getOrNull()
+
+    /** 解析清单文本；版本不认识返回 null（宁可回网络，也不要拿旧字段解释新文件）。 */
+    fun parse(text: String): DownloadManifest? = runCatching {
+        val manifest = json.decodeFromString(DownloadManifest.serializer(), text)
+        manifest.takeIf { it.version == CURRENT_VERSION }
     }.getOrNull()
 
     fun delete(dir: Path) {
@@ -78,7 +103,7 @@ object DownloadManifests {
 fun DownloadManifest.toDetail(source: SourceId): SourceGalleryDetail = SourceGalleryDetail(
     gallery = SourceGallery(
         source = source,
-        id = gid.toString(),
+        id = galleryId,
         title = title,
         pageCount = pages.size,
     ),

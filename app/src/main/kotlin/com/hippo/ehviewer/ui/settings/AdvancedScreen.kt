@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Process
 import android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS
 import android.provider.Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS
 import androidx.activity.result.PickVisualMediaRequest
@@ -28,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.core.net.toUri
 import com.ehviewer.core.files.delete
@@ -94,21 +96,22 @@ private fun dumplog(uri: Uri): Unit = with(ctx) {
 }
 
 context(ctx: Context)
-private suspend fun exportDatabase(uri: Uri) {
+private suspend fun exportDatabase(uri: Uri): Int {
     ctx.grantUriPermission(BuildConfig.APPLICATION_ID, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    EhDB.exportDB(uri.toOkioPath())
+    return EhDB.exportDB(uri.toOkioPath())
 }
 
 context(ctx: Context)
-private suspend fun importDatabase(uri: Uri) {
+private suspend fun importDatabase(uri: Uri): EhDB.ImportResult {
     ctx.grantUriPermission(BuildConfig.APPLICATION_ID, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    EhDB.importDB(uri.toOkioPath())
+    return EhDB.importDB(uri.toOkioPath())
 }
 
 @Destination<RootGraph>
 @Composable
 fun AnimatedVisibilityScope.AdvancedScreen(navigator: DestinationsNavigator) = Screen(navigator) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    val ctx = LocalContext.current
     fun launchSnackbar(message: String) = launch { snackbar(message) }
     Scaffold(
         topBar = {
@@ -242,8 +245,8 @@ fun AnimatedVisibilityScope.AdvancedScreen(navigator: DestinationsNavigator) = S
                 key = ReadableTime.getFilenamableTime() + ".db",
             ) { uri ->
                 uri?.let {
-                    runCatching {
-                        exportDatabase(uri)
+                    runCatching { exportDatabase(uri) }.onSuccess { version ->
+                        logcat("AdvancedScreen") { "exported schema v$version" }
                         launchSnackbar(string(R.string.settings_advanced_export_data_to, uri.displayPath))
                     }.onFailure {
                         logcat(it)
@@ -260,12 +263,39 @@ fun AnimatedVisibilityScope.AdvancedScreen(navigator: DestinationsNavigator) = S
                 key = "application/octet-stream",
             ) { uri ->
                 uri?.let {
-                    runCatching {
-                        importDatabase(uri)
-                        launchSnackbar(importSucceed)
+                    runCatching { importDatabase(uri) }.onSuccess { result ->
+                        // 导入是整库替换，库已经关了：提示一下然后重启进程，否则后面所有查询都会失败
+                        launchSnackbar("$importSucceed（schema v${result.schemaVersion}，共 ${result.rows} 行），正在重启…")
+                        delay(1_500)
+                        Process.killProcess(Process.myPid())
                     }.onFailure {
                         logcat(it)
-                        launchSnackbar(importFailed)
+                        // 版本太新、数据不完整这些原因要直接说给用户听，不能只说「读不了」
+                        launchSnackbar("$importFailed：${it.message}")
+                    }
+                }
+            }
+            // 迁移失败时把现场摆到用户面前：备份在私有目录里，SAF 选择器够不着，
+            // 所以先提供一个「导出成单文件」的入口，导出后再用上面的「导入数据」导回来。
+            EhDB.migrationFailure?.let { failure ->
+                LauncherPreference(
+                    title = "迁移失败：导出旧库备份",
+                    summary = "原因：${failure.message}\n导出后可用上面的「导入数据」把它导回来（数据不受影响，只是这次没能自动升级）",
+                    contract = ActivityResultContracts.CreateDocument("application/octet-stream"),
+                    key = "eh-recovered-${ReadableTime.getFilenamableTime()}.db",
+                ) { uri ->
+                    uri?.let {
+                        runCatching {
+                            val src = File(failure.backupDir, EhDB.RECOVERED_DB)
+                            check(src.isFile) { "备份目录里没有可导出的单文件副本（原库可能坏到无法整理）" }
+                            ctx.contentResolver.openOutputStream(it)?.use { out ->
+                                src.inputStream().use { input -> input.copyTo(out) }
+                            } ?: error("打不开导出目标")
+                            launchSnackbar("已导出旧库备份：${it.displayPath}")
+                        }.onFailure { e ->
+                            logcat(e)
+                            launchSnackbar("导出旧库失败：${e.message}")
+                        }
                     }
                 }
             }

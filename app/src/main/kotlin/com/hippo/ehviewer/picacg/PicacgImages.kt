@@ -2,6 +2,7 @@ package com.hippo.ehviewer.picacg
 
 import com.ehviewer.core.files.exists
 import com.ehviewer.core.source.SourceImage
+import com.ehviewer.core.source.picacg.PicacgFake
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
@@ -31,12 +32,20 @@ object PicacgImages {
 
     fun localPage(galleryId: String, chapter: String, index: Int, url: String): Path? = pageFile(galleryId, chapter, index, url).takeIf { it.exists() }
 
+    /** 只读缓存版的下载目录查找（openSource/save 不能挂起；进阅读器前已预热）。 */
+    fun localDownloaded(galleryId: String, chapter: String, index: Int): Path? = PicacgDownloads.storeOrNull(galleryId)?.page(chapter, index)
+
+    /** 下载目录优先（正式下载过），其次阅读缓存。阅读器只认这个。 */
+    suspend fun resolvePage(galleryId: String, chapter: String, index: Int, url: String): Path = PicacgDownloads.localPage(galleryId, chapter, index) ?: pageFile(galleryId, chapter, index, url)
+
     suspend fun ensure(galleryId: String, chapter: String, index: Int, image: SourceImage): Path = withContext(Dispatchers.IO) {
+        // 正式下载过：直接给下载目录里的文件，断网也能翻（签名/登录态都无所谓）
+        PicacgDownloads.localPage(galleryId, chapter, index)?.let { return@withContext it }
         val url = image.primaryUrl
         val target = pageFile(galleryId, chapter, index, url)
         if (target.exists()) return@withContext target
         val bytes = if (PicacgFake.isFakeImage(url)) {
-            PicacgFake.pagePng(url.removePrefix(PicacgFake.IMAGE_SCHEME))
+            PicacgFakeImages.pagePng(url.removePrefix(PicacgFake.IMAGE_SCHEME))
         } else {
             PicacgHttp.bytes(url, image.headers)
         }

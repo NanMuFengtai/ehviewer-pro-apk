@@ -82,7 +82,13 @@ object DownloadManager : CoroutineScope {
     // All download info list
     // 注意不要写成 `as MutableList`：空结果时 Kotlin 返回的是不可变的 EmptyList，
     // 强制转换会在这个 <clinit> 里抛 ClassCastException，新装/无下载任务时一启动就崩。
-    private val allInfoList = runAssertingNotMainThread { EhDB.getAllDownloadInfo().toMutableList() }
+    private val allInfoList = runAssertingNotMainThread {
+        EhDB.getAllDownloadInfo().toMutableList().also { list ->
+            // 这一读是「一次性抓取」，之后只在内存里增删。记一行条数，用来区分「库真的空」
+            // 和「抢在库就绪/迁移完成前抓到了空表」——后者会让下载页永远空着，重启也一样。
+            logcat { "clinit: loaded ${list.size} downloads on ${Thread.currentThread().name}" }
+        }
+    }
 
     val downloadInfoList: List<DownloadInfo>
         get() = allInfoList
@@ -520,6 +526,25 @@ object DownloadManager : CoroutineScope {
         }
     }
 
+    /**
+     * 下载目录被外部改动过（详情页删掉某一话）之后，把整本页数重算并推给界面。
+     *
+     * 走的是任务结束那一套：改 `info.pages` → 写库 → `notifyFlow` 通知。
+     * 卡片上的「xP」和「N 話」都跟着这次通知刷新，不再等下一次任务。
+     *
+     * 只剩 0 页的情况不走这里——调用方直接 `deleteDownload(..., deleteFiles = true)`
+     * 把整条记录撤掉（留一条 0P 的下载比「没下载过」更让人困惑）。
+     */
+    suspend fun refreshPageTotal(site: String, gid: Long) = command {
+        val info = mAllInfoMap[downloadKey(site, gid)] ?: return@command
+        val total = SourceDownloaders.pageTotalOf(site, info.gidText ?: gid.toString())
+        if (total <= 0 || total == info.pages) return@command
+        info.pages = total
+        persist { EhDB.updateGalleryPageCount(site, gid, total) }
+        saveStates(listOf(info))
+        mutableNotifyFlow.emit(info)
+    }
+
     /** @deprecated 只对 E 站正确；多站时传 DownloadInfo 列表。 */
     suspend fun deleteRangeDownload(gidList: LongArray) = deleteRangeDownload(
         gidList.distinct().mapNotNull { getDownloadInfo(SiteKey.EH, it) },
@@ -850,9 +875,14 @@ object DownloadManager : CoroutineScope {
             info.downloaded = downloaded
             info.total = total
             info.archiving = false
-            if (!failed && total > 0 && info.pages != total) {
-                info.pages = total
-                persist { EhDB.updateGalleryPageCount(info.site, info.gid, total) }
+            // 多话源分话下载时，这次任务的 total 只是那一话；卡片要按「整本已下页数」算，
+            // 否则下完第 1 话再下第 2 话，卡片还写着「2 話 · 12P」。整本页数由源自己注册
+            // （SourceDownloaders.pageTotalOf），这里不认识具体站点。
+            val bookTotal = SourceDownloaders.pageTotalOf(info.site, info.gidText ?: info.gid.toString())
+            val pagesAfter = maxOf(total, bookTotal)
+            if (!failed && pagesAfter > 0 && info.pages != pagesAfter) {
+                info.pages = pagesAfter
+                persist { EhDB.updateGalleryPageCount(info.site, info.gid, pagesAfter) }
             }
             info.legacy = total - finished
             info.state = if (failed) DownloadInfo.STATE_FAILED else DownloadInfo.STATE_FINISH

@@ -376,6 +376,11 @@ fun AnimatedVisibilityScope.DownloadScreen(navigator: DestinationsNavigator) = S
                 entryValueRes = com.hippo.ehviewer.R.array.export_conflict_entry_values,
                 state = Settings.exportConflictPolicy.asMutableState(),
             )
+            SwitchPreference(
+                title = "打包后删除源图",
+                summary = "只在 CBZ 生成并校验成功之后才删；导出失败或取消都不删。默认关。",
+                state = Settings.exportDeleteSource.asMutableState(),
+            )
             ExportHistorySection()
         }
     }

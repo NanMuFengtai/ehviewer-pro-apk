@@ -48,7 +48,6 @@ fun AnimatedVisibilityScope.UConfigScreen(navigator: DestinationsNavigator) = Sc
                             wvNavigator.loadUrl(APPLY_JS)
                             navigator.popBackStack()
                         },
-                        shapes = IconButtonDefaults.shapes(),
                     ) {
                         Icon(imageVector = Icons.Default.Check, contentDescription = null)
                     }

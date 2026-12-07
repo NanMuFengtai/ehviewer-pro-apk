@@ -10,7 +10,8 @@ on:
 jobs:
   hitomi-smoke:
     runs-on: macos-15
-    timeout-minutes: 60
+    # 51 条路由 + 编译约 95–105 分钟；60 分钟会把最后几条（双页/离线）截断，标成 cancelled
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
 
@@ -85,25 +86,60 @@ jobs:
           LOGPID=$!
           sleep 3
 
+          # ---- 进程存活判据 ----
+          # 旧的 `simctl spawn launchctl list | grep bundle` 会误报 PROCESS_GONE：
+          # 模拟器里的 App 不一定挂在 launchctl list 能列出的那个域下，同一个进程
+          # 截图都出来了还会被判成"已退出"（前几批每轮都要人工排除一次假阳性）。
+          # 现在改成：拿 `simctl launch` 返回的 PID，用 kill -0 探活。PID 是宿主机 PID，
+          # 进程还在就一定能探到；探不到才是真没了。
+          numeric() { printf '%s' "$1" | grep -qE '^[0-9]+$'; }
+          alive() { local pid="$1"; numeric "$pid" && kill -0 "$pid" 2>/dev/null; }
+          launch_route() {
+            local route="$1"
+            SIMCTL_CHILD_DSH_SMOKE_ROUTE="$route" SIMCTL_CHILD_DSH_DIAG=1 \
+              xcrun simctl launch "$UDID" moe.tarsin.ehviewer 2>/dev/null \
+              | sed -nE 's/^[^:]+: *([0-9]+).*$/\1/p' | tail -1
+          }
+          # 带额外环境变量启动（离线对照组用；env 在 simctl 之前，SIMCTL_CHILD_* 才会带进 App）
+          launch_route_with() {
+            local route="$1"; shift
+            env "$@" SIMCTL_CHILD_DSH_SMOKE_ROUTE="$route" SIMCTL_CHILD_DSH_DIAG=1 \
+              xcrun simctl launch "$UDID" moe.tarsin.ehviewer 2>/dev/null \
+              | sed -nE 's/^[^:]+: *([0-9]+).*$/\1/p' | tail -1
+          }
+          report_alive() {
+            local tag="$1" pid="$2"
+            local line
+            if ! numeric "$pid"; then
+              line="PROCESS_UNKNOWN($tag)  # simctl launch 没回 PID"
+            elif alive "$pid"; then
+              line="PROCESS_ALIVE($tag) pid=$pid"
+            else
+              line="PROCESS_GONE($tag) pid=$pid"
+            fi
+            echo "$line"
+            echo "$line" >> artifacts/process-status.txt
+          }
+
           shoot() {
             local route="$1" name="$2" wait_s="$3"
             echo "--- launch route=$route ---"
             xcrun simctl terminate "$UDID" moe.tarsin.ehviewer 2>/dev/null || true
             sleep 1
-            SIMCTL_CHILD_DSH_SMOKE_ROUTE="$route" SIMCTL_CHILD_DSH_DIAG=1 xcrun simctl launch "$UDID" moe.tarsin.ehviewer \
-              || echo "launch returned non-zero"
+            local pid
+            pid=$(launch_route "$route")
+            echo "pid=$pid"
             sleep "$wait_s"
-            if xcrun simctl spawn "$UDID" launchctl list 2>/dev/null | grep -q moe.tarsin.ehviewer; then
-              echo "PROCESS_ALIVE($route)"
-            else
-              echo "PROCESS_GONE($route)"
-            fi
+            report_alive "$route" "$pid"
             xcrun simctl io "$UDID" screenshot "artifacts/$name.png" || true
+            echo "shot $name $(stat -f%z "artifacts/$name.png" 2>/dev/null || echo 0) bytes"
             # 截图后再确认一次：渲染出来但随后崩溃的情况要能看出来
-            if xcrun simctl spawn "$UDID" launchctl list 2>/dev/null | grep -q moe.tarsin.ehviewer; then
-              echo "PROCESS_ALIVE_AFTER($route)"
-            else
-              echo "PROCESS_GONE_AFTER($route)"
+            if numeric "$pid"; then
+              if alive "$pid"; then
+                echo "PROCESS_ALIVE_AFTER($route)"
+              else
+                echo "PROCESS_GONE_AFTER($route)"
+              fi
             fi
           }
 
@@ -118,6 +154,85 @@ jobs:
           # 本地收藏：详情按钮「已收藏」+ 本地收藏页（按站点隔离）
           shoot hitomi-fav hitomi-fav 50
           shoot local-favs local-favs 45
+          # 删除后：详情按钮回「收藏」+ 收藏页空态
+          shoot hitomi-unfav hitomi-unfav 50
+          shoot local-favs-empty local-favs-empty 45
+          # 多源下载 M1：把 4383139（6 页）下到 Application Support，然后进阅读器
+          shoot download-hitomi download-hitomi 80
+          # M2：下载页（已完成态）、下载页（暂停态）、详情页下载区
+          shoot downloads-page downloads-page 60
+          shoot downloads-paused downloads-paused 50
+          shoot hitomi-dl-detail hitomi-dl-detail 55
+          # M4：导出 CBZ + 系统分享面板
+          shoot downloads-cbz downloads-cbz 90
+          # M5：多话章节跳转（构造两话各 3 页）：章节行 / 末页下一話 / 切第二话 / 双页末屏
+          shoot multi-chapter multi-chapter 60
+          shoot multi-chapter-end multi-chapter-end 55
+          shoot multi-chapter-2 multi-chapter-2 55
+          shoot multi-chapter-2page multi-chapter-2page 55
+          # picacg（哔咔）：走 core 的 PicacgFake，不需要账号。
+          # gate=未登录的登录闸门，list=列表 6 本，detail=2 話章节行，
+          # read/chapter=按话阅读（不串话），download=多话下载 + 本地章节行
+          shoot picacg-gate picacg-gate 45
+          shoot picacg-list picacg-list 55
+          shoot picacg-detail picacg-detail 55
+          shoot picacg-read picacg-read 55
+          shoot picacg-chapter picacg-chapter 55
+          shoot picacg-download picacg-download 120
+          # 401 → 重登一次 → 重放（假传输/假会话，不联网）；日志里 [smoke] 401-A/B/C
+          shoot picacg-401 picacg-401 45
+          # Keychain 读写自检（写入/读回/清空）
+          shoot picacg-keychain picacg-keychain 45
+          # E 站收藏夹：10 夹 / 当前夹 ✓ / 移出（假传输，不联网）
+          shoot eh-fav eh-fav 50
+          shoot eh-fav-guest eh-fav-guest 45
+          shoot eh-fav-nh eh-fav-nh 45
+          # RTL/LTR 自动点边缘：第二话首屏点有效翻页方向，应到 2/3 而不是跳话
+          shoot multi-chapter-2-rtl-tap multi-chapter-2-rtl-tap 60
+          shoot multi-chapter-2-ltr-tap multi-chapter-2-ltr-tap 60
+          # 下一话首屏预取：同一份构建、同一夹具，prefetch 开/关各一条，
+          # 判据是诊断日志里的 `[perf] page 0 ready +Nms prefetch=...`
+          shoot multi-chapter-prefetch multi-chapter-prefetch 70
+          shoot multi-chapter-noprefetch multi-chapter-noprefetch 70
+          # 预取完成后碰一下屏：日志应出现 clear reason=碰屏，且不切话
+          shoot multi-chapter-prefetch-tap multi-chapter-prefetch-tap 50
+          # 预取完成后退出阅读器：日志应出现 clear reason=退出阅读器
+          shoot multi-chapter-prefetch-exit multi-chapter-prefetch-exit 50
+          # 哔咔网络收藏：未登录置灰 / 列表空态 / 列表失败重试 / 列表 3 项
+          shoot picacg-fav-signedout picacg-fav-signedout 45
+          shoot picacg-fav-list-empty picacg-fav-list-empty 45
+          shoot picacg-fav-list-signedout picacg-fav-list-signedout 45
+          shoot picacg-fav-list picacg-fav-list 45
+
+          # 网络收藏的逐步证据：同一进程里连拍（菜单开 → 点加入 → 关菜单）
+          fav_seq() {
+            local route="$1"; shift
+            echo "--- launch route=$route (fav sequence) ---"
+            xcrun simctl terminate "$UDID" moe.tarsin.ehviewer 2>/dev/null || true
+            sleep 1
+            local pid
+            pid=$(launch_route "$route")
+            echo "pid=$pid"
+            while [ $# -gt 1 ]; do
+              local name="$1"; local at="$2"; shift 2
+              sleep "$at"
+              xcrun simctl io "$UDID" screenshot "artifacts/$name.png" || true
+              echo "shot $name $(stat -f%z "artifacts/$name.png" 2>/dev/null || echo 0) bytes"
+            done
+            report_alive "$route" "$pid"
+          }
+          fav_seq picacg-fav-add picacg-fav-menu 3 picacg-fav-added 2 picacg-fav-button 6
+          # 列表 3 项 → 自动进详情取消收藏 → 返回列表应为 2 项
+          fav_seq picacg-fav-refresh picacg-fav-refresh-before 3 picacg-fav-refresh-after 11
+
+          # 按话下载：只下第 2 话 → 再下第 1 话 → 删第 2 话 → 单话本
+          shoot picacg-dl-ch2 picacg-dl-ch2 90
+          shoot picacg-dl-ch1 picacg-dl-ch1 90
+          shoot picacg-dl-del-ch2 picacg-dl-del-ch2 60
+          shoot picacg-single picacg-single 90
+          # 单话本的下载页与阅读器（承接上一条已下好的 01 话）
+          shoot picacg-single-dl picacg-single-dl 90
+          shoot picacg-single-read picacg-single-read 60
           # nhentai 详情 + 相关推荐（E 站在 runner 上不一定通，先只验 nhentai）
           shoot nh-related nh-related 45
           # hitomi 详情的相关推荐（core 的 relatedIds → 逐个取详情）
@@ -137,21 +252,36 @@ jobs:
           # 双页反向：屏内先读的页应该在右边（对比 hitomi-2page.png 的左右顺序）
           shoot hitomi-read-2page-rtl hitomi-2page-rtl 45
 
+          # 读本地 vs 对照组（M1 关键证据）：两条都用不可解析的探针 URL，
+          # 出图就只能是读了下载目录里的本地文件；对照组不许读本地，应该空白。
+          # 额外的 DSH_SMOKE_OFFLINE 只是保险 —— 实测它没能传进 App（诊断日志 [smoke] offline=false）
+          offline_shoot() {
+            local route="$1" name="$2" wait_s="$3"
+            echo "--- launch route=$route (probe urls) ---"
+            xcrun simctl terminate "$UDID" moe.tarsin.ehviewer 2>/dev/null || true
+            sleep 1
+            local pid
+            pid=$(launch_route_with "$route" SIMCTL_CHILD_DSH_SMOKE_OFFLINE=1)
+            echo "pid=$pid"
+            sleep "$wait_s"
+            report_alive "$route" "$pid"
+            xcrun simctl io "$UDID" screenshot "artifacts/$name.png" || true
+            echo "shot $name $(stat -f%z "artifacts/$name.png" 2>/dev/null || echo 0) bytes"
+          }
+          offline_shoot hitomi-read-local hitomi-read-local 45
+          offline_shoot hitomi-net-offline hitomi-net-offline 45
+
           # 自动翻页：间隔 3 秒，隔 8s / 18s 各截一张，页码应该往前走
           echo "--- launch route=hitomi-autoplay ---"
           xcrun simctl terminate "$UDID" moe.tarsin.ehviewer 2>/dev/null || true
           sleep 1
-          SIMCTL_CHILD_DSH_SMOKE_ROUTE=hitomi-autoplay SIMCTL_CHILD_DSH_DIAG=1 \
-            xcrun simctl launch "$UDID" moe.tarsin.ehviewer || echo "launch returned non-zero"
+          AUTOPLAY_PID=$(launch_route hitomi-autoplay)
+          echo "pid=$AUTOPLAY_PID"
           sleep 8
           xcrun simctl io "$UDID" screenshot "artifacts/hitomi-autoplay-1.png" || true
           sleep 10
           xcrun simctl io "$UDID" screenshot "artifacts/hitomi-autoplay-2.png" || true
-          if xcrun simctl spawn "$UDID" launchctl list 2>/dev/null | grep -q moe.tarsin.ehviewer; then
-            echo "PROCESS_ALIVE(hitomi-autoplay)"
-          else
-            echo "PROCESS_GONE(hitomi-autoplay)"
-          fi
+          report_alive hitomi-autoplay "$AUTOPLAY_PID"
 
           # App 自己写到 Documents 里的诊断日志（有 Kotlin 未捕获异常时会在这里）
           CONTAINER=$(xcrun simctl get_app_container "$UDID" moe.tarsin.ehviewer data 2>/dev/null || true)
@@ -160,10 +290,39 @@ jobs:
             cp "$CONTAINER/Documents/ios-diag.log" artifacts/ 2>/dev/null || true
             # App 自己的崩溃记录（iOSApp.swift 的异常处理器写的信号号）
             cp "$CONTAINER/Documents/crash.log" artifacts/ 2>/dev/null || true
+
+            # 多源下载 M1 的证据：Application Support 里的下载目录（不在 Documents 里，要单独拷出来）
+            # 注意：路径里有空格（"Application Support"），所有遍历都要 -print0 + read，别用 $(find)
+            SUPPORT="$CONTAINER/Library/Application Support/downloads"
+            echo "--- 下载目录 ---"
+            find "$SUPPORT" -type f -print0 2>/dev/null | while IFS= read -r -d '' f; do
+              echo "${f#$SUPPORT/} $(stat -f%z "$f" 2>/dev/null || echo 0) bytes"
+            done || true
+            echo "--- pages.json ---"
+            find "$SUPPORT" -name pages.json -print0 2>/dev/null | while IFS= read -r -d '' f; do
+              echo "== ${f#$SUPPORT/}"
+              head -c 800 "$f" || true
+              echo
+            done || true
+            echo "--- CBZ 文件 ---"
+            find "$SUPPORT" -name "*.cbz" -print0 2>/dev/null | while IFS= read -r -d '' f; do
+              echo "${f#$SUPPORT/} $(stat -f%z "$f" 2>/dev/null || echo 0) bytes"
+            done || true
+            echo "--- 备份排除标记 ---"
+            xattr -l "$SUPPORT" 2>/dev/null || echo "(没有 xattr 或不可读)"
+            mkdir -p artifacts/downloads
+            cp -R "$SUPPORT/." artifacts/downloads/ 2>/dev/null || true
+            ls -la artifacts/downloads 2>/dev/null || true
           fi
 
           kill "$LOGPID" 2>/dev/null || true
           sleep 1
+
+          echo "--- 进程判据小结（新判据：PID + kill -0）---"
+          echo "ALIVE=$(grep -c 'PROCESS_ALIVE(' artifacts/process-status.txt 2>/dev/null || true)"
+          echo "GONE=$(grep -c 'PROCESS_GONE(' artifacts/process-status.txt 2>/dev/null || true)"
+          echo "UNKNOWN=$(grep -c 'PROCESS_UNKNOWN(' artifacts/process-status.txt 2>/dev/null || true)"
+          cat artifacts/process-status.txt 2>/dev/null || true
 
           echo "--- 封面缓存统计 ---"
           grep -c "^\[cache\] MISS" artifacts/ios-diag.log 2>/dev/null || true

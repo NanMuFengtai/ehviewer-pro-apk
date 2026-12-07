@@ -26,6 +26,9 @@ interface Source {
      * [chapter] 只对「一本书多话」的源有意义（picacg、禁漫）：传 `SourceChapter.id` 取那一话的页；
      * 传 null 取默认话（一般是第 1 话）。没有章节概念的源忽略这个参数，`chapters` 也会是空列表——
      * 老调用方只传 id，行为不变。
+     *
+     * [includeRelated] 只影响「顺手多拿一份相关推荐」的源（现在是 picacg：每话一次 detail 会多打
+     * 一次 `/recommendation`）。批量下载逐话取页时传 `false`；不传等价于原来的行为。
      */
-    suspend fun detail(id: String, chapter: String? = null): SourceGalleryDetail
+    suspend fun detail(id: String, chapter: String? = null, includeRelated: Boolean = true): SourceGalleryDetail
 }

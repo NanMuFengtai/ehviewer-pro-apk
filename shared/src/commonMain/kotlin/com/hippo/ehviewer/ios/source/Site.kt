@@ -8,12 +8,14 @@ enum class Site(val label: String, val short: String, val accent: Color, val has
     EHENTAI("E站", "E", Color(0xFFE39A3B), true),
     NHENTAI("N站", "N", Color(0xFFE0678A), false),
     HITOMI("H站", "H", Color(0xFF4C9FD0), false),
+    /** 哔咔：唯一需要登录的 core 源，也是唯一「一本书多话」的源。 */
+    PICACG("哔咔", "哔", Color(0xFFF06292), false),
     JMCOMIC("禁漫", "禁", Color(0xFF7D6BD6), false),
     HTMANGA("绅漫", "漫", Color(0xFF2FA4A0), false),
 }
 
 /**
- * 站点 → 换源重搜里的源。禁漫不在这套映射里（它的搜索语法和捕获方式都不一样），
+ * 站点 → 换源重搜里的源。禁漫和哔咔不在这套映射里，
  * 返回 null 表示「这站不参与换源」，界面就不给入口。
  */
 fun Site.toResearchSource(): ResearchSource? = when (this) {
@@ -21,8 +23,19 @@ fun Site.toResearchSource(): ResearchSource? = when (this) {
     Site.NHENTAI -> ResearchSource.NHENTAI
     Site.HITOMI -> ResearchSource.HITOMI
     Site.HTMANGA -> ResearchSource.HTMANGA
+    // 哔咔也进了换源表（渔夫 43506e5 加进 core 的 ResearchSource）；禁漫仍未接
+    Site.PICACG -> ResearchSource.PICACG
     Site.JMCOMIC -> null
 }
+
+/** core 源里用字符串 id 的站（hitomi / 绅漫 / 哔咔）；E/N/禁 走各自的老实现。 */
+val Site.coreSourceId: com.ehviewer.core.source.SourceId?
+    get() = when (this) {
+        Site.HITOMI -> com.ehviewer.core.source.SourceId.HITOMI
+        Site.HTMANGA -> com.ehviewer.core.source.SourceId.HTMANGA
+        Site.PICACG -> com.ehviewer.core.source.SourceId.PICACG
+        Site.EHENTAI, Site.NHENTAI, Site.JMCOMIC -> null
+    }
 
 /** 列表里的一条，各站统一成同一个形状给 UI 用。 */
 data class ListEntry(

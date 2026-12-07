@@ -11,7 +11,7 @@ import com.ehviewer.core.source.SourceGallery
  * 非 E 站的本子不先落一行元数据，建下载任务/写进度都会抛 `SQLiteConstraintException`。
  *
  * 只写渲染列表和 CBZ 需要的字段，其余留空；等真正从网络刷新详情时再补。
- * gid 不是数字的源（比如假数据里的 `fake-recommend-N`）返回 null：这张表的主键是 Long，
+ * gid 不是数字的源（比如假数据里 24 位十六进制的 id）返回 null：这张表的主键是 Long，
  * 这类 id 目前接不了下载，调用方当「暂不支持」处理。
  */
 fun sourceGalleryEntity(site: String, gallery: SourceGallery, pages: Int = 0): GalleryEntity? {

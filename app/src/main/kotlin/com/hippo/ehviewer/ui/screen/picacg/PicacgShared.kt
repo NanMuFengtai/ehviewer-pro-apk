@@ -12,7 +12,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import coil3.compose.AsyncImage
 import com.ehviewer.core.source.SourceImage
-import com.hippo.ehviewer.picacg.PicacgFake
+import com.ehviewer.core.source.picacg.PicacgFake
+import com.hippo.ehviewer.picacg.PicacgFakeImages
 import com.hippo.ehviewer.picacg.PicacgRepository
 
 /**
@@ -32,7 +33,7 @@ fun PicacgImage(
         if (url != null) {
             if (PicacgRepository.fakeMode() && PicacgFake.isFakeImage(url)) {
                 val bitmap = remember(url) {
-                    PicacgFake.coverBitmap(url.removePrefix(PicacgFake.IMAGE_SCHEME)).asImageBitmap()
+                    PicacgFakeImages.coverBitmap(url.removePrefix(PicacgFake.IMAGE_SCHEME)).asImageBitmap()
                 }
                 Image(
                     bitmap = bitmap,

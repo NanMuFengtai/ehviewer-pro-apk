@@ -21,6 +21,7 @@ internal class ResearchSourcesTest {
         assertEquals(SiteKey.NHENTAI, ResearchSource.NHENTAI.siteKey)
         assertEquals(SiteKey.HITOMI, ResearchSource.HITOMI.siteKey)
         assertEquals(SiteKey.HTMANGA, ResearchSource.HTMANGA.siteKey)
+        assertEquals(SiteKey.PICACG, ResearchSource.PICACG.siteKey)
         assertEquals(ResearchSource.entries.size, ResearchSource.entries.map { it.siteKey }.toSet().size)
     }
 
@@ -55,6 +56,16 @@ internal class ResearchSourcesTest {
         assertEquals(
             UnsupportedCode.LANGUAGE_FILTER,
             QueryMapping.map("language:chinese", ResearchSource.HTMANGA, ResearchSource.EH).unsupported?.code,
+        )
+
+        // 哔咔：命名空间降级 + 语言过滤不支持（第五个 chip）
+        val picacg = QueryMapping.map("female:巨乳", ResearchSource.PICACG, ResearchSource.EH)
+        assertEquals("巨乳", picacg.text)
+        assertEquals(1, picacg.notices.size)
+        assertEquals("哔咔", ResearchSource.PICACG.displayName)
+        assertEquals(
+            UnsupportedCode.LANGUAGE_FILTER,
+            QueryMapping.map("language:chinese", ResearchSource.PICACG, ResearchSource.EH).unsupported?.code,
         )
 
         // 编号换源：不支持，且文案里点名来源站

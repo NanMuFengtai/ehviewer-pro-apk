@@ -7,6 +7,7 @@ import com.ehviewer.core.model.GalleryDetail
 import com.ehviewer.core.model.GalleryInfo
 import com.ehviewer.core.model.GalleryTag
 import com.ehviewer.core.model.PowerStatus
+import com.ehviewer.core.model.SiteKey
 import com.ehviewer.core.model.TagNamespace
 import com.ehviewer.core.model.TagNamespace.Artist
 import com.ehviewer.core.model.TagNamespace.Character
@@ -89,7 +90,9 @@ fun GalleryInfo.getComicInfo(): ComicInfo {
         writer = groups.ifEmpty { null },
         penciller = artists.ifEmpty { null },
         genre = otherTags.ifEmpty { null },
-        web = EhUrl.getGalleryDetailUrl(gid, token),
+        // Web 只对 E 站有意义：hitomi / 绅漫 / picacg 的详情地址格式各不一样，
+        // 写一个 e-hentai 的链接进去等于在 CBZ 里留一条错信息，还不如不写。
+        web = if (site == SiteKey.EH) EhUrl.getGalleryDetailUrl(gid, token) else null,
         pageCount = pages,
         languageISO = simpleLanguage?.lowercase(),
         characters = characters.ifEmpty { null },

@@ -10,6 +10,6 @@ import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 
 @Composable
 context(navigator: DestinationsNavigator)
-fun NavigationIcon() = IconButton(onClick = { navigator.popBackStack() }, shapes = IconButtonDefaults.shapes()) {
+fun NavigationIcon() = IconButton(onClick = { navigator.popBackStack() }) {
     Icon(imageVector = Icons.AutoMirrored.Default.ArrowBack, contentDescription = null)
 }

@@ -35,7 +35,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ehviewer.core.reader.AutoPageController
+import com.ehviewer.core.reader.PrefetchDecision
+import com.ehviewer.core.reader.PrefetchSkip
 import com.ehviewer.core.reader.TwoPagePager
+import com.ehviewer.core.reader.decideNextChapterPrefetch
+import com.hippo.ehviewer.ios.download.DownloadStore
+import com.hippo.ehviewer.ios.net.IosLog
 import com.hippo.ehviewer.ios.source.ReadProgress
 import com.hippo.ehviewer.ios.source.Site
 import kotlinx.coroutines.delay
@@ -57,10 +62,59 @@ fun ReaderScreen(
     site: Site,
     galleryId: Long,
     title: String,
-    pages: List<PageRef>,
+    pageRefs: List<PageRef>,
     onBack: () -> Unit,
+    /**
+     * 下载目录的键（字符串 gallery id）。
+     *
+     * 一般等于 `galleryId.toString()`；picacg 的 id 是 24 位十六进制、装不进 Long，
+     * 下载目录用的是完整字符串（`GID_TEXT`），所以阅读器得能分开「进度用的 Long」和
+     * 「找目录用的字符串」。别的源不传就是老行为。
+     */
+    galleryKey: String = galleryId.toString(),
+    /**
+     * 是否优先读下载目录里的本地文件（默认 true）。
+     *
+     * 只有冒烟的「离线对照组」会传 false：那一路故意不带本地路径、只能走网络，
+     * 用来证明断网时「能出图」确实是本地文件的功劳，而不是 Coil 缓存或别的兜底。
+     */
+    allowLocalFiles: Boolean = true,
+    /** 多话本：当前是第几话（0 基）。单话本传 0。 */
+    chapterIndex: Int = 0,
+    /** 多话本的章节名；单话本传空列表（底栏不显示章节行）。 */
+    chapterTitles: List<String> = emptyList(),
+    /** 点章节 chip / 「下一話」时回调；没传就是只读展示。 */
+    onSelectChapter: ((Int) -> Unit)? = null,
+    /**
+     * 冒烟专用：启动后模拟一次边缘轻点（`"left"` / `"right"`），走和手势**完全相同**的
+     * `resolveTapAction` + `turn`，用来验证 RTL 下有效翻页方向没被任何入口抢走。
+     * 正式包恒为 null。
+     */
+    smokeTap: String? = null,
+    /**
+     * 下一话首屏预取的开关。
+     *
+     * 正式包恒为 true；冒烟的「改前对照」路线传 false，这样同一份构建、同一个夹具里
+     * 能跑出「预取 / 不预取」两组耗时，不用跨构建比。
+     */
+    prefetchEnabled: Boolean = true,
+    /**
+     * 冒烟专用：停在末屏 N 毫秒后自动切下一话（正式包恒 null）。
+     *
+     * 走的是和底栏「下一話」完全相同的 `onSelectChapter`，不绕过切话逻辑。
+     */
+    smokeNextAfterMs: Long? = null,
+    /**
+     * 冒烟专用：进阅读器 N 毫秒后自动返回（正式包恒 null）。
+     *
+     * 用来验「退出阅读器放掉预取缓存」——走的是和返回按钮同一个 `onBack`。
+     */
+    smokeBackAfterMs: Long? = null,
     modifier: Modifier = Modifier,
 ) {
+    // 切话耗时观测：章节变了才重新起跑（判据见 NextChapterPrefetch.kt 的 ReaderPerf）
+    ReaderPerf.ensureChapter(chapterIndex)
+
     // ---------- 设置（改了立刻写回 Prefs） ----------
     var horizontal by remember { mutableStateOf(ReaderPrefs.horizontal) }
     var twoPage by remember { mutableStateOf(ReaderPrefs.twoPage) }
@@ -77,6 +131,19 @@ fun ReaderScreen(
     var hint by remember { mutableStateOf<String?>(null) }
 
     val vertical = !horizontal
+    // 本地优先：这本已经下载完就直接读盘（离线也能看），没下完的一页不改、照旧走网络
+    val pages = remember(pageRefs, site, galleryId, galleryKey, allowLocalFiles, chapterIndex) {
+        val local = if (allowLocalFiles) {
+            DownloadStore.chapterLocalPages(site, galleryKey, chapterIndex)
+        } else {
+            null
+        }
+        if (local == null || local.size != pageRefs.size) {
+            pageRefs
+        } else {
+            pageRefs.mapIndexed { index, ref -> ref.copy(localPath = local[index]) }
+        }
+    }
     // 纵向连续滚动不支持双页（和 Android 一致：退回单页）
     val twoPageActive = twoPage && !vertical
     val pager = remember(pages.size, twoPageActive, twoPageReversed) {
@@ -90,9 +157,11 @@ fun ReaderScreen(
 
     // ---------- 进度 ----------
     // key 和详情页的「續讀」共用 ReadProgress，别在两处各拼一遍字符串
-    val progressKey = ReadProgress.keyOf(site, galleryId)
+    // 多话本的进度按话分开：第 1 话读到第 3 页，不该让第 2 话也从第 3 页开始
+    val chapterKey = if (chapterTitles.size > 1) chapterIndex else null
+    val progressKey = ReadProgress.keyOf(site, galleryId, chapterKey)
     val startPage = remember(galleryId, pages.size) {
-        ReadProgress.resumePage(site, galleryId, pages.size) ?: 0
+        ReadProgress.resumePage(site, galleryId, pages.size, chapterKey) ?: 0
     }
     val pagerState = rememberPagerState(
         initialPage = pager?.pageToScreen(startPage) ?: startPage,
@@ -112,7 +181,7 @@ fun ReaderScreen(
         progressArmed = true
     }
     LaunchedEffect(shownPage, progressKey) {
-        if (progressArmed) ReadProgress.write(site, galleryId, shownPage)
+        if (progressArmed) ReadProgress.write(site, galleryId, shownPage, chapterKey)
     }
     // 退出时再落一次：LaunchedEffect 有可能赶不上销毁（用户直接点返回、或系统回收），
     // 所以这里用 rememberUpdatedState 抓最新页号，DisposableEffect 里补一刀。
@@ -121,7 +190,7 @@ fun ReaderScreen(
     DisposableEffect(Unit) {
         onDispose {
             // 还没 arm 就被关掉（刚进来就退出）时不要写，否则会把原进度覆盖成第 1 页
-            if (latestArmed) ReadProgress.write(site, galleryId, latestPage)
+            if (latestArmed) ReadProgress.write(site, galleryId, latestPage, chapterKey)
         }
     }
 
@@ -204,6 +273,9 @@ fun ReaderScreen(
 
     val gestureModifier = Modifier.pointerInput(tapPreset, tapInvert, vertical, twoPageActive) {
         detectTapGestures { offset ->
+            // 碰屏就放掉预取（和 Android 的 NextChapterPrefetchGate.onTouch 同语义）：
+            // 用户已经动手了，接着可能翻走或退出，别在后台占着内存
+            NextChapterPrefetch.clear("碰屏")
             val width = size.width.toFloat().takeIf { it > 0f } ?: return@detectTapGestures
             val height = size.height.toFloat().takeIf { it > 0f } ?: return@detectTapGestures
             val action = resolveTapAction(
@@ -230,6 +302,113 @@ fun ReaderScreen(
         }
     }
 
+    // 「下一話」的边界按**屏**算（双页一屏两页，末屏不等于末页）：和 Android 的 lastPagerIndex 同口径
+    val lastScreenIndex = if (vertical) {
+        (pages.size - 1).coerceAtLeast(0)
+    } else {
+        (screenCount - 1).coerceAtLeast(0)
+    }
+    val currentScreenIndex = if (vertical) listState.firstVisibleItemIndex else pagerState.currentPage
+    val atLastScreen = currentScreenIndex >= lastScreenIndex
+
+    // 冒烟：首屏模拟一次边缘轻点。和手势走同一条解析路径，不绕过 resolveTapAction，
+    // 所以「点下去没翻页/跳错话」这种问题能在这里复现出来。
+    LaunchedEffect(smokeTap) {
+        val edge = smokeTap ?: return@LaunchedEffect
+        delay(1_500)
+        // 真实手势的第一件事就是放掉预取，冒烟也照做，否则验出来的是「假点击」
+        NextChapterPrefetch.clear("碰屏")
+        IosLog.append("[smoke] smoke-tap edge=$edge")
+        val x = if (edge == "left") 0.05f else 0.95f
+        val action = resolveTapAction(
+            preset = tapPreset,
+            vertical = vertical,
+            x = x,
+            y = 0.5f,
+            invert = tapInvert,
+        )
+        when (action) {
+            TapAction.PREV -> turn(-1)
+            TapAction.NEXT -> turn(1)
+            TapAction.MENU -> barsVisible = !barsVisible
+            TapAction.NONE -> Unit
+        }
+        hint = "冒烟${edge}缘 → ${action.name}"
+    }
+    val hasNextChapter = atLastScreen && chapterIndex + 1 < chapterTitles.size && onSelectChapter != null
+    val chapterLabel = chapterTitles.getOrNull(chapterIndex)
+
+    // ---------- 切话：pager/list 回到新话第 1 页 ----------
+    // rememberPagerState 只在首次组合时用 initialPage；章节变了它还停在原来的屏号，
+    // 于是「末屏点下一話」会落到新话的末屏。这里自己对齐（Android 是靠重建 ReaderScreen）。
+    var lastChapter by remember { mutableStateOf(chapterIndex) }
+    LaunchedEffect(chapterIndex) {
+        if (lastChapter == chapterIndex) return@LaunchedEffect
+        lastChapter = chapterIndex
+        pagerState.scrollToPage(0)
+        listState.scrollToItem(0)
+        IosLog.append("[reader] switch chapter=${chapterIndex + 1} -> page 1")
+    }
+
+    // ---------- 下一话首屏预取 ----------
+    // 停在末屏（「下一話」出现）时，把下一话第一屏的本地文件读进来 + 解码，
+    // 切话后 LocalPageImage 直接取缓存。判据在 core，和 Android 同口径。
+    LaunchedEffect(chapterIndex, hasNextChapter, vertical, prefetchEnabled, twoPageActive) {
+        val firstScreenPages = if (twoPageActive) (pager?.pagesAt(0) ?: listOf(0)) else listOf(0)
+        val localPages = if (atLastScreen && onSelectChapter != null) {
+            runCatching { DownloadStore.chapterLocalPages(site, galleryKey, chapterIndex + 1) }.getOrNull()
+        } else {
+            null
+        }
+        val decision = decideNextChapterPrefetch(
+            atLastScreen = atLastScreen,
+            vertical = vertical,
+            enabled = prefetchEnabled && onSelectChapter != null,
+            chapterIndex = chapterIndex,
+            chapterCount = chapterTitles.size,
+            nextChapterLocal = localPages != null,
+            alreadyPrefetched = NextChapterPrefetch.isReadyFor(chapterIndex + 1),
+            firstScreenPages = firstScreenPages,
+        )
+        when (decision) {
+            is PrefetchDecision.Skip -> {
+                IosLog.append("[prefetch] skip reason=${decision.reason.label} chapter=${chapterIndex + 1}")
+                when (decision.reason) {
+                    // 翻走 / 离开末屏：这次预取作废，放掉
+                    PrefetchSkip.NOT_LAST_SCREEN -> NextChapterPrefetch.clear("离开末屏")
+                    PrefetchSkip.DISABLED -> NextChapterPrefetch.clear("预取已关")
+                    else -> Unit
+                }
+            }
+
+            is PrefetchDecision.Start -> NextChapterPrefetch.prefetch(
+                site = site,
+                galleryKey = galleryKey,
+                chapterIndex = decision.chapterIndex,
+                pageIndices = decision.pages,
+            )
+        }
+    }
+
+    // 冒烟：停在末屏 N 毫秒后自动切下一话，走和底栏「下一話」同一条回调
+    LaunchedEffect(smokeNextAfterMs, chapterIndex) {
+        val wait = smokeNextAfterMs ?: return@LaunchedEffect
+        delay(wait)
+        val next = chapterIndex + 1
+        if (next < chapterTitles.size) {
+            IosLog.append("[smoke] auto-next chapter=${chapterIndex + 1} -> ${next + 1}")
+            onSelectChapter?.invoke(next)
+        }
+    }
+
+    // 冒烟：N 毫秒后自动返回（走和返回按钮同一个 onBack）
+    LaunchedEffect(smokeBackAfterMs) {
+        val wait = smokeBackAfterMs ?: return@LaunchedEffect
+        delay(wait)
+        IosLog.append("[smoke] smoke-back from chapter=${chapterIndex + 1}")
+        onBack()
+    }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = Color(0xFF111111),
@@ -237,7 +416,12 @@ fun ReaderScreen(
             if (barsVisible) {
                 TopAppBar(
                     title = {
-                        Text("$title  (${pages.size})", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            if (chapterLabel != null) "$title · $chapterLabel  (${pages.size})"
+                            else "$title  (${pages.size})",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     },
                     navigationIcon = { TextButton(onClick = onBack) { Text("返回") } },
                 )
@@ -267,6 +451,14 @@ fun ReaderScreen(
                         if (autoPlaying) pauseAuto(showHint = true) else autoPlaying = true
                     },
                     onOpenSettings = { settingsOpen = true },
+                    chapterTitles = chapterTitles,
+                    currentChapter = chapterIndex,
+                    onSelectChapter = onSelectChapter,
+                    hasNextChapter = hasNextChapter,
+                    onNextChapter = {
+                        if (autoPlaying) pauseAuto(showHint = false)
+                        onSelectChapter?.invoke(chapterIndex + 1)
+                    },
                 )
             }
         },

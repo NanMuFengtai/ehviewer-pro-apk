@@ -105,7 +105,6 @@ fun AnimatedVisibilityScope.EhScreen(navigator: DestinationsNavigator) = Screen(
                                                 // Avoid double notify user since system have done that on Tiramisu above
                                                 if (!isAtLeastT) launchSnackBar(copiedToClipboard)
                                             },
-                                            shapes = IconButtonDefaults.shapes(),
                                         ) {
                                             Icon(imageVector = Icons.Default.ContentCopy, contentDescription = null)
                                         }

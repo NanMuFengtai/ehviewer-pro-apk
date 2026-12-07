@@ -38,6 +38,9 @@ object ExportReason {
     const val NO_DIRNAME = "没有下载目录记录"
     const val IO_READ = "读取失败"
     const val TARGET_WRITE = "写入目标失败"
+
+    /** 目标目录本身没了（被删/权限丢了）。和「写失败」分开：下一步是重选目录，不是重试。 */
+    const val TARGET_UNAVAILABLE = "导出目录不可用，请重新选择位置"
     const val NO_SPACE = "空间不足"
     const val CANCELLED = "已取消"
     const val SKIPPED_EXISTS = "目标已存在，按策略跳过"

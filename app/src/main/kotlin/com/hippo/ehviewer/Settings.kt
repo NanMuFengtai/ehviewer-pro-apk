@@ -103,6 +103,14 @@ object Settings : DataStorePreferences(null) {
     // 批量导出时同名文件的处理方式：0 跳过、1 覆盖、2 改名（默认，对用户最安全）
     val exportConflictPolicy = intPref("export_conflict_policy", 2)
 
+    /**
+     * 打包成功后删除源图。默认关。
+     *
+     * 只在 CBZ 生成**并校验通过**之后删；导出失败或用户取消都不删——
+     * 「删了结果 CBZ 是坏的」比「多占一份空间」糟得多。
+     */
+    val exportDeleteSource = boolPref("export_delete_source", false)
+
     val webDavUrl = stringPref("webdav_url", "")
 
     /** 远端根目录名，默认 ehviewer-pro */
@@ -132,6 +140,15 @@ object Settings : DataStorePreferences(null) {
 
     /** 已解决的冲突：`实体|站点:gid -> 当时赢家的 seq`，同一份分歧不再重复提示 */
     val webDavResolvedConflicts = stringOrNullPref("webdav_resolved_conflicts")
+
+    /**
+     * 本机日志里有还没推到远端的 op（冲突处理时追加的）。
+     * 立着的时候下一次同步先整份推本机日志，再拉取合并——推在拉之前，收口语义才成立。
+     */
+    val webDavOwnLogDirty = boolPref("webdav_own_log_dirty", false)
+
+    /** 上一次压实本机日志的时间；压实有 7 天冷却，别每轮同步都折腾一遍 */
+    val webDavLastCompactAt = longPref("webdav_last_compact_at", 0L)
 
     /** 绅士漫画（wnacg）的站点域名；空串用默认 www.wnacg.com，可填备用镜像。 */
     val htmangaBaseUrl = stringPref("htmanga_base_url", "")
@@ -273,6 +290,12 @@ object Settings : DataStorePreferences(null) {
 
     /** 自动翻页到最后一页后循环回第一页；默认停止。 */
     val autoPageLoop = boolPref("reader_auto_page_loop", false)
+
+    /**
+     * 读完一话自动进入下一话：翻到末屏后停两秒自动切（期间触摸取消）。
+     * 默认关——多话本的最后一屏常常还有内容，直接跳会打断阅读。
+     */
+    val autoNextChapter = boolPref("reader_auto_next_chapter", false)
     val orientationMode = intPref("pref_default_orientation_type_key", OrientationType.DEFAULT.prefValue)
     val showReaderSeekbar = boolPref("pref_show_reader_seekbar", true)
     val showPageNumber = boolPref("pref_show_page_number_key", true)

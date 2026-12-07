@@ -119,7 +119,6 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
                         EhDB.clearHistoryInfo()
                     }
                 },
-                shapes = IconButtonDefaults.shapes(),
             ) {
                 Icon(imageVector = Icons.Default.ClearAll, contentDescription = null)
             }

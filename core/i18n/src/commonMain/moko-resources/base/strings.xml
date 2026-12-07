@@ -594,6 +594,8 @@
     <string name="pref_reader_preview_first_summary">Show the low resolution preview right away; the full image replaces it once downloaded. Works on both E-Hentai and nhentai.</string>
     <string name="pref_reader_fast_mode">Fast mode</string>
     <string name="pref_reader_fast_mode_summary">Request the current page from both H@H and the original image host, whichever finishes first wins. Faster on slow nodes, at the cost of a little extra traffic.</string>
+    <string name="pref_reader_auto_next_chapter">Auto-advance to next chapter</string>
+    <string name="pref_reader_auto_next_chapter_summary">On the last screen of a chapter, wait two seconds and load the next chapter from its first page. Tapping the screen cancels it.</string>
     <string name="pref_show_reader_seekbar">Show page jumping seekbar</string>
     <string name="pref_double_tap_to_zoom">Double tap to zoom</string>
     <string name="pref_custom_brightness">Custom brightness</string>
@@ -721,6 +723,7 @@
     <string name="picacg_site">Latest (beta)</string>
     <string name="picacg_popular">Popular (beta)</string>
     <string name="picacg_category">Categories (beta)</string>
+    <string name="picacg_favorites">Favorites (beta)</string>
     <string name="nhentai_login">Sign in</string>
     <string name="nhentai_logout">Sign out</string>
     <string name="nhentai_favorites">Favorites</string>

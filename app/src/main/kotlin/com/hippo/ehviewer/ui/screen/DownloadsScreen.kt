@@ -121,12 +121,16 @@ import com.hippo.ehviewer.download.DownloadManager
 import com.hippo.ehviewer.download.DownloadService
 import com.hippo.ehviewer.download.DownloadsFilterMode
 import com.hippo.ehviewer.download.SortMode
+import com.hippo.ehviewer.download.initialDownloadLabel
+import com.hippo.ehviewer.download.sanitizeDownloadLabel
 import com.hippo.ehviewer.ui.DrawerHandle
 import com.hippo.ehviewer.ui.Screen
 import com.hippo.ehviewer.ui.confirmRemoveDownloadRange
 import com.hippo.ehviewer.ui.main.DownloadCard
 import com.hippo.ehviewer.ui.main.GalleryInfoGridItem
+import com.hippo.ehviewer.ui.navToDetail
 import com.hippo.ehviewer.ui.navToReader
+import com.hippo.ehviewer.ui.navToReaderChapter
 import com.hippo.ehviewer.ui.showMoveDownloadLabelList
 import com.hippo.ehviewer.ui.tools.DialogState
 import com.hippo.ehviewer.ui.tools.awaitConfirmationOrCancel
@@ -151,7 +155,11 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
     var sortMode by Settings.downloadSortMode.asMutableState()
     val filterMode by Settings.downloadFilterMode.collectAsState { DownloadsFilterMode.from(it) }
     val showProgress by Settings.showReadingProgress.collectAsState()
-    var filterState by rememberSerializable { mutableStateOf(DownloadsFilterState(filterMode, Settings.recentDownloadLabel.value)) }
+    // null 表示「用户没选过」，而冷启动时它是「没有标签/没有画师」那个桶，会一条都不显示；
+    // 首帧按「全部」处理，带标签的下载才看得见（restart 后也不会又空回去）。
+    var filterState by rememberSerializable {
+        mutableStateOf(DownloadsFilterState(filterMode, initialDownloadLabel(Settings.recentDownloadLabel.value)))
+    }
     var invalidateKey by rememberSaveable { mutableStateOf(false) }
     var isLoading by rememberSaveable { mutableStateOf(true) }
     var searchBarExpanded by rememberSaveable { mutableStateOf(false) }
@@ -285,6 +293,27 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
             DownloadManager.labelList.map { it.id!! to it.label }
         }
     }
+    // DataStore 里的标签名可能已经不在库里（删标签、换库、清了应用数据却留着设置）：
+    // 那个过滤条件会把整页写成空的，这里回落到「全部」并写回去，别让用户重启也看不到卡片。
+    LaunchedEffect(DownloadManager.isInitialized, labelList, artistList, filterState.label, filterMode) {
+        if (!DownloadManager.isInitialized) return@LaunchedEffect
+        // CUSTOM 比标签名，ARTIST 比画师名——用错一组会把用户的过滤条件误清掉。
+        // 可选值取内存里的数据（DownloadManager 初始化时已同步从库里读好），
+        // 这样「空」只可能表示库里真没有，不是「还没读到」。
+        val available = when (filterMode) {
+            DownloadsFilterMode.CUSTOM -> DownloadManager.labelList.map { it.label }
+            DownloadsFilterMode.ARTIST ->
+                DownloadManager.downloadInfoList
+                    .flatMap { info -> info.artistInfoList.map { it.artist } }
+                    .toSet()
+        }
+        val resolved = sanitizeDownloadLabel(filterState.label, available)
+        if (resolved != filterState.label) {
+            com.hippo.ehviewer.util.AppLog.w("DOWNLOADS", "label ${filterState.label} 已不在库里，回「全部」")
+            filterState = filterState.copy(label = resolved)
+            Settings.recentDownloadLabel.value = resolved
+        }
+    }
     val groupList = when (filterMode) {
         DownloadsFilterMode.CUSTOM -> labelList
         DownloadsFilterMode.ARTIST -> artistList
@@ -322,7 +351,6 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
                                 }
                             }
                         },
-                        shapes = IconButtonDefaults.shapes(),
                     ) {
                         Icon(
                             imageVector = Icons.Default.Save,
@@ -344,7 +372,6 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
                                 DownloadManager.addLabel(text)
                             }
                         },
-                        shapes = IconButtonDefaults.shapes(),
                     ) {
                         Icon(imageVector = Icons.Default.NewLabel, contentDescription = null)
                     }
@@ -374,7 +401,6 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
                                 }()
                             }
                         },
-                        shapes = IconButtonDefaults.shapes(),
                     ) {
                         Icon(imageVector = Icons.Default.Download, contentDescription = null)
                     }
@@ -395,7 +421,6 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
                             }()
                         }
                     },
-                    shapes = IconButtonDefaults.shapes(),
                 ) {
                     Icon(imageVector = Icons.Default.Settings, contentDescription = null)
                 }
@@ -514,13 +539,11 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
                                                 }
                                             }
                                         },
-                                        shapes = IconButtonDefaults.shapes(),
                                     ) {
                                         Icon(imageVector = Icons.Default.Edit, contentDescription = null)
                                     }
                                     IconButton(
                                         onClick = {},
-                                        shapes = IconButtonDefaults.shapes(),
                                         modifier = Modifier.draggableHandle(
                                             onDragStarted = {
                                                 hapticFeedback.performHapticFeedback(HapticFeedbackType.START)
@@ -593,7 +616,6 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
                             launch { runCatching { exportSelected(infoList.toList()) } }
                         }
                     },
-                    shapes = IconButtonDefaults.shapes(),
                 ) {
                     Icon(
                         imageVector = Icons.Default.Save,
@@ -601,11 +623,11 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
                     )
                 }
             }
-            IconButton(onClick = { gridView = !gridView }, shapes = IconButtonDefaults.shapes()) {
+            IconButton(onClick = { gridView = !gridView }) {
                 val icon = if (gridView) Icons.AutoMirrored.Default.ViewList else Icons.Default.GridView
                 Icon(imageVector = icon, contentDescription = null)
             }
-            IconButton(onClick = { expanded = !expanded }, shapes = IconButtonDefaults.shapes()) {
+            IconButton(onClick = { expanded = !expanded }) {
                 Icon(imageVector = Icons.Default.MoreVert, contentDescription = null)
             }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
@@ -696,7 +718,7 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
                     items(list, key = { it.gid }) { info ->
                         GalleryInfoGridItem(
                             onClick = ::onItemClick.partially1(info),
-                            onLongClick = { navigate(info.galleryInfo.asDst()) },
+                            onLongClick = { navToDetail(info.galleryInfo) },
                             info = info,
                             modifier = Modifier.thenIf(animateItems) { animateItem() },
                             showLanguage = false,
@@ -729,7 +751,7 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
                                     }
                                 },
                                 onThumbClick = {
-                                    navigate(info.galleryInfo.asDst())
+                                    navToDetail(info.galleryInfo)
                                 },
                                 onLongClick = {
                                     checkedInfoMap[info.gid] = info
@@ -741,6 +763,11 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
                                 info = info,
                                 selectMode = selectMode,
                                 showProgress = showProgress,
+                                onOpenChapter = { chapterId ->
+                                    // 多话本：章节表里点一话 → 直接进那一话第 1 页
+                                    launchIO { EhDB.putHistoryInfo(info) }
+                                    navToReaderChapter(info, chapterId)
+                                },
                                 modifier = Modifier.height(height),
                                 interactionSource = interactionSource,
                             )

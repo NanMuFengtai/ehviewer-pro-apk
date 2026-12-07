@@ -5,7 +5,10 @@
 外加一组控制端点，用来注入失败与慢响应：
 
     POST /__control   {"method": "PROPFIND", "times": 2, "status": 503,
-                       "retry_after": 2, "slow_ms": 800, "prefix": "d"}
+                       "retry_after": 2, "slow_ms": 800, "prefix": "d",
+                       "mtime_days_ago": 45,
+                       "redirect_method": "PUT", "redirect_times": 1,
+                       "redirect_location": "/ehviewer-pro/devices/a/ops.jsonl"}
     POST /__reset     清空文件与注入配置
     GET  /__health    200 表示服务活着
     GET  /__state     返回当前文件/目录清单（JSON）
@@ -41,6 +44,14 @@ CONTROL = {
     "retry_after": None,
     "slow_ms": 0,
     "prefix": "d",
+    # PROPFIND 里 Last-Modified 往前偏这么多天。用来测「超期设备可清理」：
+    # 服务是纯内存的，文件没有真实 mtime，不偏就永远显示「刚刚写过」。
+    "mtime_days_ago": 0,
+    # 302 注入：模拟 Nextcloud 的补斜杠、坚果云的 http→https。
+    # 只对指定方法生效，次数用完就恢复正常处理（客户端跟随后那次请求会走到这里）。
+    "redirect_method": None,
+    "redirect_times": 0,
+    "redirect_location": None,
 }
 COUNTS = {}     # method -> 已处理的请求数
 
@@ -81,6 +92,11 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---- 基础 ----
 
+    def send_error(self, code, message=None, explain=None):
+        """记录原始请求行：501（不认识的方法）这类不进 do_* 的响应只有这里能抓到现场。"""
+        log("ERR code=%s line=%r msg=%s" % (code, getattr(self, "requestline", ""), message))
+        super().send_error(code, message, explain)
+
     def log_message(self, fmt, *args):
         # 默认实现会往 stderr 打一行一行的访问日志，测试输出会被刷屏
         pass
@@ -118,7 +134,16 @@ class Handler(BaseHTTPRequestHandler):
         with STATE_LOCK:
             method = self.command
             COUNTS[method] = COUNTS.get(method, 0) + 1
+            log("%s %s" % (method, self.path))
             slow = CONTROL["slow_ms"]
+            redirect = (
+                CONTROL["redirect_method"] == method
+                and CONTROL["redirect_times"] > 0
+                and CONTROL["redirect_location"]
+            )
+            if redirect:
+                CONTROL["redirect_times"] -= 1
+                location = CONTROL["redirect_location"]
             fail = (
                 CONTROL["fail_method"] == method
                 and CONTROL["fail_times"] > 0
@@ -130,6 +155,14 @@ class Handler(BaseHTTPRequestHandler):
                 CONTROL["fail_times"] -= 1
         if slow:
             time.sleep(slow / 1000.0)
+        if redirect or fail:
+            # 必须先读掉请求体再回响应。不读的话，keep-alive 连接上残留的 body 会跟
+            # 下一个请求行粘在一起，服务端把 "bodyPUT /x" 当成方法名回 501——
+            # 设备上表现为「302 跟随之后所有请求都 501」，查了半天才发现是测试服务的锅。
+            self._read_body()
+        if redirect:
+            self._send(302, b"", {"Location": location})
+            return True
         if fail:
             headers = {}
             if retry_after is not None:
@@ -165,7 +198,18 @@ class Handler(BaseHTTPRequestHandler):
             body = self._read_body()
             payload = json.loads(body or b"{}")
             with STATE_LOCK:
-                for key in ("fail_method", "fail_times", "fail_status", "retry_after", "slow_ms", "prefix"):
+                for key in (
+                    "fail_method",
+                    "fail_times",
+                    "fail_status",
+                    "retry_after",
+                    "slow_ms",
+                    "prefix",
+                    "mtime_days_ago",
+                    "redirect_method",
+                    "redirect_times",
+                    "redirect_location",
+                ):
                     if key in payload:
                         CONTROL[key] = payload[key]
                 COUNTS.clear()
@@ -228,9 +272,10 @@ class Handler(BaseHTTPRequestHandler):
                 type_xml = "<{rt}/>".format(rt=resourcetype)
                 size_xml = "<{n}>{s}</{n}>".format(n=getcontentlength, s=size)
                 etag_xml = '<{n}>"{s}"</{n}>'.format(n=getetag, s=size)
-            modified = datetime.datetime.now(datetime.timezone.utc).strftime(
-                "%a, %d %b %Y %H:%M:%S GMT"
-            )
+            modified = (
+                datetime.datetime.now(datetime.timezone.utc)
+                - datetime.timedelta(days=CONTROL["mtime_days_ago"])
+            ).strftime("%a, %d %b %Y %H:%M:%S GMT")
             name = entry_path.rsplit("/", 1)[-1] or "/"
             chunks.append(
                 "<{resp}>"

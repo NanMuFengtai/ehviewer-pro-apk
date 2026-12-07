@@ -89,6 +89,14 @@ object PicacgHistory {
 
     fun progressOf(id: String, chapter: String): Int = mutableEntries.value.firstOrNull { it.key == "$id#$chapter" }?.lastPage ?: 0
 
+    /**
+     * 这本**最近读过**的是哪一话（按时间戳）。
+     *
+     * 详情页主按钮用它决定续读哪一话：原来固定进第一话，读到第 2 话再回详情会被送回去。
+     * 没有记录返回 null。
+     */
+    fun latestChapter(id: String): String? = mutableEntries.value.filter { it.id == id }.maxByOrNull { it.timestamp }?.chapter
+
     private fun loadLocked() {
         if (loaded) return
         loaded = true

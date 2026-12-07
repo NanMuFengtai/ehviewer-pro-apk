@@ -1,27 +1,7 @@
 package com.hippo.ehviewer.picacg
 
+import com.ehviewer.core.source.picacg.PicacgCredentialStore
 import com.hippo.ehviewer.Settings
-
-/**
- * picacg 的邮箱 + 密码存储。
- *
- * 抽成接口是为了让 [PicacgSession] 能在 JVM 单测里跑（AndroidKeyStore 在单测里不可用）。
- * 真实实现是 [AndroidPicacgCredentialStore]：密码 AES-GCM 加密后进 DataStore，
- * 密钥在 AndroidKeyStore 里、导不出来；换机/卸载会丢密钥，重新登一次即可。
- */
-interface PicacgCredentialStore {
-    suspend fun email(): String?
-
-    /** 返回明文密码，只给重登用，别往日志/UI 里递。 */
-    suspend fun password(): String?
-
-    suspend fun save(email: String, password: String)
-
-    suspend fun clear()
-
-    /** 存过完整的邮箱 + 密码（用来决定冷启动要不要自动恢复会话）。 */
-    suspend fun hasCredentials(): Boolean = !email().isNullOrBlank() && !password().isNullOrBlank()
-}
 
 /**
  * 正式实现：和 WebDAV 密码同一套做法（AES-GCM + AndroidKeyStore + base64 落 DataStore）。

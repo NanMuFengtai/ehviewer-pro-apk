@@ -2,6 +2,7 @@ package com.hippo.ehviewer.picacg
 
 import com.ehviewer.core.source.SourceHttp
 import com.ehviewer.core.source.SourceResponse
+import com.ehviewer.core.source.picacg.PicacgSession
 
 /**
  * 给 picacg 的请求加「401 → 重登一次 → 重放」。

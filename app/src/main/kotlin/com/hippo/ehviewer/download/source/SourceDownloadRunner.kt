@@ -1,6 +1,13 @@
 package com.hippo.ehviewer.download.source
 
 import com.ehviewer.core.database.model.DownloadInfo
+import com.ehviewer.core.download.ChapterLayout
+import com.ehviewer.core.download.DownloadPage
+import com.ehviewer.core.download.DownloadPlan
+import com.ehviewer.core.download.SourceDownloader
+import com.ehviewer.core.download.existingPages
+import com.ehviewer.core.download.extension
+import com.ehviewer.core.download.pendingPages
 import com.ehviewer.core.files.delete
 import com.ehviewer.core.files.exists
 import com.ehviewer.core.files.list
@@ -28,16 +35,21 @@ private const val TAG = "SourceDownload"
 /** 单页最多试几次（每次之间退避）。 */
 private const val PAGE_ATTEMPTS = 3
 
-/** 整本失败后再重新拉一次页表（gg.js 轮换、htmanga 签名过期都靠这一下）。 */
-private const val PAGE_LIST_REFRESH = 1
+/** 整本失败后再重新拉一次计划（gg.js 轮换、htmanga 签名过期都靠这一下）。 */
+private const val PLAN_REFRESH = 1
 
 /**
  * 非 E 站任务的执行体。
  *
  * 和 `SpiderQueen` 的分工：`SpiderQueen` 负责 E 站（H@H 节点、ptoken、原图兜底、racing），
- * 这里负责其它所有站（直链、需要请求头、可能按天签名的都算）。
+ * 这里负责其它所有站（直链、需要请求头、可能按天签名、可能多话的）。
  *
- * 回调沿用 [OnSpiderListener]，所以下载页、通知、限速统计都感知不到差别。
+ * 落盘布局：
+ * - 单话源（hitomi、绅士漫画）：`downloadLocation/<书名目录>/00000001.webp` + `pages.json`
+ * - 多话源（picacg）：`downloadLocation/<书名目录>/<话目录>/00000001.jpg`，每话一份 `pages.json`
+ *
+ * 回调沿用 [OnSpiderListener]，索引是**整本的全局页号**（各话串起来数），
+ * 所以下载页的「x/y」对多话本也是整本口径。
  */
 class SourceDownloadRunner(
     private val info: DownloadInfo,
@@ -47,8 +59,11 @@ class SourceDownloadRunner(
 ) {
     private var job: Job? = null
 
+    /** 站点自己的作品 id：picacg 的完整 id 在 GID_TEXT 里，其它源就是数字 gid。 */
+    private val galleryId: String get() = info.gidText ?: info.gid.toString()
+
     /**
-     * 开始下载。回调都在 [launch] 出来的协程里：
+     * 开始下载。回调都在 [start] 出来的协程里：
      * `onGetPages` → 每页 `onPageSuccess`/`onPageFailure` → （CBZ 时 `onArchiving`）→ `onFinish`。
      * 被 [stop] 取消时不发 `onFinish`：任务状态由 `DownloadManager` 自己结算成「未开始」。
      */
@@ -62,7 +77,7 @@ class SourceDownloadRunner(
             } catch (e: FatalException) {
                 listener.onFatal(e)
             } catch (e: Throwable) {
-                AppLog.w(TAG, "download ${info.site}:${info.gid} failed", e)
+                AppLog.w(TAG, "download ${info.site}:$galleryId failed", e)
                 listener.onFinish(0, 0, 0, failed = true)
             }
         }
@@ -73,32 +88,34 @@ class SourceDownloadRunner(
         job = null
     }
 
+    /** 给 `DownloadManager` 用：这个任务还在不在跑。 */
+    val isActive: Boolean get() = job?.isActive == true
+
     private suspend fun run() {
         val dirname = info.dirname ?: run {
-            AppLog.w(TAG, "no dirname for ${info.site}:${info.gid}")
+            AppLog.w(TAG, "no dirname for ${info.site}:$galleryId")
             listener.onFinish(0, 0, 0, failed = true)
             return
         }
-        val dir = downloadLocation / dirname
-        dir.mkdirs()
+        val root = downloadLocation / dirname
+        root.mkdirs()
 
-        var pages = downloader.pages(info.galleryInfo)
-        if (pages.isEmpty()) {
-            AppLog.w(TAG, "no pages for ${info.site}:${info.gid}")
+        var plan = downloader.plan(galleryId, null)
+        if (plan.chapters.isEmpty() || plan.totalPages == 0) {
+            AppLog.w(TAG, "no pages for ${info.site}:$galleryId")
             listener.onFinish(0, 0, 0, failed = true)
             return
         }
-        var total = pages.size
+        var total = plan.totalPages
         listener.onGetPages(total)
-        // 页表落一份到下载目录：断网重开阅读器时靠它，不用先联网拿详情
-        writeManifest(dir, pages)
+        writeManifests(root, plan)
 
         var finished = 0
         var downloaded = 0L
         var failed = false
 
-        // 断点：目录里已经有的页直接算完成，并把已下的字节先记进进度
-        var existing = scanExisting(dir, total)
+        // 断点：各话目录里已有的页直接算完成，并把已下的字节先记进进度
+        var existing = scanExisting(root, plan)
         existing.forEach { (index, size) ->
             finished++
             downloaded += size
@@ -110,52 +127,118 @@ class SourceDownloadRunner(
             val todo = pendingPages(total, existing.keys)
             if (todo.isEmpty()) break
             val failedNow = mutableListOf<Int>()
-            todo.forEach { index ->
+            todo.forEach { globalIndex ->
                 coroutineContext.ensureActive()
-                val page = pages[index]
-                val ok = downloadPage(index, page, dir, total) { size ->
+                val located = ChapterLayout.locate(plan, globalIndex) ?: return@forEach
+                val (chapterIndex, localIndex) = located
+                val chapter = plan.chapters[chapterIndex]
+                val page = chapter.pages[localIndex]
+                val dir = chapterDir(root, plan, chapterIndex)
+                val ok = downloadPage(dir, localIndex, page, globalIndex, total) { size ->
                     finished++
                     downloaded += size
-                    listener.onPageSuccess(index, finished, downloaded.toInt(), total)
+                    listener.onPageSuccess(globalIndex, finished, downloaded.toInt(), total)
                 }
-                if (!ok) failedNow += index
+                if (!ok) failedNow += globalIndex
             }
             if (failedNow.isEmpty()) break
-            if (refreshes >= PAGE_LIST_REFRESH) {
-                // 页表也重拉过了，还是失败：按失败收尾，已下的页留着给下次续
+            if (refreshes >= PLAN_REFRESH) {
+                // 计划也重拉过了，还是失败：按失败收尾，已下的页留着给下次续
                 failed = true
                 break
             }
             refreshes++
-            AppLog.i(TAG, "refetch page list for ${info.site}:${info.gid} after ${failedNow.size} failures")
-            pages = runCatching { downloader.pages(info.galleryInfo) }.getOrNull() ?: pages
-            total = pages.size
-            listener.onGetPages(total)
-            existing = scanExisting(dir, total)
-            // 重新扫一遍：把这一轮已经下成的页算进 finished
-            finished = existing.size
+            AppLog.i(TAG, "refetch plan for ${info.site}:$galleryId after ${failedNow.size} failures")
+            val fresh = runCatching { downloader.plan(galleryId, null) }.getOrNull()
+            if (fresh != null && fresh.chapters.isNotEmpty()) {
+                plan = fresh
+                total = plan.totalPages
+                listener.onGetPages(total)
+                writeManifests(root, plan)
+                existing = scanExisting(root, plan)
+                finished = existing.size
+            }
         }
 
-        val allDone = pendingPages(total, scanExisting(dir, total).keys).isEmpty()
+        val allDone = pendingPages(total, scanExisting(root, plan).keys).isEmpty()
         if (allDone && Settings.saveAsCbz.value) {
             listener.onArchiving()
-            val ok = runCatching {
-                SpiderDen(info.galleryInfo, dirname).archive(total, refreshMetadata = false)
-            }.onFailure { AppLog.w(TAG, "archive failed for ${info.site}:${info.gid}", it) }.getOrDefault(false)
-            if (!ok) failed = true
+            if (!archive(root, dirname, plan)) failed = true
         }
         listener.onFinish(finished.coerceAtMost(total), downloaded.toInt(), total, failed || !allDone)
     }
 
-    /** 下第 [index] 页，最多试 [PAGE_ATTEMPTS] 次；成功返回 true。 */
+    /**
+     * 打 CBZ。
+     *
+     * 单话源：整本一个包，落在书名目录里（和 E 站一致）。
+     * 多话源：**每话一个包**，落在各自的话目录里（同一个文件名 `<gid>.cbz` 在有话目录隔离，
+     * 不会互相覆盖）。整本打一个包要把各话目录都并进 SpiderDen 的 fileIndex，改动比收益大。
+     */
+    private suspend fun archive(root: Path, dirname: String, plan: DownloadPlan): Boolean {
+        val multi = ChapterLayout.isMulti(plan)
+        var ok = true
+        plan.chapters.forEachIndexed { index, chapter ->
+            if (chapter.pages.isEmpty()) return@forEachIndexed
+            val relative = if (multi) {
+                val sub = ChapterLayout.relativeDir(plan, index) ?: return@forEachIndexed
+                "$dirname/$sub"
+            } else {
+                dirname
+            }
+            val archived = runCatching {
+                SpiderDen(info.galleryInfo, relative).archive(chapter.pages.size, refreshMetadata = false)
+            }.onFailure {
+                AppLog.w(TAG, "archive failed for ${info.site}:$galleryId chapter $index", it)
+            }.getOrDefault(false)
+            if (!archived) ok = false
+        }
+        return ok
+    }
+
+    private fun chapterDir(root: Path, plan: DownloadPlan, index: Int): Path {
+        val sub = ChapterLayout.relativeDir(plan, index) ?: return root
+        return root / sub
+    }
+
+    /** 每话一份页表清单：断网重开阅读器时靠它，不用先联网拿详情。 */
+    private fun writeManifests(root: Path, plan: DownloadPlan) {
+        val multi = ChapterLayout.isMulti(plan)
+        plan.chapters.forEachIndexed { index, chapter ->
+            if (chapter.pages.isEmpty()) return@forEachIndexed
+            val dir = chapterDir(root, plan, index)
+            dir.mkdirs()
+            // 多话源用章节标题，单话源用书名
+            val title = if (multi) {
+                chapter.title?.takeIf { it.isNotBlank() } ?: info.title.orEmpty()
+            } else {
+                info.title.orEmpty()
+            }
+            DownloadManifests.write(
+                dir,
+                DownloadManifest(
+                    site = info.site,
+                    galleryId = galleryId,
+                    title = title,
+                    chapterId = chapter.id,
+                    pages = chapter.pages.map { ManifestPage(it.url, it.headers, it.ext) },
+                    savedAt = System.currentTimeMillis(),
+                ),
+            )
+        }
+    }
+
+    /** 下第 [globalIndex] 页（在 [dir] 里的 [localIndex] 号位），最多试 [PAGE_ATTEMPTS] 次。 */
     private suspend fun downloadPage(
-        index: Int,
-        page: DownloadPage,
         dir: Path,
+        localIndex: Int,
+        page: DownloadPage,
+        globalIndex: Int,
         total: Int,
         onDone: (Long) -> Unit,
     ): Boolean {
-        val target = dir / perFilename(index, page.extension())
+        dir.mkdirs()
+        val target = dir / perFilename(localIndex, page.extension())
         if (target.exists()) {
             onDone(target.metadataOrNull()?.size ?: 0L)
             return true
@@ -165,7 +248,7 @@ class SourceDownloadRunner(
         repeat(PAGE_ATTEMPTS) { attempt ->
             try {
                 val size = DownloadTransfer.toFile(page.url, page.headers, target) { totalBytes, done, read ->
-                    listener.onPageDownload(index, totalBytes, done, read)
+                    listener.onPageDownload(globalIndex, totalBytes, done, read)
                 }
                 NetStats.success(kind, page.url, size, startedAt)
                 onDone(size)
@@ -176,10 +259,10 @@ class SourceDownloadRunner(
                 throw e
             } catch (e: Throwable) {
                 val last = attempt == PAGE_ATTEMPTS - 1
-                AppLog.w(TAG, "page ${index + 1}/$total attempt ${attempt + 1} failed: ${e.message}")
+                AppLog.w(TAG, "page ${globalIndex + 1}/$total attempt ${attempt + 1} failed: ${e.message}")
                 if (last) {
                     NetStats.failure(kind, page.url, e.message ?: e.javaClass.simpleName, startedAt)
-                    listener.onPageFailure(index, e.message, 0, 0, total)
+                    listener.onPageFailure(globalIndex, e.message, 0, 0, total)
                     return false
                 }
                 delay(500L * (attempt + 1))
@@ -188,30 +271,23 @@ class SourceDownloadRunner(
         return false
     }
 
-    private fun writeManifest(dir: Path, pages: List<DownloadPage>) {
-        DownloadManifests.write(
-            dir,
-            DownloadManifest(
-                site = info.site,
-                gid = info.gid,
-                title = info.title.orEmpty(),
-                pages = pages.map { ManifestPage(it.url, it.headers, it.ext) },
-                savedAt = System.currentTimeMillis(),
-            ),
-        )
+    /** 全局页号 → 字节数；各话目录分别扫，页号加上该话的起始偏移。 */
+    private fun scanExisting(root: Path, plan: DownloadPlan): Map<Int, Long> {
+        var offset = 0
+        val result = LinkedHashMap<Int, Long>()
+        plan.chapters.forEachIndexed { index, chapter ->
+            val dir = chapterDir(root, plan, index)
+            val names = runCatching { dir.list().map { it.name } }.getOrDefault(emptyList())
+            val sizes = runCatching {
+                dir.list().associate { it.name to (it.metadataOrNull()?.size ?: 0L) }
+            }.getOrDefault(emptyMap())
+            existingPages(names, sizes, chapter.pages.size).forEach { (local, size) ->
+                result[offset + local] = size
+            }
+            offset += chapter.pages.size
+        }
+        return result
     }
-
-    /** 目录里已有的页：文件名 → 页号，值是字节数。 */
-    private fun scanExisting(dir: Path, total: Int): Map<Int, Long> {
-        val names = runCatching { dir.list().map { it.name } }.getOrDefault(emptyList())
-        val sizes = runCatching {
-            dir.list().associate { it.name to (it.metadataOrNull()?.size ?: 0L) }
-        }.getOrDefault(emptyMap())
-        return existingPages(names, sizes, total)
-    }
-
-    /** 给 `DownloadManager` 用：这个任务还在不在跑。 */
-    val isActive: Boolean get() = job?.isActive == true
 
     companion object {
         /** 各源的流量统计分类（诊断页里能分开看）。 */

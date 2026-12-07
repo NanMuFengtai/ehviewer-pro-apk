@@ -77,4 +77,40 @@ class LoggingSourceHttp(private val delegate: SourceHttp) : SourceHttp {
             throw t
         }
     }
+
+    /**
+     * POST：picacg 的登录/搜索。
+     *
+     * **不打印 body**——登录请求里是明文密码，搜索关键词也属于用户内容。
+     * 只记长度和状态码，够定位「发没发出去、被怎么回了」。
+     */
+    override suspend fun post(
+        url: String,
+        headers: Map<String, String>,
+        body: ByteArray,
+    ): SourceResponse {
+        val started = kotlin.time.TimeSource.Monotonic.markNow()
+        try {
+            val response = delegate.post(url, headers, body)
+            DiagLog.append(
+                "[http] POST ${response.status} ${response.body.size}B " +
+                    "${started.elapsedNow().inWholeMilliseconds}ms req=${body.size}B $url",
+            )
+            return response
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: SourceException) {
+            DiagLog.append(
+                "[http] POST ERR ${started.elapsedNow().inWholeMilliseconds}ms " +
+                    "${e::class.simpleName}: ${e.message} $url",
+            )
+            throw e
+        } catch (t: Throwable) {
+            DiagLog.append(
+                "[http] POST ERR ${started.elapsedNow().inWholeMilliseconds}ms " +
+                    "${t::class.simpleName}: ${t.message} $url",
+            )
+            throw t
+        }
+    }
 }
