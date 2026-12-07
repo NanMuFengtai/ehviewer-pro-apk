@@ -481,3 +481,40 @@ runner 整本失败后会重新 `plan()` 一次（PLAN_REFRESH），清早了那
 
 - 同一本同时点两个不同的话：只有最后一个选择生效（一本一任务）。
 - 删到一话不剩时整条记录撤掉，此时下载页就没有这本书了（不是显示 0 页）。
+
+---
+
+## 换源重搜接哔咔（2026-12-07，`feat/picacg-download`）
+
+研究页从四个 chip（E / N / H / 漫）变成五个，多的那个是「哔」。
+
+### 规则都在 core，app 只接一层
+
+`core/common/.../source/search/QueryMapping.kt`：
+
+| 输入 | 哔咔的处理 |
+|---|---|
+| `巨乳` | 原样直传 |
+| `female:巨乳` | 降级成裸词 `巨乳`，提示「哔咔不支持 female: 语法，已按关键词「巨乳」搜索」 |
+| `language:chinese` | **判不支持**：「哔咔没有 language: 过滤，换 E 或 H 试试」 |
+| `巨乳 -ahegao` | **判不支持**：「哔咔不支持 -排除，换 E 或 H 试试」 |
+| 纯数字编号（从别的源换过来） | 判不支持：编号只在原站有效 |
+
+「不支持」在**发请求之前**就返回，页面显示一句解释、不放空列表——不然用户会以为「哔咔没有这本」。
+
+app 侧只有三处：`ResearchSource.siteKey` 多一个分支、`open()` 跳 `PicacgDetailScreenDestination(name)`、
+卡片封面走现有的 `PicacgImage`（这样内测假数据 `fake-image:` 也出图）。列表本身调
+`PicacgRepository.source().list(SourceQuery(SEARCH, ...))`，和哔咔列表页同一个源、同一套解析。
+
+### 设备实录（5556，内测假数据）
+
+- 五个 chip：`E / N / H / 漫 / 哔`；
+- `female:a` → 哔：顶部「哔咔不支持 female: 语法，已按关键词「a」搜索」+ 假数据三本卡片（带「哔」角标）；
+- `language:chinese` → 哔：「哔咔没有 language: 过滤，换 E 或 H 试试」，没有列表；
+- 五站互切：nhentai / 绅士漫画 / 哔咔 各自显示自己的文案与标题（hitomi 原文直传，没有提示）。
+
+截图 `qa-evidence/picacg-ui/33-research-picacg-degrade.png`、`34-research-picacg-language.png`。
+
+### 注意
+
+哔咔搜索**必须登录**（没登录 401），页面会显示「去登录」那句；内测假数据模式下不需要账号。
