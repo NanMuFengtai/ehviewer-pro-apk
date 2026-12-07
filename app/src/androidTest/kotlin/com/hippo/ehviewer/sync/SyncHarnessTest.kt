@@ -179,6 +179,95 @@ class SyncHarnessTest {
     }
 
     /**
+     * 直连 WebDAV 做一次 PUT，把结果（成功/异常类型/文案）打出来。
+     *
+     * 兼容性验证用：重定向是否跟、方法是否保持、409/423/507 的文案对不对，
+     * 都能靠这一条 + 服务端的状态看明白，不用等一整轮同步。
+     *
+     * `-e path <相对路径>`，默认 `ehviewer-pro/probe.txt`。
+     */
+    @Test
+    fun davPut() = runBlocking<Unit> {
+        val path = argValue("path") ?: "ehviewer-pro/probe.txt"
+        val client = SyncClientFactory.create()
+        val started = System.currentTimeMillis()
+        val failure = runCatching { client.put(path, "dav-probe-${System.currentTimeMillis()}".encodeToByteArray()) }
+            .exceptionOrNull()
+        val elapsed = System.currentTimeMillis() - started
+        if (failure == null) {
+            Log.i(tag, "DAV-PUT ok path=$path elapsedMs=$elapsed")
+        } else {
+            val kind = (failure as? com.ehviewer.core.sync.DavException)?.kind?.name ?: failure::class.simpleName
+            Log.i(tag, "DAV-PUT fail path=$path kind=$kind elapsedMs=$elapsed msg=${failure.message}")
+        }
+    }
+
+    /** 读一个远端文件，验证重定向之后的读取路径。`-e path` */
+    @Test
+    fun davGet() = runBlocking<Unit> {
+        val path = argValue("path") ?: "ehviewer-pro/probe.txt"
+        val client = SyncClientFactory.create()
+        val result = runCatching { client.get(path).decodeToString() }
+        result.onSuccess { Log.i(tag, "DAV-GET ok path=$path bytes=${it.length} body=${it.take(40)}") }
+            .onFailure {
+                val kind = (it as? com.ehviewer.core.sync.DavException)?.kind?.name ?: it::class.simpleName
+                Log.i(tag, "DAV-GET fail path=$path kind=$kind msg=${it.message}")
+            }
+    }
+
+    /**
+     * 逐次打印「传输层收到什么、回了什么」的 PUT 探针。
+     *
+     * 普通 `davPut` 只能看到最终结果；重定向没跟上的时候，到底是 Location 没读到、
+     * 还是 resolve 算错了、还是重试把请求退回了原地址，只有把每次请求和响应打出来才分得清。
+     *
+     * `-e path <相对路径>`
+     */
+    @Test
+    fun davTracePut() = runBlocking<Unit> {
+        val path = argValue("path") ?: "trace.txt"
+        val inner = OkHttpDavTransport()
+        var index = 0
+        val recording = object : com.ehviewer.core.sync.DavTransport {
+            override suspend fun execute(request: com.ehviewer.core.sync.DavRequest): com.ehviewer.core.sync.DavResponse {
+                val n = index++
+                val started = System.currentTimeMillis()
+                val response = inner.execute(request)
+                Log.i(
+                    tag,
+                    "TRANSPORT #$n ${request.method} ${request.url} -> ${response.status} " +
+                        "loc=${response.header("Location")} bytes=${response.body.size} " +
+                        "elapsedMs=${System.currentTimeMillis() - started} " +
+                        "body=${response.body.take(120).toByteArray().decodeToString().replace("\n", " ")}",
+                )
+                return response
+            }
+        }
+        val client = com.ehviewer.core.sync.WebDavClient(
+            baseUrl = Settings.webDavUrl.value.orEmpty(),
+            transport = recording,
+        )
+        val failure = runCatching { client.put(path, "trace-body".encodeToByteArray()) }.exceptionOrNull()
+        Log.i(tag, "TRACE-PUT path=$path requests=$index result=${failure?.message ?: "ok"}")
+
+        // 对照组：完全绕开 Ktor，用 HttpURLConnection 发同样的 PUT。
+        // 如果它也能到服务端，说明问题在 Ktor 那一层；如果它也 501，说明是网络/服务端。
+        val base = Settings.webDavUrl.value.orEmpty().trimEnd('/')
+        val rawUrl = base + "/" + (argValue("rawpath") ?: path).trimStart('/')
+        runCatching {
+            val conn = java.net.URL(rawUrl).openConnection() as java.net.HttpURLConnection
+            conn.requestMethod = "PUT"
+            conn.doOutput = true
+            conn.setRequestProperty("Content-Type", "application/octet-stream")
+            conn.connectTimeout = 10_000
+            conn.readTimeout = 30_000
+            conn.outputStream.use { it.write("raw-body".encodeToByteArray()) }
+            Log.i(tag, "RAW-PUT url=$rawUrl status=${conn.responseCode} method=${conn.requestMethod}")
+            conn.disconnect()
+        }.onFailure { Log.i(tag, "RAW-PUT url=$rawUrl failed=${it::class.simpleName}: ${it.message}") }
+    }
+
+    /**
      * 处理一条冲突，等价于设置页点「保留本地/保留远端」。
      *
      * `-e keep local|remote -e slot "gallery|eh:900001"`，不给 slot 就取第一条。

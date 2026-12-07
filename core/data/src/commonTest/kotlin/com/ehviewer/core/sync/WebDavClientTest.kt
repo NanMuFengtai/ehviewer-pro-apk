@@ -3,7 +3,6 @@ package com.ehviewer.core.sync
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-import kotlin.test.fail
 import kotlinx.coroutines.test.runTest
 
 /** 假传输层：把「发了几次、每次什么方法/头」记下来，好断言重试行为。 */
@@ -211,10 +210,146 @@ class WebDavClientTest {
     }
 
     @Test
-    fun `POST 之类不支持的方法不会静默成功`() = runTest {
+    fun `405 有专门的错误类型和文案`() = runTest {
         val transport = FakeTransport { _, _ -> response(405) }
         val error = runCatching { client(transport).get("/a") }.exceptionOrNull()
-        if (error == null) fail("405 应该报错")
+        val dav = error as DavException
+        assertEquals(DavException.Kind.METHOD_NOT_ALLOWED, dav.kind)
+        assertTrue(dav.message.orEmpty().contains("不是 WebDAV"), "文案要指向「地址可能填错」：${dav.message}")
+    }
+
+    // ---- 兼容性：子路径、编码、重定向、状态码、认证 ----
+
+    @Test
+    fun `服务器地址带子路径时拼接不吃掉也不重复`() {
+        val transport = FakeTransport { _, _ -> response(200) }
+        val webDav = client(transport, baseUrl = "https://host/dav/user/files/eh")
+        assertEquals("https://host/dav/user/files/eh/devices/a.jsonl", webDav.urlOf("/devices/a.jsonl"))
+        assertEquals("https://host/dav/user/files/eh/devices/a.jsonl", webDav.urlOf("devices/a.jsonl"))
+        // 结尾多写了斜杠也不能拼出双斜杠
+        assertEquals(
+            "https://host/dav/user/files/eh/x",
+            client(transport, baseUrl = "https://host/dav/user/files/eh/").urlOf("x"),
+        )
+    }
+
+    @Test
+    fun `urlOf 对路径做百分号编码`() {
+        val transport = FakeTransport { _, _ -> response(200) }
+        val webDav = client(transport)
+        assertEquals(
+            "https://dav.example.com/ehviewer-pro/%E5%90%8C%E6%AD%A5/a%20b.jsonl",
+            webDav.urlOf("/同步/a b.jsonl"),
+        )
+        assertEquals(
+            "https://dav.example.com/ehviewer-pro/a%23b",
+            webDav.urlOf("a#b"),
+            "# 必须编码，否则请求路径被截断",
+        )
+        // 绝对地址原样透传（编码由调用方负责）
+        assertEquals("https://other/x%20y", webDav.urlOf("https://other/x%20y"))
+    }
+
+    @Test
+    fun `302 会跟随重定向`() = runTest {
+        val transport = FakeTransport { _, i ->
+            if (i == 0) response(302, headers = mapOf("Location" to "https://dav.example.com/mirror/x.jsonl")) else response(200, "ok")
+        }
+        val body = client(transport).get("devices/a/ops.jsonl").decodeToString()
+        assertEquals("ok", body)
+        assertEquals(2, transport.requests.size)
+        assertEquals("https://dav.example.com/mirror/x.jsonl", transport.requests[1].url)
+    }
+
+    @Test
+    fun `跟随重定向时方法和方法体都保持（PUT 不降级成 GET）`() = runTest {
+        val payload = "日志内容".encodeToByteArray()
+        val transport = FakeTransport { _, i ->
+            if (i == 0) response(301, headers = mapOf("Location" to "/mirror/ops.jsonl")) else response(201)
+        }
+        client(transport).put("devices/a/ops.jsonl", payload)
+        assertEquals(2, transport.requests.size)
+        assertEquals("PUT", transport.requests[0].method)
+        assertEquals("PUT", transport.requests[1].method, "301 之后必须还是 PUT")
+        assertTrue(payload.contentEquals(transport.requests[1].body), "请求体不能丢")
+        assertEquals("https://dav.example.com/mirror/ops.jsonl", transport.requests[1].url)
+    }
+
+    @Test
+    fun `相对 Location 会解析成绝对地址并去掉点段`() = runTest {
+        val transport = FakeTransport { _, i ->
+            if (i == 0) response(302, headers = mapOf("Location" to "../mirror/x.jsonl")) else response(200, "ok")
+        }
+        client(transport).get("devices/a/ops.jsonl")
+        // base: https://dav.example.com/ehviewer-pro/devices/a/ops.jsonl → 目录 .../devices/a/
+        // ../mirror/x.jsonl → .../devices/mirror/x.jsonl
+        assertEquals("https://dav.example.com/ehviewer-pro/devices/mirror/x.jsonl", transport.requests[1].url)
+    }
+
+    @Test
+    fun `重定向超过上限报明确错误`() = runTest {
+        val transport = FakeTransport { _, _ -> response(302, headers = mapOf("Location" to "/loop")) }
+        val error = runCatching { client(transport).get("a") }.exceptionOrNull()
+        val dav = error as DavException
+        assertEquals(DavException.Kind.PROTOCOL, dav.kind)
+        assertTrue(dav.message.orEmpty().contains("重定向"), "文案要说清是重定向循环：${dav.message}")
+    }
+
+    @Test
+    fun `没有 Location 的重定向不跟，原样返回`() = runTest {
+        val transport = FakeTransport { _, _ -> response(302) }
+        val error = runCatching { client(transport).get("a") }.exceptionOrNull()
         assertEquals(DavException.Kind.PROTOCOL, (error as DavException).kind)
+        assertEquals(1, transport.requests.size)
+    }
+
+    @Test
+    fun `409 与 423 与 507 各有自己的文案`() = runTest {
+        val cases = listOf(409 to "父目录", 423 to "锁定", 507 to "空间不足")
+        cases.forEach { (status, keyword) ->
+            val transport = FakeTransport { _, _ -> response(status) }
+            val error = runCatching { client(transport).get("a") }.exceptionOrNull()
+            val dav = error as DavException
+            assertTrue(dav.message.orEmpty().contains(keyword), "$status 的文案应含「$keyword」，实际：${dav.message}")
+        }
+    }
+
+    @Test
+    fun `409 抛 CONFLICT、423 抛 LOCKED、507 抛 INSUFFICIENT_STORAGE`() = runTest {
+        val expected = mapOf(
+            409 to DavException.Kind.CONFLICT,
+            423 to DavException.Kind.LOCKED,
+            507 to DavException.Kind.INSUFFICIENT_STORAGE,
+        )
+        expected.forEach { (status, kind) ->
+            val transport = FakeTransport { _, _ -> response(status) }
+            val error = runCatching { client(transport).get("a") }.exceptionOrNull()
+            assertEquals(kind, (error as DavException).kind, "HTTP $status")
+        }
+    }
+
+    @Test
+    fun `Basic 认证头`() = runTest {
+        val transport = FakeTransport { _, _ -> response(200, "ok") }
+        client(transport, credentials = DavCredentials("user", "pass")).get("a")
+        assertEquals("Basic dXNlcjpwYXNz", transport.requests[0].headers["Authorization"])
+    }
+
+    @Test
+    fun `Bearer 认证头且不混入 Basic`() = runTest {
+        val transport = FakeTransport { _, _ -> response(200, "ok") }
+        client(transport, credentials = DavCredentials("user", "pass", token = "tok-123")).get("a")
+        assertEquals("Bearer tok-123", transport.requests[0].headers["Authorization"], "有 token 就不该再带 Basic")
+    }
+
+    @Test
+    fun `凭据的 toString 不泄露密码和 token`() {
+        val basic = DavCredentials("user", "super-secret")
+        val bearer = DavCredentials(token = "tok-secret")
+        assertTrue(!basic.toString().contains("super-secret"), "toString 泄露了密码：$basic")
+        assertTrue(!bearer.toString().contains("tok-secret"), "toString 泄露了 token：$bearer")
+        assertTrue(basic.isPresent)
+        assertTrue(bearer.isPresent)
+        assertTrue(!DavCredentials().isPresent)
     }
 }
