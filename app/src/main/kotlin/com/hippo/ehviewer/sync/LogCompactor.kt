@@ -62,10 +62,26 @@ object LogCompactor {
             return@withContext null
         }
 
-        // 2. 临时文件 + 原子 rename
+        // 2. 写盘前再读一次：压实这段时间里外部进程可能追加过 op，
+        //    拿旧内容直接 rename 会把它抹掉（压实的整份写比 saveOps 的窗口更长）。
+        //    变了就按新全集重压一遍，并重新过赢家校验。
+        val latest = store.loadOps(deviceId)
+        val outgoing = if (latest.size == before.size) {
+            compacted
+        } else {
+            val fresh = SyncLogCompactor.compact(latest, limits)
+            if (!SyncLogCompactor.winnersPreserved(latest, fresh)) {
+                AppLog.e(TAG, "compact aborted: log grew during compaction and winners would move")
+                return@withContext null
+            }
+            AppLog.i(TAG, "compact: log grew ${before.size} -> ${latest.size} ops while compacting, recompacted")
+            fresh
+        }
+
+        // 3. 临时文件 + 原子 rename
         val tmp = File(file.parentFile, file.name + ".tmp")
         runCatching {
-            tmp.writeText(SyncCodec.encodeAll(compacted))
+            tmp.writeText(SyncCodec.encodeAll(outgoing))
             Files.move(
                 tmp.toPath(),
                 file.toPath(),
@@ -78,9 +94,9 @@ object LogCompactor {
             return@withContext null
         }
 
-        // 3. 读回来再校验一遍；不对就从 .bak 整份回滚
+        // 4. 读回来再校验一遍；不对就从 .bak 整份回滚
         val reRead = store.loadOps(deviceId)
-        if (!SyncLogCompactor.winnersPreserved(before, reRead)) {
+        if (!SyncLogCompactor.winnersPreserved(latest, reRead)) {
             runCatching {
                 file.delete()
                 backup.copyTo(file, overwrite = true)
@@ -89,15 +105,15 @@ object LogCompactor {
             return@withContext null
         }
 
-        // 4. 远端也瘦下去
+        // 5. 远端也瘦下去（推的是真正写下去的那份，不是最初算出来的那份）
         runCatching {
-            client.put(remotePath, SyncCodec.encodeAll(compacted).encodeToByteArray(), verify = true)
+            client.put(remotePath, SyncCodec.encodeAll(outgoing).encodeToByteArray(), verify = true)
         }.onFailure { AppLog.e(TAG, "compact: push own log failed: ${it.message}") }
 
         Settings.withMutableSnapshot { it[Settings.webDavLastCompactAt] = now }
 
         val afterBytes = file.length()
-        val message = "compact: ${before.size} -> ${compacted.size} ops, $beforeBytes -> $afterBytes bytes"
+        val message = "compact: ${before.size} -> ${outgoing.size} ops, $beforeBytes -> $afterBytes bytes"
         AppLog.i(TAG, message)
         message
     }

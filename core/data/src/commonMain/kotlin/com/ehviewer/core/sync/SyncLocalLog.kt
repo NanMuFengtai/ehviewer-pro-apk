@@ -49,6 +49,9 @@ class SyncLocalLog(private val store: SyncLogStore = InMemorySyncLogStore()) {
     suspend fun absorb(deviceId: String, ops: List<SyncOp>): Int {
         if (ops.isEmpty()) return 0
         val current = opsOf(deviceId)
+        // 先把盘上「本进程没见过」的收进来：absorb 之后是整份覆盖写，
+        // 不先对账的话，同步期间外部追加的 op 会被这一步抹掉。
+        adoptExternalOps(deviceId, current)
         val known = current.mapTo(mutableSetOf()) { Triple(it.slot, it.seq, it.dev) }
         val added = ops.filter { Triple(it.slot, it.seq, it.dev) !in known }
         if (added.isNotEmpty()) {
@@ -68,6 +71,27 @@ class SyncLocalLog(private val store: SyncLogStore = InMemorySyncLogStore()) {
         return loaded
     }
 
+    /**
+     * 写盘前与磁盘对账：把盘上已经有、本进程内存里没有的 op 并进来。
+     *
+     * 为什么要这一步：一次同步要几十秒（2.4MB 的日志来回搬），这期间另一个进程——
+     * 脚本、另一份 App 实例、以后的后台 worker——可能往同一个 `<deviceId>.ops.jsonl`
+     * 追加过 op。而 `saveOps` 是整份覆盖：不对账，那些 op 会在下一次落盘时**静默消失**，
+     * 远端那份反而成了「正确」的旧版本。2026-12-07 并发一致性那轮就是这么复现的。
+     *
+     * 去重键和 [SyncMerge] 一致：`(slot, seq, dev)`。合并只并、不删（压实不走这里）。
+     *
+     * @return 并进来几条；0 表示盘上和内存一致
+     */
+    private suspend fun adoptExternalOps(deviceId: String, ops: MutableList<SyncOp>): Int {
+        val known = ops.mapTo(mutableSetOf()) { Triple(it.slot, it.seq, it.dev) }
+        val extra = store.loadOps(deviceId).filter { Triple(it.slot, it.seq, it.dev) !in known }
+        if (extra.isEmpty()) return 0
+        ops += extra
+        ops.sortWith(SyncOpOrder)
+        return extra.size
+    }
+
     private suspend fun stateOf(deviceId: String): Map<String, String> {
         lastSynced[deviceId]?.let { return it }
         val loaded = store.loadState(deviceId)
@@ -83,6 +107,9 @@ class SyncLocalLog(private val store: SyncLogStore = InMemorySyncLogStore()) {
         now: Long,
     ): List<SyncOp> {
         val ops = opsOf(deviceId)
+        // 必须在对账之后再算 seq：外部追加的 op 可能 seq 更大，
+        // 先算的话新 op 会拿到一个更小的 seq，在合并里被外部那条压住。
+        adoptExternalOps(deviceId, ops)
         var seq = maxOf(knownMaxSeq, ops.maxOfOrNull { it.seq } ?: 0L) + 1
         val previous = stateOf(deviceId)
         val current = LinkedHashMap<String, String>()
