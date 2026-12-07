@@ -174,6 +174,9 @@ Chapters（多话本）
   最后一屏永远判不到边界（3 页开 coverAlone 只有 2 屏），浮层就不出现——这是 2026-12-06 修的 bug，
   单测 `ReaderPagerBoundaryTest` 钉住
 - 竖条做成 52dp 宽、整屏高、`Color.Black.copy(alpha = 0.28f)`，文字竖排；`appbarVisible` 时不显示，避免和菜单抢位置
+- **竖条只贴「这个方向翻页本来就没页」的那条边**（`chapterHintSide`）：LTR 下「上一話」贴左、「下一話」贴右；
+  RTL 左右相反。以前写死「上一話在左、下一話在右」，RTL 下正好压住有效方向——首屏点左缘想翻下一页，
+  结果跳回上一话（2026-12-07 手势矩阵回归发现，已修 + 单测）
 - 切章走 `nav.popBackStack()` + `navigate(ReaderScreenDestination(Jm(albumId, 新章节, 0)))`，
   栈里不会越堆越深，返回直接回详情页；切之前先 `saveProgress()`
 - 底部栏按钮从 4 个变 5 个，`BottomReaderBar(onClickChapters = null)` 时保持原样（E 站 / nhentai / 单话本不显示）

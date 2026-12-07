@@ -736,11 +736,18 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
             pageLoader.saveProgress()
             pageLoader.nextChapterId()?.let(pageLoader::switchChapter)
         }
+        // 浮层贴在「这个方向翻页本来就没页」的那条边，别把有效的点按翻页抢走（RTL 左右相反）
+        val readerIsRtl = effectiveReadingMode == ReadingModeType.RIGHT_TO_LEFT ||
+            effectiveReadingMode == ReadingModeType.TWO_PAGE_REVERSED
+        fun hintAlignment(isPrevious: Boolean) = when (chapterHintSide(isPrevious, readerIsRtl)) {
+            ChapterHintSide.START -> Alignment.CenterStart
+            ChapterHintSide.END -> Alignment.CenterEnd
+        }
         if (!appbarVisible) {
             if (pageLoader.hasPreviousChapter && atStart) {
                 ChapterSwitchHint(
                     text = "上一話",
-                    modifier = Modifier.align(Alignment.CenterStart),
+                    modifier = Modifier.align(hintAlignment(isPrevious = true)),
                 ) {
                     pageLoader.saveProgress()
                     pageLoader.previousChapterId()?.let(pageLoader::switchChapter)
@@ -749,7 +756,7 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
             if (pageLoader.hasNextChapter && atEnd) {
                 ChapterSwitchHint(
                     text = "下一話",
-                    modifier = Modifier.align(Alignment.CenterEnd),
+                    modifier = Modifier.align(hintAlignment(isPrevious = false)),
                 ) {
                     pageLoader.saveProgress()
                     pageLoader.nextChapterId()?.let(pageLoader::switchChapter)
