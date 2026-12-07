@@ -185,6 +185,11 @@ fun PagerItem(
             val preview = remember(state) { pageLoader.errorPreview(page.index) }
             Box(modifier = if (fillPageHeight) modifier.fillMaxSize() else modifier.fillMaxWidth().aspectRatio(DEFAULT_ASPECT)) {
                 PreviewBackdrop(preview, ContentScale.Crop)
+                // 没有预览图时必须自己上暗底：文案是白色的，浅色主题下一页白底白字
+                // 等于什么都没说（2026-12-08 用截断的 jpg 复现）
+                errorBackdropAlpha(preview != null).takeIf { it > 0f }?.let { alpha ->
+                    Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = alpha)))
+                }
                 Column(
                     modifier = Modifier.align(Alignment.Center),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -292,3 +297,10 @@ fun AdsPlaceholder(
         }
     }
 }
+
+/**
+ * 错误页的暗底透明度：没有预览图时必须盖一层，否则白字落在浅色背景上看不见。
+ *
+ * 有预览图时 `PreviewBackdrop` 自己会压一层 0.45 的黑，这里不再叠加。
+ */
+internal fun errorBackdropAlpha(hasPreview: Boolean): Float = if (hasPreview) 0f else 0.55f

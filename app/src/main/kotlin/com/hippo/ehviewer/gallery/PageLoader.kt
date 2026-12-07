@@ -118,7 +118,13 @@ abstract class PageLoader(val scope: CoroutineScope, val info: GalleryInfo?, sta
             { openSource(index) },
             { src ->
                 withNonCancellableContext {
-                    notifyPageSucceed(index, Image.decode(src, hasAds && detectAds(index, size)))
+                    val decoded = Image.decode(src, hasAds && detectAds(index, size))
+                    // 截断的 jpg 会被宽容地解成一张 1x1/空白图，状态变成 Ready、界面一片白，
+                    // 用户看不出是坏图；尺寸不可用就按解码失败处理，走错误页
+                    require(isDecodedImageUsable(decoded.intrinsicSize.width, decoded.intrinsicSize.height)) {
+                        "图片解码失败：${decoded.intrinsicSize.width}x${decoded.intrinsicSize.height}"
+                    }
+                    notifyPageSucceed(index, decoded)
                 }
             },
             { src, case -> if (case !is ExitCase.Completed) src.close() },
@@ -708,3 +714,11 @@ abstract class PageLoader(val scope: CoroutineScope, val info: GalleryInfo?, sta
 
     abstract fun openSource(index: Int): ImageSource
 }
+
+/**
+ * 解出来的图能不能用。
+ *
+ * 0 或 1 像素的图不可能是正片：`BitmapFactory` 对截断的 jpg 会「成功」返回一张空白小图，
+ * 阅读器把它当 Ready 画出来就是一片白，没有任何错误提示（2026-12-08 异常路径审计）。
+ */
+internal fun isDecodedImageUsable(width: Int, height: Int): Boolean = width > 1 && height > 1
