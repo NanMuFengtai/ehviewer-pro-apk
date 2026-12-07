@@ -88,7 +88,7 @@
 | 数据库导入（整库替换 + 行数校验 + 回滚） | ✅ | 质检·5554（`23 → 17` 行、`GALLERIES 11→10 / HISTORY 12→7`、导入前备份 `import-1796650414720.db`、重启后仍 17） |
 | 数据库导入版本闸门（更新的库被拒、线上库不动） | ✅ | 质检·5554（v99 备份被拒：`备份来自更新的版本（v99），当前 App 只支持到 v27`，之后 `counts` 仍是 17 行 / v27） |
 | 迁移失败恢复（`user_version=99` 起来是空库 + `failed-<ts>/` + 设置页入口） | ✅ | 质检·5554·`qa-evidence/db-harness/02-migration-failure-entry.png`（进程活着；`failed-1796650524689/` 里 `eh.db`+`-wal`+`-shm`+`recovered.db`；新库 v27 空 0 行可用；设置页「迁移失败：导出旧库备份」+ 原因文案可见） |
-| 导出取消再续（不留半截 `.cbz`、不出现 `xx (2).cbz`、能续、删目录后报「目录不可用」） | 🟡 | 质检·5554：`ExportHarnessTest` 在这台**没授权过目录**，`probeTarget` 直接 `SecurityException: requires that you obtain access using ACTION_OPEN_DOCUMENT`；需先在 UI 多选 → 导出 → 系统目录选择器授权一次 |
+| 导出取消再续（不留半截 `.cbz`、不出现 `xx (2).cbz`、能续、删目录后报「目录不可用」） | 🟡 | 质检·5554·`docs/QA-010C318-20261208.md`：取消/续跑/无重名/无半截 ✅（`CANCEL state=2`、`RESUME done=2`、`FINAL state=1`，目录两个 cbz）；**「删掉目标目录再导出」仍待验**——该用例显式要求 SAF tree uri（file:// 会自建目录），需要一次目录授权 |
 
 ## 第四批 · 细节
 
@@ -101,7 +101,7 @@
 | 收藏页删除/编辑 | ✅ | 果匠·iOS·`out/favedit/` |
 | 详情页返回原页（收藏页→详情→返回） | ✅ | 果匠·iOS·`out/favedit/` |
 | 列表/历史卡片心形跟随 | ✅ | 质检·5554·`docs/QA-MAIN-7F9F9BB-20261206.md` |
-| 抽屉下载徽标（有下载 → `N 下载中`；无下载 → 站点已完成总数；一条都没有 → 不显示） | 🟡 | 质检·5554：**总数与站点过滤已验**（哔站 2 本时 `2`，下完两本后 `4`，再下三本后 `7`；E 站抽屉不显示哔咔的数）。**「N 下载中」没抓到**：下载开始后返回列表，主线程被磁盘 IO 卡住 1–1.5 秒（`Skipped 64 frames`、`Davey! 1491ms`），整屏空白、顶栏和汉堡都没有，抽屉打不开——正好是这个状态该出现的那段时间。**「删完不显示」**待下轮 |
+| 抽屉下载徽标（有下载 → `N 下载中`；无下载 → 站点已完成总数；一条都没有 → 不显示） | 🟡 | 质检·5554：**总数与站点过滤已验**（哔站 2 → 3 → 4，随下载完成实时变；E 站抽屉不显示哔咔的数）；**下载后白屏已消失**（渔夫 `afe795d` 把 `store()` 挪进 IO，同一步操作抽屉 1.2s 就能打开，上轮是整屏空白 1.5s）。**「N 下载中」未捕获**：假数据 12/24 个文件 1 秒内下完，比操作链还短；建议加 `DRAWER-BADGE:` 日志。「删完消失」待验 |
 
 ---
 
@@ -120,10 +120,12 @@
 | 问题 | 状态 |
 |---|---|
 | 下载页删话后卡片 P 不刷新 | 渔夫 4abc391 修了，质检未复验 |
-| 下载开始后返回列表：主线程卡 1–1.5 秒、整屏空白（顶栏都没了），抽屉打不开 | 未修。StrictMode 栈指到 `PicacgDetailViewModel.refreshChapterDownloads` → `PicacgDownloads.localPageCount` → `ChapterStore.manifestIn` 在主线程读盘；`chapterTotalPages` 已加 IO 调度，`localPageCount` 还没加 |
+| 下载开始后返回列表：主线程卡 1–1.5 秒、整屏空白（顶栏都没了），抽屉打不开 | **已修**（渔夫 `afe795d`：`store()`/`DownloadDirs.warm` 挪进 IO，一次读完各话页数）。本轮复验：同一步操作抽屉 1.2s 就能打开，卡顿消失 |
+| 徽标「N 下载中」验不出来 | 假数据下载 <1s，比「点下载→返回→开抽屉」还快。需要一行 `DRAWER-BADGE: text=… active=… total=…` 日志，或用联网慢源验 |
+| Release 缺签名 | 已加预览链：缺 `ANDROID_KEYSTORE_BASE64` 时发 `v<version>-preview`（debug 签名、标题带 preview、正文写明不能覆盖原版），正式链一行未动；`DIAGNOSTICS_PUBLIC_KEY` 也降成可选。等合入 main 后自动发一次即可闭环 |
 | `READER-HARNESS` 快照报旧值（把首次组合的 `effectiveReadingMode` 固化成普通 val） | 已修（书虫 `7e3fd33`，`rememberUpdatedState` + `pagerState.pageCount`）。以后 `STATE ... mode=` 与同一时刻 `READER-MODE: state=` 不一致时，先怀疑快照 |
 | 导出取消再续的 instrument 入口仍要一次性 SAF 授权 | 本轮确认 1f4b911 上**没有**「不传 uri 退化写 `getExternalFilesDir/export-test/`」的入口（`ExportHarnessTest` 仍只认 `-e uri`，默认 Download 树，未授权即 `SecurityException`） |
-| Release 自动发布跑不起来 | 版本解析已修好（CI 实测 `resolved releaseVersion=1.15.468`，与本地构建一致），但仓库**一个 secret/variable 都没有**：`ANDROID_KEYSTORE_BASE64`、`ANDROID_STORE_PASSWORD/KEY_ALIAS/KEY_PASSWORD`、`vars.DIAGNOSTICS_PUBLIC_KEY` 全缺，build 四个 ABI 都在「Restore original signing key」这一步失败 |
+| Release 自动发布跑不起来 | 版本解析已修（CI 实测 `resolved releaseVersion=1.15.468`，与本地一致）；缺签名这条已按码匠拍板改成**预览链**：`mode=preview` → 四个 ABI 用 debug 签名出包 → 发 `v<version>-preview`（标题带 preview、正文写明不能覆盖原版）。仓库仍然 0 secret / 0 variable，正式包要等原版 keystore。分支上 dispatch 已验证：prepare ✅、四个 preview-build 起跑、正式 build/package/publish 正确 skipped |
 | 迁移失败时 `recovered.db` 要 App 版本不低于它才能导回 | 刻意如此，文档已写 |
 | Keychain 条目不随 iCloud 同步 | iOS 已知限制 |
 | iPad 分享 popover 锚点只保 iPhone 不崩 | 等真机 |
