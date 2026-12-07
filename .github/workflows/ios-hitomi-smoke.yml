@@ -190,6 +190,14 @@ jobs:
           # RTL/LTR 自动点边缘：第二话首屏点有效翻页方向，应到 2/3 而不是跳话
           shoot multi-chapter-2-rtl-tap multi-chapter-2-rtl-tap 60
           shoot multi-chapter-2-ltr-tap multi-chapter-2-ltr-tap 60
+          # 下一话首屏预取：同一份构建、同一夹具，prefetch 开/关各一条，
+          # 判据是诊断日志里的 `[perf] page 0 ready +Nms prefetch=...`
+          shoot multi-chapter-prefetch multi-chapter-prefetch 70
+          shoot multi-chapter-noprefetch multi-chapter-noprefetch 70
+          # 预取完成后碰一下屏：日志应出现 clear reason=碰屏，且不切话
+          shoot multi-chapter-prefetch-tap multi-chapter-prefetch-tap 50
+          # 预取完成后退出阅读器：日志应出现 clear reason=退出阅读器
+          shoot multi-chapter-prefetch-exit multi-chapter-prefetch-exit 50
           # 按话下载：只下第 2 话 → 再下第 1 话 → 删第 2 话 → 单话本
           shoot picacg-dl-ch2 picacg-dl-ch2 90
           shoot picacg-dl-ch1 picacg-dl-ch1 90
