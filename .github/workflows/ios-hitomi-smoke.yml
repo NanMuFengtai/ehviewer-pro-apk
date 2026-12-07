@@ -207,6 +207,19 @@ jobs:
             report_alive "$route" "$pid"
           }
           zoom_seq reader-zoom reader-zoom-in 5 reader-zoom-reset
+          # 设置即时生效审计：一个进程里连拍三张（双页 / 自动翻页 / 条漫）
+          echo "--- launch route=reader-prefs (prefs sequence) ---"
+          xcrun simctl terminate "$UDID" moe.tarsin.ehviewer 2>/dev/null || true
+          sleep 1
+          PREFS_PID=$(launch_route reader-prefs)
+          echo "pid=$PREFS_PID"
+          sleep 6
+          xcrun simctl io "$UDID" screenshot "artifacts/reader-prefs-2page.png" || true
+          sleep 6
+          xcrun simctl io "$UDID" screenshot "artifacts/reader-prefs-auto.png" || true
+          sleep 8
+          xcrun simctl io "$UDID" screenshot "artifacts/reader-prefs-vertical.png" || true
+          report_alive reader-prefs "$PREFS_PID"
           zoom_seq reader-zoom-2page reader-zoom-2page-in 5 reader-zoom-2page-reset
           zoom_seq reader-zoom-vertical reader-zoom-vertical-in 5 reader-zoom-vertical-scroll
 

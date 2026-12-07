@@ -500,6 +500,32 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
         screen = Screen.Downloads(Site.HITOMI)
     }
 
+    // DSH_SMOKE_ROUTE=reader-prefs：设置即时生效审计（和设弹窗同一批 apply 函数）。
+    // 一个进程里逐项改：双页 → 反向 → 自动翻页 → 点按反转 → 亮度 → 回单页 → 条漫。
+    LaunchedEffect(route) {
+        if (route != "reader-prefs") return@LaunchedEffect
+        ensureSmokeDownload()
+        // 每轮从同一组基线出发（Prefs 是持久化的，不清就受上一条路由影响）
+        ReaderPrefs.horizontal = true
+        ReaderPrefs.twoPage = false
+        ReaderPrefs.twoPageReversed = false
+        ReaderPrefs.autoPage = false
+        ReaderPrefs.autoPageLoop = false
+        ReaderPrefs.brightness = false
+        ReaderPrefs.tapPreset = 0
+        ReaderPrefs.tapInvert = 0
+        val pages = localReaderPages(Site.HITOMI, SMOKE_DOWNLOAD_ID) ?: return@LaunchedEffect
+        // 从第 2 页开始：双页模式（coverAlone）第 0 屏只有封面一张，落在第 2 屏才能截到「一屏两页」
+        ReadProgress.write(Site.HITOMI, SMOKE_DOWNLOAD_ID.toLong(), 1, chapter = null)
+        IosLog.append("[smoke] prefs route pages=${pages.size} start=1")
+        screen = Screen.Reader(
+            site = Site.HITOMI,
+            id = SMOKE_DOWNLOAD_ID.toLong(),
+            title = "测试下载",
+            pages = pages,
+        )
+    }
+
     // DSH_SMOKE_ROUTE=reader-zoom / -2page / -vertical：双击缩放的三条链。
     // - zoom：单页横向，双击放大 → 翻页 → 新页复位；
     // - zoom-2page：双页一屏两页，双击后**整屏一起**放大（按屏，不按页）；
@@ -1179,6 +1205,7 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                 // 预取完成后退出阅读器：应出现 clear reason=退出阅读器
                 smokeBackAfterMs = if (route == "multi-chapter-prefetch-exit") 4_000L else null,
                 smokeZoom = route != null && route.startsWith("reader-zoom"),
+                smokePrefs = route == "reader-prefs",
                 onSelectChapter = { index ->
                     val refs = chapterReaderPages(s.site, readerKey, index)
                     if (refs != null) {
