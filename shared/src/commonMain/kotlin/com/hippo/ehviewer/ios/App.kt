@@ -500,6 +500,25 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
         screen = Screen.Downloads(Site.HITOMI)
     }
 
+    // DSH_SMOKE_ROUTE=reader-zoom：单页横向，2s 双击放大 → 2.5s 后翻一页（新页应回到 1f）。
+    // 用下载目录里的本地页，不靠网络，图一定出得来。
+    LaunchedEffect(route) {
+        if (route != "reader-zoom") return@LaunchedEffect
+        ensureSmokeDownload()
+        ReaderPrefs.horizontal = true
+        ReaderPrefs.twoPage = false
+        ReaderPrefs.autoPage = false
+        val pages = localReaderPages(Site.HITOMI, SMOKE_DOWNLOAD_ID) ?: return@LaunchedEffect
+        ReadProgress.write(Site.HITOMI, SMOKE_DOWNLOAD_ID.toLong(), 0, chapter = null)
+        IosLog.append("[smoke] zoom route pages=${pages.size}")
+        screen = Screen.Reader(
+            site = Site.HITOMI,
+            id = SMOKE_DOWNLOAD_ID.toLong(),
+            title = "测试下载",
+            pages = pages,
+        )
+    }
+
     // 多话章节跳转（M5）：iOS 没有 picacg 源，用构造目录验 —— 把已下载的 6 页拆成两话各 3 页。
     // 四条路由分别验：章节行 / 末页「下一話」/ 切到第二话 / 双页按屏判末屏。
     LaunchedEffect(route) {
@@ -1138,6 +1157,7 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                 },
                 // 预取完成后退出阅读器：应出现 clear reason=退出阅读器
                 smokeBackAfterMs = if (route == "multi-chapter-prefetch-exit") 4_000L else null,
+                smokeZoom = route == "reader-zoom",
                 onSelectChapter = { index ->
                     val refs = chapterReaderPages(s.site, readerKey, index)
                     if (refs != null) {

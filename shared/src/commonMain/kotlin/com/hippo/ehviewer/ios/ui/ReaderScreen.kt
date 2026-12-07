@@ -30,11 +30,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ehviewer.core.reader.AutoPageController
+import com.ehviewer.core.reader.PageZoom
+import com.ehviewer.core.reader.PageZoomRules
 import com.ehviewer.core.reader.PrefetchDecision
 import com.ehviewer.core.reader.PrefetchSkip
 import com.ehviewer.core.reader.TwoPagePager
@@ -110,6 +113,12 @@ fun ReaderScreen(
      * 用来验「退出阅读器放掉预取缓存」——走的是和返回按钮同一个 `onBack`。
      */
     smokeBackAfterMs: Long? = null,
+    /**
+     * 冒烟专用：启动后 2s 模拟一次双击缩放，2.5s 后翻一页（正式包恒 false）。
+     *
+     * 真双指捏合没法用冒烟注入，这条只验「双击 → 缩放态 → 翻页 → 复位」这条链。
+     */
+    smokeZoom: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     // 切话耗时观测：章节变了才重新起跑（判据见 NextChapterPrefetch.kt 的 ReaderPerf）
@@ -271,8 +280,30 @@ fun ReaderScreen(
         }
     }
 
+    // ---------- 缩放 ----------
+    // 缩放态**每页一份**：页号（或整本的 pages 列表，即切话）一变就重新 remember，
+    // 上一页/上一话的缩放不会带过去。
+    val pageZoom = remember(pagerState.currentPage, pages) { mutableStateOf(PageZoom.NONE) }
+    // 纵向条漫和双页一屏两页都没有「一个页面」的概念，这一版只做单页
+    val zoomable = !vertical && !twoPageActive
+
     val gestureModifier = Modifier.pointerInput(tapPreset, tapInvert, vertical, twoPageActive) {
-        detectTapGestures { offset ->
+        detectTapGestures(
+            // 双击只在单页横向时接管；其余模式传 null，单击就没有双击等待的延迟
+            onDoubleTap = if (zoomable) {
+                { _ ->
+                    NextChapterPrefetch.clear("碰屏")
+                    val before = pageZoom.value
+                    pageZoom.value = PageZoomRules.doubleTap(before)
+                    IosLog.append(
+                        "[zoom] double-tap page=${pagerState.currentPage} " +
+                            "${before.scale} -> ${pageZoom.value.scale}",
+                    )
+                }
+            } else {
+                null
+            },
+        ) { offset ->
             // 碰屏就放掉预取（和 Android 的 NextChapterPrefetchGate.onTouch 同语义）：
             // 用户已经动手了，接着可能翻走或退出，别在后台占着内存
             NextChapterPrefetch.clear("碰屏")
@@ -390,6 +421,23 @@ fun ReaderScreen(
         }
     }
 
+    // 缩放冒烟：2s 双击放大 → 2.5s 后翻一页（新页应该是 1f）
+    LaunchedEffect(smokeZoom) {
+        if (!smokeZoom) return@LaunchedEffect
+        delay(2_000)
+        pageZoom.value = PageZoomRules.doubleTap(pageZoom.value)
+        IosLog.append("[zoom] smoke double-tap page=${pagerState.currentPage} scale=${pageZoom.value.scale}")
+        delay(2_500)
+        turn(1)
+    }
+    LaunchedEffect(pagerState.currentPage, smokeZoom) {
+        if (!smokeZoom) return@LaunchedEffect
+        IosLog.append(
+            "[zoom] page=${pagerState.currentPage} scale=${pageZoom.value.scale} " +
+                "offset=${pageZoom.value.offsetX.toInt()}",
+        )
+    }
+
     // 冒烟：停在末屏 N 毫秒后自动切下一话，走和底栏「下一話」同一条回调
     LaunchedEffect(smokeNextAfterMs, chapterIndex) {
         val wait = smokeNextAfterMs ?: return@LaunchedEffect
@@ -488,17 +536,35 @@ fun ReaderScreen(
                 else -> HorizontalPager(
                     state = pagerState,
                     modifier = Modifier.fillMaxSize(),
+                    // 缩放态下 pager 自己不许滚：这时单指拖动是平移（和 Android 同一条）
+                    userScrollEnabled = !pageZoom.value.zoomed,
                 ) { index ->
+                    val current = index == pagerState.currentPage
+                    val zoom = if (current) pageZoom.value else PageZoom.NONE
                     Box(
                         modifier = Modifier.fillMaxSize().background(Color(0xFF111111)),
                         contentAlignment = Alignment.Center,
                     ) {
-                        ReaderPageView(
-                            page = pages[index],
-                            index = index,
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Fit,
-                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    scaleX = zoom.scale
+                                    scaleY = zoom.scale
+                                    translationX = zoom.offsetX
+                                    translationY = zoom.offsetY
+                                }
+                                .then(
+                                    if (current && zoomable) Modifier.pageZoomGestures(pageZoom) else Modifier,
+                                ),
+                        ) {
+                            ReaderPageView(
+                                page = pages[index],
+                                index = index,
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Fit,
+                            )
+                        }
                     }
                 }
             }
