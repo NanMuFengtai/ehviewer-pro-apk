@@ -93,24 +93,41 @@ iOS 侧 `TwoPagePagerView` 把 `graphicsLayer` 和手势都挂在**整屏的 `Ro
 
 | 路由 | 干什么 |
 | --- | --- |
-| `reader-zoom` | 打开下载目录里那本的第 1 页 → 2s 模拟双击（走 `PageZoomRules.doubleTap`）→ 2.5s 后 `turn(1)` |
+| `reader-zoom` | 单页：第 1 页 → 2s 双击 → 2.5s 后 `turn(1)` |
+| `reader-zoom-2page` | 双页：落在第 2 屏（两页那屏）→ 双击 → 2.5s 后翻屏 |
+| `reader-zoom-vertical` | 条漫：第 1 页 → 双击 → 1.5s 后 `animateScrollToItem(+2)`（验缩放后还能滚） |
 
 判据是日志两行 + 两张连拍截图（`zoom_seq` 一次 launch 拍两张）。
 
-实测（[run 47828325313](https://github.com/NanMuFengtai/ehviewer-pro-apk/actions/runs/47828325313) SUCCESS，
-64 条路由 `ALIVE=64 / GONE=0 / UNKNOWN=0`，产物 `out/zoom/`）：
+实测（[run 47852237225](https://github.com/NanMuFengtai/ehviewer-pro-apk/actions/runs/47852237225) SUCCESS，
+66 条路由 `ALIVE=66 / GONE=0 / UNKNOWN=0`，产物 `out/zoom2/`；上一轮单页的结果在 `out/zoom/`）：
 
 ```
-[smoke] zoom route pages=6
-[zoom] page=0 scale=1.0 offset=0            # 进阅读器：未缩放
-[zoom] smoke double-tap page=0 scale=2.5    # 双击 → 2.5x
-[zoom] page=1 scale=1.0 offset=0            # 翻页后：新页复位
+# 单页
+[zoom] page=0 scale=1.0 offset=0
+[zoom] smoke double-tap page=0 scale=2.5
+[zoom] page=1 scale=1.0 offset=0            # 翻页后复位
+
+# 双页（这里的 page= 是**屏号**，两页共一屏）
+[smoke] zoom route=reader-zoom-2page pages=6 start=1
+[zoom] page=1 scale=1.0 offset=0
+[zoom] smoke double-tap page=1 scale=2.5
+[zoom] page=2 scale=1.0 offset=0            # 翻屏后复位
+
+# 条漫（缩放后还能滚，且不被复位）
+[smoke] zoom route=reader-zoom-vertical pages=6 start=0
+[zoom] smoke double-tap page=0 scale=2.5
+[zoom] vertical scroll 0 -> 2 scale=2.5
 ```
 
 | 截图 | 内容 |
 | --- | --- |
-| `out/zoom/reader-zoom-in.png` | 1/6，同一张图铺满整屏（无黑边、可见被放大裁切） |
-| `out/zoom/reader-zoom-reset.png` | 2/6，同一视角恢复成 Fit（上下有黑边） |
+| `out/zoom/reader-zoom-in.png` | 单页 1/6，同一张图铺满整屏（被放大裁切） |
+| `out/zoom/reader-zoom-reset.png` | 单页 2/6，恢复 Fit（上下有黑边） |
+| `out/zoom2/reader-zoom-2page-in.png` | 双页 2/6：两页作为一屏一起放大，中间那条分割线仍在正中（没有撕裂） |
+| `out/zoom2/reader-zoom-2page-reset.png` | 翻到下一屏后恢复 Fit |
+| `out/zoom2/reader-zoom-vertical-in.png` | 条漫双击后放大 |
+| `out/zoom2/reader-zoom-vertical-scroll.png` | 同一进程里往下滚两页后的画面：3/6、缩放态仍在（`scale=2.5`） |
 
 两张是同一个进程里隔 5 秒连拍的，所以「放大」和「复位」不是两次启动的偶然差别。
 
