@@ -1,0 +1,134 @@
+package com.hippo.ehviewer.db
+
+import android.database.sqlite.SQLiteDatabase
+import android.util.Log
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.hippo.ehviewer.EhDB
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import okio.Path.Companion.toPath
+import org.junit.Test
+import org.junit.runner.RunWith
+import splitties.init.appCtx
+
+/**
+ * 数据库导出 / 导入 / 迁移失败的确定性入口。
+ *
+ * 为什么不走 UI：Advanced 页那三个入口都经过 SAF，`exportDatabase(uri)` 用的是
+ * **OpenDocument**（选文件）而不是 OpenDocumentTree（选目录），模拟器上拉起的
+ * `documentsui.picker.PickActivity` 里找不到「保存/输文件名」的入口，所以点不出结果。
+ * 这里直接调 `EhDB.exportDB` / `EhDB.importDB`，和 UI 走的是同一对函数，只是不过 SAF。
+ *
+ * 导出落盘位置：`/sdcard/Android/data/<pkg>/files/db-export/`，`adb pull` 直接能拿。
+ *
+ * ```
+ * R=moe.tarsin.ehviewer.pro.debug.test/androidx.test.runner.AndroidJUnitRunner
+ * adb shell am instrument -w -e class com.hippo.ehviewer.db.DatabaseHarnessTest#exportDb $R
+ * adb shell am instrument -w -e class com.hippo.ehviewer.db.DatabaseHarnessTest#counts $R
+ * adb shell am instrument -w -e class com.hippo.ehviewer.db.DatabaseHarnessTest#importDb \
+ *   -e path /sdcard/Android/data/<pkg>/files/db-export/backup-xxx.db $R
+ * adb shell am instrument -w -e class com.hippo.ehviewer.db.DatabaseHarnessTest#makeFutureDb $R
+ * ```
+ */
+@RunWith(AndroidJUnit4::class)
+class DatabaseHarnessTest {
+    private val tag = "DB-HARNESS"
+
+    private fun arg(key: String): String? = InstrumentationRegistry.getArguments().getString(key)
+
+    private val outDir: File
+        get() = File(appCtx.getExternalFilesDir(null), "db-export").apply { mkdirs() }
+
+    private val tables = listOf(
+        "GALLERIES",
+        "PROGRESS",
+        "DOWNLOAD_LABELS",
+        "HISTORY",
+        "QUICK_SEARCH",
+        "LOCAL_FAVORITES",
+        "FILTER",
+    )
+
+    private fun readUserVersion(file: File): Int = runCatching {
+        SQLiteDatabase.openDatabase(file.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { it.version }
+    }.getOrDefault(-1)
+
+    private fun readCounts(file: File): Map<String, Int> = runCatching {
+        SQLiteDatabase.openDatabase(file.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { raw ->
+            tables.associateWith { table ->
+                runCatching {
+                    raw.rawQuery("SELECT COUNT(*) FROM $table", null).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+                }.getOrDefault(0)
+            }
+        }
+    }.getOrElse {
+        Log.w(tag, "readCounts failed on ${file.name}: ${it.message}")
+        emptyMap()
+    }
+
+    /** 线上库当前状态：schema 版本 + 各表行数。 */
+    @Test
+    fun counts() = runBlocking<Unit> {
+        withContext<Unit>(Dispatchers.IO) {
+            // 和 EhDB 里的 DB_NAME 保持一致（那是 private，测试拿不到）
+            val dbFile = appCtx.getDatabasePath("eh.db")
+            val counts = readCounts(dbFile)
+            Log.i(
+                tag,
+                "COUNTS db=${dbFile.absolutePath} size=${dbFile.length()} " +
+                    "userVersion=${readUserVersion(dbFile)} rows=${counts.values.sum()} detail=$counts",
+            )
+        }
+    }
+
+    /** 导出整库快照。`-e name my.db` 可指定文件名。 */
+    @Test
+    fun exportDb() = runBlocking<Unit> {
+        withContext<Unit>(Dispatchers.IO) {
+            val target = File(outDir, arg("name") ?: "backup-${System.currentTimeMillis()}.db")
+            val version = EhDB.exportDB(target.absolutePath.toPath())
+            val counts = readCounts(target)
+            Log.i(
+                tag,
+                "EXPORT ok path=${target.absolutePath} size=${target.length()} " +
+                    "userVersion=$version stamped=${readUserVersion(target)} " +
+                    "rows=${counts.values.sum()} detail=$counts",
+            )
+        }
+    }
+
+    /** 从备份导入。`-e path <文件>`。导入会关库，之后进程要重开。 */
+    @Test
+    fun importDb() = runBlocking<Unit> {
+        withContext<Unit>(Dispatchers.IO) {
+            val path = arg("path") ?: error("需要 -e path <备份文件>")
+            val source = File(path)
+            check(source.isFile) { "备份文件不存在：$path" }
+            val candidate = readCounts(source)
+            Log.i(tag, "IMPORT candidate path=$path size=${source.length()} userVersion=${readUserVersion(source)} detail=$candidate")
+            val result = EhDB.importDB(source.absolutePath.toPath())
+            Log.i(tag, "IMPORT ok schema=${result.schemaVersion} rows=${result.rows} backup=${result.backupPath}")
+            Log.i(tag, "IMPORT done: 库已关闭，重启进程后再跑 counts 核对")
+        }
+    }
+
+    /**
+     * 造一份「来自更新版本」的备份（`user_version=99`），用来验迁移失败的恢复路径。
+     *
+     * 只改副本，不碰线上库。把它放进 `databases/` 覆盖、再冷启动即可。
+     */
+    @Test
+    fun makeFutureDb() = runBlocking<Unit> {
+        withContext<Unit>(Dispatchers.IO) {
+            val target = File(outDir, arg("name") ?: "future-99.db")
+            EhDB.exportDB(target.absolutePath.toPath())
+            SQLiteDatabase.openDatabase(target.absolutePath, null, SQLiteDatabase.OPEN_READWRITE).use { raw ->
+                raw.execSQL("PRAGMA user_version = 99")
+            }
+            Log.i(tag, "FUTURE ok path=${target.absolutePath} size=${target.length()} userVersion=${readUserVersion(target)}")
+        }
+    }
+}

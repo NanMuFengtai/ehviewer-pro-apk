@@ -956,6 +956,32 @@ Room 迁移失败默认是抛异常 → 崩在启动。所以：
 
 ---
 
+### 5.6.1 导入导出的确定性入口（2026-12-07）
+
+Advanced 页那三个入口都走 SAF，`exportDatabase(uri)` 用的是 **OpenDocument**（选文件）而不是
+OpenDocumentTree（选目录），模拟器上拉起的 `documentsui.picker.PickActivity` 里找不到
+「保存/输文件名」，点不出结果。加了个 instrument 入口，直接调同一对 `EhDB.exportDB` /
+`EhDB.importDB`，只是不过 SAF：
+
+```
+R=moe.tarsin.ehviewer.pro.debug.test/androidx.test.runner.AndroidJUnitRunner
+adb shell am instrument -w -e class com.hippo.ehviewer.db.DatabaseHarnessTest#counts     $R
+adb shell am instrument -w -e class com.hippo.ehviewer.db.DatabaseHarnessTest#exportDb   -e name backup.db $R
+adb shell am instrument -w -e class com.hippo.ehviewer.db.DatabaseHarnessTest#importDb   -e path <文件> $R
+adb shell am instrument -w -e class com.hippo.ehviewer.db.DatabaseHarnessTest#makeFutureDb $R
+```
+
+导出落在 `/sdcard/Android/data/<pkg>/files/db-export/`，`adb pull` 能直接拿。
+
+5558 实录：导出 `user_version=27`、86 行、1302528 字节；把副本删掉 5 条历史再导回，
+`86 → 81`、导入前备份在、重启后仍是 81；`user_version=99` 的副本被拒（
+「备份来自更新的版本（v99），当前 App 只支持到 v27」）；把 v99 直接盖到 `databases/eh.db`
+后冷启动，进程活着，`failed-<ts>/` 里有 `eh.db` / `-wal` / `-shm` / `recovered.db`，
+新库 `user_version=27` 且为空。证据 `qa-evidence/db-import-export/`。
+
+两个操作坑：`adb push` 的源参数是**本机**路径，想把设备上的 A 拷到设备上的 B 必须先 pull
+再 push；Windows 版 python 不认 MSYS 的 `/tmp`（会当成 `C:\tmp`），传路径用 `cygpath -w`。
+
 ### 5.7 批量导出与清理回归（2026-12-07）
 
 早轮验过「45 本 / 600MB → 41 DONE + 1 FAILED + 3 PENDING」，之后数据层、下载、CBZ 都改过好几轮，这套用当前代码重跑了一遍，顺带补了「打包后删除源图」。
