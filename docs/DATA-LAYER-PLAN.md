@@ -689,6 +689,49 @@ Room 迁移失败默认是抛异常 → 崩在启动。所以：
 
 ---
 
+### 5.6 导入导出与迁移失败的恢复（2026-12-07）
+
+**导出：`VACUUM INTO`，不拷主文件**
+
+老的实现是「checkpoint 之后拷 `eh.db`」。问题有两个：要对线上库做一次全量 `VACUUM`（锁库、耗时），中途失败留半截。改成 `VACUUM INTO`：SQLite 自己写一份干净副本，**已经提交进 WAL 的内容也带上**，整个过程不碰线上库。副本的 `user_version` 就是 schema 版本（还会显式再写一次），导入时用它做「来自更新版本」的判定。临时文件在 `finally` 里删掉，SAF 写失败/用户取消都不留垃圾。
+
+**导入：整库替换 + 导入前备份 + 校验 + 回滚**
+
+这里有个必须说清楚的坑：**同一进程里再开一个 Room 实例并不可靠**。设备上实测，`roomDb("import-tmp.db")` 读出来的行里混着线上库的数据（AndroidSQLiteDriver 的连接池让两个实例互相看到对方）。表现就是「导入」一直显示成功、行数 +0——它其实在把线上库导给线上库，从来没真正导入过。
+
+所以导入改成换文件：
+
+1. 拷到临时文件，读 `user_version`，比当前 App 新就拒绝（旧版本走 Room 迁移链）；
+2. 用框架 SQLite 读一遍关键表行数（顺便验证文件可读，全空直接拒绝）；
+3. `VACUUM INTO` 备份当前库到 `files/migration-backup/import-<ts>.db`，只留最近两份；
+4. **关库** → 覆盖 `eh.db`，并且**删掉旧的 `-wal`/`-shm`**（不删会把旧页面重放回来）；
+5. 重新读行数，`DbImportGuard.verifyTables` 发现候选里有、结果没有的表就整份换回备份并报错；
+6. 库已经关了，`EhDB.db` 这个 lazy 实例不能重开，所以提示后**重启进程**。
+
+版本判定和完整性校验抽成了 core 的纯函数 `DbImportGuard`（`check` / `verifyTables`），五条单测覆盖：更新版本拒绝、同/旧版本放行、读不出版本拒绝、候选有行结果为空判失败、候选为空不算失败。
+
+**迁移失败恢复：以前从来没生效过**
+
+`openDatabase()` 里那套「备份 → 隔离 → 空库顶上 → 设置页导回」写得挺全，但一次都跑不到：**Room 的迁移是懒的**，`databaseBuilder().build()` 不碰文件，异常要等第一次真正取连接才抛——那时已经在我们 try/catch 之外。设备上把 `user_version` 改成 99，表现就是启动直接崩、备份目录里什么都没有。
+
+改法：抽出 `openMigrated()`，建完实例再**主动开一次连接**（`useWriterConnection` + 空事务），把「迁移真正执行」这一步纳入 try/catch。主线程不做这一下（Room 自己也禁止主线程写入），避免把「主线程访问」误判成迁移失败去隔离一个没问题的库。
+
+隔离开的目录里除了原始的 `eh.db`/`-wal`/`-shm`，还会尽力用 `VACUUM INTO` 生成一个单文件 `recovered.db`——因为备份在应用私有目录里，系统的文件选择器够不着，用户没法直接「导入回来」。设置页在迁移失败时会多出一行「迁移失败：导出旧库备份」，点它走 SAF 把 `recovered.db` 导出，再用「导入数据」导回。
+
+顺带修了个小门槛：以前 `backupBeforeMigration` 只备份 `user_version <= 23` 的库，24/25/26 升级失败时没有迁移前快照。现在改成「任何比当前版本旧的都备份」。
+
+**设备实录（5558）**
+
+| 场景 | 结果 |
+|---|---|
+| 导入候选库（54 本书、多一行 `eh:999999002 / import-check`） | `importDB: schema v27, candidate={GALLERIES=54,...}, imported=66 rows`；进程自动重启；重启后 `GALLERIES=54` 含 `999999002`、`HISTORY` 从 11 变 10（整库确实被替换）；`migration-backup/import-*.db` 两份备份在 |
+| 把 `user_version` 改成 99 再启动 | App 正常起来（空库）；日志 `Database migration failed: A migration from 99 to 27 was required but not found…`；`migration-backup/failed-<ts>/` 里有 `eh.db` 和 `recovered.db`；`recovered.db` 的 `user_version=99`、`GALLERIES=54`；设置页出现「迁移失败：导出旧库备份」 |
+| 导回 | 用「导入数据」选导出的文件即可（同一套版本闸门：v99 会被判「来自更新的版本」——这正是它该有的行为，用旧 App 导回一个未知版本本来就不安全） |
+
+**已知限制**：迁移失败后 `recovered.db` 的 `user_version` 还是旧版本号，导回要求目标 App 的版本不低于它；要是备份来自更高版本的 App，只能升级 App 再导。导入是整库替换，导入后当前库里的东西（包括导入之后新增的）会被覆盖——这正是「先备份」存在的理由。
+
+---
+
 ## 6. 安全与边界
 
 | 边界 | 处理 |
