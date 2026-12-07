@@ -35,8 +35,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ehviewer.core.reader.AutoPageController
+import com.ehviewer.core.reader.PrefetchDecision
+import com.ehviewer.core.reader.PrefetchSkip
 import com.ehviewer.core.reader.TwoPagePager
+import com.ehviewer.core.reader.decideNextChapterPrefetch
 import com.hippo.ehviewer.ios.download.DownloadStore
+import com.hippo.ehviewer.ios.net.IosLog
 import com.hippo.ehviewer.ios.source.ReadProgress
 import com.hippo.ehviewer.ios.source.Site
 import kotlinx.coroutines.delay
@@ -87,8 +91,24 @@ fun ReaderScreen(
      * 正式包恒为 null。
      */
     smokeTap: String? = null,
+    /**
+     * 下一话首屏预取的开关。
+     *
+     * 正式包恒为 true；冒烟的「改前对照」路线传 false，这样同一份构建、同一个夹具里
+     * 能跑出「预取 / 不预取」两组耗时，不用跨构建比。
+     */
+    prefetchEnabled: Boolean = true,
+    /**
+     * 冒烟专用：停在末屏 N 毫秒后自动切下一话（正式包恒 null）。
+     *
+     * 走的是和底栏「下一話」完全相同的 `onSelectChapter`，不绕过切话逻辑。
+     */
+    smokeNextAfterMs: Long? = null,
     modifier: Modifier = Modifier,
 ) {
+    // 切话耗时观测：章节变了才重新起跑（判据见 NextChapterPrefetch.kt 的 ReaderPerf）
+    ReaderPerf.ensureChapter(chapterIndex)
+
     // ---------- 设置（改了立刻写回 Prefs） ----------
     var horizontal by remember { mutableStateOf(ReaderPrefs.horizontal) }
     var twoPage by remember { mutableStateOf(ReaderPrefs.twoPage) }
@@ -247,6 +267,9 @@ fun ReaderScreen(
 
     val gestureModifier = Modifier.pointerInput(tapPreset, tapInvert, vertical, twoPageActive) {
         detectTapGestures { offset ->
+            // 碰屏就放掉预取（和 Android 的 NextChapterPrefetchGate.onTouch 同语义）：
+            // 用户已经动手了，接着可能翻走或退出，别在后台占着内存
+            NextChapterPrefetch.clear("碰屏")
             val width = size.width.toFloat().takeIf { it > 0f } ?: return@detectTapGestures
             val height = size.height.toFloat().takeIf { it > 0f } ?: return@detectTapGestures
             val action = resolveTapAction(
@@ -305,6 +328,69 @@ fun ReaderScreen(
     }
     val hasNextChapter = atLastScreen && chapterIndex + 1 < chapterTitles.size && onSelectChapter != null
     val chapterLabel = chapterTitles.getOrNull(chapterIndex)
+
+    // ---------- 切话：pager/list 回到新话第 1 页 ----------
+    // rememberPagerState 只在首次组合时用 initialPage；章节变了它还停在原来的屏号，
+    // 于是「末屏点下一話」会落到新话的末屏。这里自己对齐（Android 是靠重建 ReaderScreen）。
+    var lastChapter by remember { mutableStateOf(chapterIndex) }
+    LaunchedEffect(chapterIndex) {
+        if (lastChapter == chapterIndex) return@LaunchedEffect
+        lastChapter = chapterIndex
+        pagerState.scrollToPage(0)
+        listState.scrollToItem(0)
+        IosLog.append("[reader] switch chapter=${chapterIndex + 1} -> page 1")
+    }
+
+    // ---------- 下一话首屏预取 ----------
+    // 停在末屏（「下一話」出现）时，把下一话第一屏的本地文件读进来 + 解码，
+    // 切话后 LocalPageImage 直接取缓存。判据在 core，和 Android 同口径。
+    LaunchedEffect(chapterIndex, hasNextChapter, vertical, prefetchEnabled, twoPageActive) {
+        val firstScreenPages = if (twoPageActive) (pager?.pagesAt(0) ?: listOf(0)) else listOf(0)
+        val localPages = if (atLastScreen && onSelectChapter != null) {
+            runCatching { DownloadStore.chapterLocalPages(site, galleryKey, chapterIndex + 1) }.getOrNull()
+        } else {
+            null
+        }
+        val decision = decideNextChapterPrefetch(
+            atLastScreen = atLastScreen,
+            vertical = vertical,
+            enabled = prefetchEnabled && onSelectChapter != null,
+            chapterIndex = chapterIndex,
+            chapterCount = chapterTitles.size,
+            nextChapterLocal = localPages != null,
+            alreadyPrefetched = NextChapterPrefetch.isReadyFor(chapterIndex + 1),
+            firstScreenPages = firstScreenPages,
+        )
+        when (decision) {
+            is PrefetchDecision.Skip -> {
+                IosLog.append("[prefetch] skip reason=${decision.reason.label} chapter=${chapterIndex + 1}")
+                when (decision.reason) {
+                    // 翻走 / 离开末屏：这次预取作废，放掉
+                    PrefetchSkip.NOT_LAST_SCREEN -> NextChapterPrefetch.clear("离开末屏")
+                    PrefetchSkip.DISABLED -> NextChapterPrefetch.clear("预取已关")
+                    else -> Unit
+                }
+            }
+
+            is PrefetchDecision.Start -> NextChapterPrefetch.prefetch(
+                site = site,
+                galleryKey = galleryKey,
+                chapterIndex = decision.chapterIndex,
+                pageIndices = decision.pages,
+            )
+        }
+    }
+
+    // 冒烟：停在末屏 N 毫秒后自动切下一话，走和底栏「下一話」同一条回调
+    LaunchedEffect(smokeNextAfterMs, chapterIndex) {
+        val wait = smokeNextAfterMs ?: return@LaunchedEffect
+        delay(wait)
+        val next = chapterIndex + 1
+        if (next < chapterTitles.size) {
+            IosLog.append("[smoke] auto-next chapter=${chapterIndex + 1} -> ${next + 1}")
+            onSelectChapter?.invoke(next)
+        }
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),

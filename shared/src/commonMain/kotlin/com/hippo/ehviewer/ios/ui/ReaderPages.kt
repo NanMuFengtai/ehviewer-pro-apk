@@ -1,5 +1,6 @@
 package com.hippo.ehviewer.ios.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
@@ -71,10 +72,18 @@ private fun LocalPageImage(
     modifier: Modifier,
     contentScale: ContentScale,
 ) {
+    // 预取命中：图已经解码好了，直接画，省掉读盘 + 解码。
+    // remember(path) 保证只取一次（重组不会把缓存里的图取第二次）。
+    val prefetched = remember(path) { NextChapterPrefetch.take(path) }
     var bytes by remember(path) { mutableStateOf<ByteArray?>(null) }
     var error by remember(path) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(path) {
+        ReaderPerf.pageComposed(index)
+        if (prefetched != null) {
+            ReaderPerf.pageReady(index, prefetched = true)
+            return@LaunchedEffect
+        }
         runCatching { FileSystem.SYSTEM.read(path.toPath()) { readByteArray() } }
             .onSuccess { bytes = it }
             .onFailure { error = "本地文件读不出来：${it.message}" }
@@ -83,10 +92,19 @@ private fun LocalPageImage(
     val data = bytes
     Box(modifier = modifier.background(Color(0xFF1A1A1A)), contentAlignment = Alignment.Center) {
         when {
+            prefetched != null -> Image(
+                bitmap = prefetched,
+                contentDescription = "第 ${index + 1} 页（预取）",
+                contentScale = contentScale,
+                modifier = Modifier.fillMaxSize(),
+            )
+
             data != null -> AsyncImage(
                 model = data,
                 contentDescription = "第 ${index + 1} 页（本地）",
                 contentScale = contentScale,
+                // 解码完成才算「能画」，这就是 Android 那边 Ready 的口径
+                onSuccess = { ReaderPerf.pageReady(index, prefetched = false) },
                 modifier = Modifier.fillMaxSize(),
             )
 

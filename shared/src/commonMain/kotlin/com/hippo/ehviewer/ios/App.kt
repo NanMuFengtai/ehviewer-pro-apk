@@ -102,6 +102,7 @@ import com.hippo.ehviewer.ios.ui.GalleryListPage
 import com.hippo.ehviewer.ios.ui.HistoryScreen
 import com.hippo.ehviewer.ios.ui.ListMode
 import com.hippo.ehviewer.ios.ui.LocalFavoritesScreen
+import com.hippo.ehviewer.ios.ui.NextChapterPrefetch
 import com.hippo.ehviewer.ios.ui.LoginScreen
 import com.hippo.ehviewer.ios.ui.PageRef
 import com.hippo.ehviewer.ios.ui.ReaderPrefs
@@ -705,6 +706,30 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
         screen = Screen.Settings
     }
 
+    // DSH_SMOKE_ROUTE=multi-chapter-prefetch / -noprefetch：下一话首屏预取的前后对照。
+    // 两条都停在第 1 话末页（末屏），3 秒后自动切第 2 话；差别只有 prefetchEnabled。
+    // 判据看诊断日志里的 `[perf] page 0 ready +Nms prefetch=true/false`（同一进程、同一夹具）。
+    LaunchedEffect(route) {
+        if (route !in setOf("multi-chapter-prefetch", "multi-chapter-noprefetch")) return@LaunchedEffect
+        val chapters = ensureTwoChapterFixture() ?: return@LaunchedEffect
+        ReaderPrefs.horizontal = true
+        ReaderPrefs.twoPage = false
+        ReaderPrefs.autoPage = false
+        ReaderPrefs.tapInvert = TapInvert.NONE.value
+        // 末页（3 页本的最后一页）→ atLastScreen
+        ReadProgress.write(Site.HITOMI, SMOKE_CHAPTER_ID.toLong(), 2, chapter = 0)
+        val refs = chapterReaderPages(Site.HITOMI, SMOKE_CHAPTER_ID, 0) ?: return@LaunchedEffect
+        IosLog.append("[smoke] prefetch route=$route enabled=${route != "multi-chapter-noprefetch"}")
+        screen = Screen.Reader(
+            site = Site.HITOMI,
+            id = SMOKE_CHAPTER_ID.toLong(),
+            title = "测试多话本",
+            pages = refs,
+            chapterIndex = 0,
+            chapterTitles = chapters.map { it.title },
+        )
+    }
+
     // DSH_SMOKE_ROUTE=multi-chapter-2-rtl-tap / -ltr-tap：第二话首屏自动点一次边缘，
     // 验「有效翻页方向没被抢」——RTL 点左缘（下一页）、LTR 点右缘（下一页），都应到 2/3。
     LaunchedEffect(route) {
@@ -1026,6 +1051,13 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                     "multi-chapter-2-ltr-tap" -> "right"
                     else -> null
                 },
+                // 同一份构建里跑「预取 / 不预取」两组（对照组走的是预取关掉后的原路径）
+                prefetchEnabled = route != "multi-chapter-noprefetch",
+                smokeNextAfterMs = if (route == "multi-chapter-prefetch" || route == "multi-chapter-noprefetch") {
+                    3_000L
+                } else {
+                    null
+                },
                 onSelectChapter = { index ->
                     val refs = chapterReaderPages(s.site, readerKey, index)
                     if (refs != null) {
@@ -1034,6 +1066,8 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                 },
                 // 返回详情（进阅读器前记了父页面）；从冒烟直接进阅读器时回主列表
                 onBack = {
+                    // 退出阅读器：预取缓存一起放掉，别在后台占内存
+                    NextChapterPrefetch.clear("退出阅读器")
                     screen = readerParent ?: Screen.Main
                     readerParent = null
                 },
