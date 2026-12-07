@@ -49,6 +49,7 @@ import com.ehviewer.core.source.SourceGalleryDetail
 import com.ehviewer.core.util.launchUI
 import com.hippo.ehviewer.picacg.PicacgChapterRequest
 import com.hippo.ehviewer.picacg.PicacgHistory
+import com.hippo.ehviewer.picacg.PicacgRepository
 import com.hippo.ehviewer.picacg.picacgGalleryEntity
 import com.hippo.ehviewer.ui.DrawerHandle
 import com.hippo.ehviewer.ui.Screen
@@ -83,6 +84,7 @@ fun AnimatedVisibilityScope.PicacgDetailScreen(
     var tip by remember { mutableStateOf<String?>(null) }
     // 点「已下载 N 页」先确认，别一键就把图删了
     var deleteTarget by remember { mutableStateOf<String?>(null) }
+    var favMenuOpen by remember { mutableStateOf(false) }
 
     LaunchedEffect(tip) {
         tip?.let {
@@ -94,6 +96,17 @@ fun AnimatedVisibilityScope.PicacgDetailScreen(
     LaunchedEffect(Unit) {
         PicacgHistory.load()
         vm.ensureLoaded()
+    }
+
+    LaunchedEffect(vm.detail) {
+        if (vm.detail != null) vm.refreshFavoriteState()
+    }
+
+    LaunchedEffect(vm.favMessage) {
+        vm.favMessage?.let {
+            snackbarHostState.showSnackbar(it)
+            vm.favMessage = null
+        }
     }
 
     // 下载是后台任务：入队后立刻返回，页表也是一话下完才写清单。
@@ -113,6 +126,13 @@ fun AnimatedVisibilityScope.PicacgDetailScreen(
             TopAppBar(
                 title = { Text(text = "哔咔 · 内测", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = { NavigationIcon() },
+                actions = {
+                    TextButton(onClick = { favMenuOpen = true }) {
+                        Text(
+                            text = if (vm.localFavorited || vm.networkFavorited == true) "已收藏" else "收藏",
+                        )
+                    }
+                },
             )
         },
     ) { paddingValues ->
@@ -188,6 +208,59 @@ fun AnimatedVisibilityScope.PicacgDetailScreen(
                     onDeleteChapter = { chapter -> deleteTarget = chapter },
                 )
             }
+            // 收藏菜单：本地 / 网络两条轴，和 E 站一致；哔咔没有夹子，网络侧就是一个开关
+            if (favMenuOpen) {
+                val signedIn = PicacgRepository.signedIn()
+                AlertDialog(
+                    onDismissRequest = { favMenuOpen = false },
+                    title = { Text(text = "收藏") },
+                    text = {
+                        Column {
+                            Text(
+                                text = if (vm.localFavorited) "本地收藏 ✓" else "本地收藏",
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(enabled = !vm.favBusy) {
+                                        scope.launch { vm.toggleLocalFavorite() }
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 14.dp),
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                            HorizontalDivider()
+                            val networkLabel = when {
+                                !signedIn -> "网络收藏（需登录）"
+                                vm.networkFavorited == true -> "移出网络收藏 ✓"
+                                else -> "加入网络收藏"
+                            }
+                            Text(
+                                text = networkLabel,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(enabled = signedIn && !vm.favBusy) {
+                                        scope.launch { vm.toggleNetworkFavorite() }
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 14.dp),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = if (signedIn) {
+                                    MaterialTheme.colorScheme.onSurface
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                            if (!signedIn) {
+                                Text(
+                                    text = "哔咔网络收藏需要登录，当前只切换本地收藏",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                )
+                            }
+                        }
+                    },
+                    confirmButton = { TextButton(onClick = { favMenuOpen = false }) { Text(text = "关闭") } },
+                )
+            }
+
             // 删除确认放在 when 外面：when 是 -> 表达式形式，分支里跟不了第二条语句
             deleteTarget?.let { chapter ->
                 val chapterTitle = vm.detail?.chapters?.firstOrNull { it.id == chapter }?.title ?: "第 $chapter 话"
