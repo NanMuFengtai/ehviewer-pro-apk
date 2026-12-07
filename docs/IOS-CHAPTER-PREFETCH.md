@@ -20,7 +20,7 @@ LocalPageImage
 | --- | --- |
 | 触发 | 停在末屏（`hasNextChapter` 为真）+ 横向 + 下一话**整话在本地** + 没预取过 |
 | 取什么 | 下一话第一屏的逻辑页（单页 `[0]`；双页按 core `TwoPagePager.pagesAt(0)`，iOS 的 coverAlone 恒为 true → 也是 `[0]`） |
-| 怎么取 | 读盘 → `ImageLoader` 解码成 `ImageBitmap` → 存进 `NextChapterPrefetch` 的进程内缓存，**缓存键是文件路径** |
+| 怎么取 | 读盘 → `createImageBitmap`（Compose/skiko 自带）解码成 `ImageBitmap` → 存进 `NextChapterPrefetch` 的进程内缓存，**缓存键是文件路径** |
 | 切话后 | `LocalPageImage` 先 `take(path)`，命中就直接 `Image(bitmap=...)`，跳过读盘和解码 |
 | 取消 | 碰屏（点击解析前）、翻走（离开末屏）、退出阅读器（`onBack`）、下一话不在本地 |
 

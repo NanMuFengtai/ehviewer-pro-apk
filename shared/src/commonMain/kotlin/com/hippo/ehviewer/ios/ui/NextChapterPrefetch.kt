@@ -1,12 +1,6 @@
 package com.hippo.ehviewer.ios.ui
 
 import androidx.compose.ui.graphics.ImageBitmap
-import coil3.ImageLoader
-import coil3.PlatformContext
-import coil3.compose.asComposeImageBitmap
-import coil3.request.ImageRequest
-import coil3.request.SuccessResult
-import coil3.toBitmap
 import com.hippo.ehviewer.ios.download.DownloadStore
 import com.hippo.ehviewer.ios.net.IosLog
 import com.hippo.ehviewer.ios.source.Site
@@ -38,19 +32,6 @@ object NextChapterPrefetch {
     private var chapter: Int = -1
 
     private var inFlight: Int = -1
-
-    /**
-     * 只为「解码一张已经拿在手里的字节」用的 loader。
-     *
-     * 不复用 App 的 singleton loader：那一份带着跨淡入和内存缓存，预取只需要解码，
-     * 而且我们的缓存键是文件路径，Coil 那边按 ByteArray 也没法命中，复用它只会多占一份缓存。
-     */
-    private val decodeLoader: ImageLoader by lazy {
-        ImageLoader.Builder(PlatformContext.INSTANCE)
-            .memoryCache(null)
-            .diskCache(null)
-            .build()
-    }
 
     /** 这一话的首屏是不是已经在缓存里（判据里「已经预取过」用它）。 */
     fun isReadyFor(chapterIndex: Int): Boolean = chapter == chapterIndex && images.isNotEmpty()
@@ -105,7 +86,6 @@ object NextChapterPrefetch {
         IosLog.append("[prefetch] start chapter=${chapterIndex + 1} pages=${wanted.size}")
         var done = 0
         try {
-            val loader = decodeLoader
             for (path in wanted) {
                 val bytes = runCatching {
                     FileSystem.SYSTEM.read(path.toPath()) { readByteArray() }
@@ -114,14 +94,12 @@ object NextChapterPrefetch {
                     IosLog.append("[prefetch] read failed ${path.substringAfterLast('/')}")
                     continue
                 }
-                val request = ImageRequest.Builder(PlatformContext.INSTANCE).data(bytes).build()
-                val result = loader.execute(request)
-                val image = (result as? SuccessResult)?.image
-                if (image == null) {
+                val bitmap = decodePageBitmap(bytes)
+                if (bitmap == null) {
                     IosLog.append("[prefetch] decode failed ${path.substringAfterLast('/')}")
                     continue
                 }
-                images[path] = image.toBitmap().asComposeImageBitmap()
+                images[path] = bitmap
                 done++
             }
         } catch (e: CancellationException) {
