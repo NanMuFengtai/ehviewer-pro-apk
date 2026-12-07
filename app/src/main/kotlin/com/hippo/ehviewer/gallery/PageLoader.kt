@@ -394,7 +394,22 @@ abstract class PageLoader(val scope: CoroutineScope, val info: GalleryInfo?, sta
         FileUtils.sanitizeFilename("$title - ${index + 1}.${it.lowercase()}")
     }
 
+    /**
+     * 这个加载器能不能吃上一话预取好的图；null = 不支持（E 站/nhentai/单话本）。
+     * 见 [PagePrefetchCache]。
+     */
+    open val prefetchScope: String? get() = null
+
     fun request(index: Int) {
+        // 上一话停在末屏时可能已经把这一话第一屏解好了：直接命中，省掉磁盘读 + 解码，
+        // 切话后的第一帧就是图。所有权从预取缓存转到本 loader 的页缓存（那边 evict 时 unpin）。
+        prefetchScope?.let { scope ->
+            PagePrefetchCache.take(scope, index)?.let { image ->
+                AppLog.i(TAG, "page ${index + 1} hit next-chapter prefetch")
+                notifyPageSucceed(index, image)
+                return
+            }
+        }
         val prefetchRange = if (index >= prevIndex.load()) {
             index + 1..(index + prefetchPageCount).coerceAtMost(size - 1)
         } else {

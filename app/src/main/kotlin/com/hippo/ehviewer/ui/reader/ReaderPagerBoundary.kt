@@ -35,3 +35,6 @@ internal fun chapterHintAlignment(isPrevious: Boolean, isRtl: Boolean): androidx
     com.ehviewer.core.reader.ChapterHintSide.START -> androidx.compose.ui.Alignment.CenterStart
     com.ehviewer.core.reader.ChapterHintSide.END -> androidx.compose.ui.Alignment.CenterEnd
 }
+
+/** 一话的第一屏包含哪些逻辑页：单页 `[0]`；双页不封面独占时是 `[0, 1]`。 */
+internal fun firstScreenPageIndexes(twoPage: TwoPagePager?): List<Int> = twoPage?.pagesAt(0) ?: listOf(0)

@@ -4,16 +4,21 @@ import com.ehviewer.core.files.delete
 import com.ehviewer.core.files.exists
 import com.ehviewer.core.files.sendTo
 import com.ehviewer.core.source.SourceGalleryDetail
+import com.hippo.ehviewer.gallery.NextChapterPrefetcher
 import com.hippo.ehviewer.gallery.PageLoader
+import com.hippo.ehviewer.gallery.PagePrefetchCache
+import com.hippo.ehviewer.image.Image
 import com.hippo.ehviewer.image.ImageSource
 import com.hippo.ehviewer.image.PathSource
 import com.hippo.ehviewer.util.displayString
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okio.Path
 
 /** 在飞 + 排队的请求上限，网络卡死时不能无限堆协程。 */
@@ -34,7 +39,7 @@ class PicacgPageLoader(
     val chapterId: String,
     startPage: Int,
     private val onSwitchChapter: (String) -> Unit = {},
-) : PageLoader(scope, null, startPage, detail.pages.size) {
+) : PageLoader(scope, null, startPage, detail.pages.size), NextChapterPrefetcher {
 
     private val jobs = ConcurrentHashMap<Int, Job>()
 
@@ -52,6 +57,53 @@ class PicacgPageLoader(
         get() = chapters.indexOfFirst { it.id == chapterId.toLongOrNull() }
 
     override fun switchChapter(chapterId: Long) = onSwitchChapter(chapterId.toString())
+
+    /** 本话的预取作用域：切话后新 loader 用它从预取缓存里取第一屏。 */
+    override val prefetchScope: String
+        get() = prefetchScopeOf(chapterId)
+
+    private fun prefetchScopeOf(chapter: String) = PagePrefetchCache.scopeKey("picacg", detail.gallery.id, chapter)
+
+    override fun nextChapterPrefetchScope(): String? {
+        val next = nextChapterId()?.toString() ?: return null
+        return prefetchScopeOf(next)
+    }
+
+    override suspend fun isNextChapterLocal(): Boolean = withContext(Dispatchers.IO) {
+        val next = nextChapterId()?.toString() ?: return@withContext false
+        PicacgDownloads.localDetail(detail.gallery.id, next)?.pages?.isNotEmpty() == true
+    }
+
+    /**
+     * 预解码下一话第一屏（只第一屏，几张）。
+     *
+     * 只在下一话**已经下载到本地**时做：在线本的图要从网络拉，停在这屏就抢带宽，
+     * 切过去也不一定更快，所以直接返回 0。
+     */
+    override suspend fun prefetchNextChapterFirstScreen(screenIndexes: List<Int>): Int = withContext(Dispatchers.IO) {
+        val next = nextChapterId()?.toString() ?: return@withContext 0
+        // localDetail 只读本地 pages.json，不联网；拿不到就是没下载过这一话
+        val local = PicacgDownloads.localDetail(detail.gallery.id, next) ?: return@withContext 0
+        if (local.pages.isEmpty()) return@withContext 0
+        val scope = prefetchScopeOf(next)
+        var decoded = 0
+        for (index in screenIndexes) {
+            if (index !in local.pages.indices) continue
+            if (PagePrefetchCache.contains(scope, index)) continue
+            val path = PicacgDownloads.localPage(detail.gallery.id, next, index) ?: continue
+            val image = runCatching {
+                Image.decode(
+                    object : PathSource {
+                        override val source = path
+                        override val type = path.name.substringAfterLast('.', "jpg")
+                        override fun close() = Unit
+                    },
+                )
+            }.getOrNull() ?: continue
+            if (PagePrefetchCache.put(scope, index, image)) decoded++
+        }
+        decoded
+    }
 
     private fun url(index: Int) = detail.pages[index].primaryUrl
 
