@@ -228,59 +228,6 @@ fun ReaderScreen(
         onDispose { ScreenBrightness.restore(originalBrightness) }
     }
 
-    // ---------- 设置项的应用入口 ----------
-    // 弹窗和冒烟都走这几个函数，不各写一遍：否则「冒烟改了状态但没写回 Prefs」这种假绿验不出来。
-    fun applyHorizontal(on: Boolean) {
-        horizontal = on
-        ReaderPrefs.horizontal = on
-    }
-
-    fun applyTwoPage(on: Boolean) {
-        twoPage = on
-        ReaderPrefs.twoPage = on
-    }
-
-    fun applyTwoPageReversed(on: Boolean) {
-        twoPageReversed = on
-        ReaderPrefs.twoPageReversed = on
-    }
-
-    fun applyAutoPage(on: Boolean) {
-        autoEnabled = on
-        ReaderPrefs.autoPage = on
-    }
-
-    fun applyAutoInterval(value: Int) {
-        autoInterval = value
-        ReaderPrefs.autoPageInterval = value
-    }
-
-    fun applyAutoLoop(on: Boolean) {
-        autoLoop = on
-        ReaderPrefs.autoPageLoop = on
-    }
-
-    fun applyBrightness(on: Boolean) {
-        brightnessOn = on
-        ReaderPrefs.brightness = on
-        if (!on) ScreenBrightness.restore(originalBrightness)
-    }
-
-    fun applyBrightnessValue(value: Float) {
-        brightnessValue = value
-        ReaderPrefs.brightnessValue = value
-    }
-
-    fun applyTapPreset(preset: TapPreset) {
-        tapPreset = preset
-        ReaderPrefs.tapPreset = preset.value
-    }
-
-    fun applyTapInvert(invert: TapInvert) {
-        tapInvert = invert
-        ReaderPrefs.tapInvert = invert.value
-    }
-
     // ---------- 自动翻页 ----------
     val scope = rememberCoroutineScope()
     val autoController = remember { AutoPageController(autoInterval * 1000L, autoLoop) }
@@ -314,6 +261,66 @@ fun ReaderScreen(
         autoPlaying = false
         if (showHint) hint = "自动翻页已暂停"
     }
+
+    // ---------- 设置项的应用入口 ----------
+    // 弹窗和冒烟都走这几个函数，不各写一遍：否则「冒烟改了状态但没写回 Prefs」这种假绿验不出来。
+    fun applyHorizontal(on: Boolean) {
+        horizontal = on
+        ReaderPrefs.horizontal = on
+    }
+
+    fun applyTwoPage(on: Boolean) {
+        twoPage = on
+        ReaderPrefs.twoPage = on
+    }
+
+    fun applyTwoPageReversed(on: Boolean) {
+        twoPageReversed = on
+        ReaderPrefs.twoPageReversed = on
+    }
+
+    fun applyAutoPage(on: Boolean) {
+        autoEnabled = on
+        ReaderPrefs.autoPage = on
+        // 这个开关就是播放开关：关掉要立刻停（否则「关了它还在翻」就是没生效）
+        if (on) {
+            autoPlaying = true
+        } else if (autoPlaying) {
+            pauseAuto(showHint = false)
+        }
+    }
+
+    fun applyAutoInterval(value: Int) {
+        autoInterval = value
+        ReaderPrefs.autoPageInterval = value
+    }
+
+    fun applyAutoLoop(on: Boolean) {
+        autoLoop = on
+        ReaderPrefs.autoPageLoop = on
+    }
+
+    fun applyBrightness(on: Boolean) {
+        brightnessOn = on
+        ReaderPrefs.brightness = on
+        if (!on) ScreenBrightness.restore(originalBrightness)
+    }
+
+    fun applyBrightnessValue(value: Float) {
+        brightnessValue = value
+        ReaderPrefs.brightnessValue = value
+    }
+
+    fun applyTapPreset(preset: TapPreset) {
+        tapPreset = preset
+        ReaderPrefs.tapPreset = preset.value
+    }
+
+    fun applyTapInvert(invert: TapInvert) {
+        tapInvert = invert
+        ReaderPrefs.tapInvert = invert.value
+    }
+
 
     LaunchedEffect(autoPlaying, autoInterval, autoLoop, horizontal, twoPageActive) {
         if (!autoPlaying) return@LaunchedEffect
@@ -522,9 +529,6 @@ fun ReaderScreen(
         delay(1_200)
         applyAutoPage(true)
         applyAutoInterval(3)
-        // 设置里的开关只是「默认开」；真正开始翻页由底栏那颗按钮切 `autoPlaying`。
-        // 冒烟直接置位同一个 state（不走 UI 点击，但也不是另一条路径）。
-        autoPlaying = true
         delay(500)
         IosLog.append("[prefs] autoPage=true(3s) -> ${liveState.value}")
         // 3 秒一动，等 4 秒看页号有没有自己往前走
