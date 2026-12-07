@@ -3,7 +3,7 @@ package com.ehviewer.core.source.search
 import com.ehviewer.core.source.SourceId
 
 /**
- * 换源重搜支持的四个源，顺序就是 chip 的顺序。
+ * 换源重搜支持的源，顺序就是 chip 的顺序。
  *
  * 为什么放在 core：映射只跟「这个站的搜索语法吃什么」有关，和 UI 无关。
  * Android 侧原来的副本在 `app/.../research/QueryMapping.kt`（按 SiteKey），
@@ -16,6 +16,12 @@ enum class ResearchSource(val sourceId: SourceId, val label: String, val display
 
     /** 绅士漫画（wnacg）：HTML 源，只有关键词搜索，没有命名空间语法。 */
     HTMANGA(SourceId.HTMANGA, "漫", "绅士漫画"),
+
+    /**
+     * 哔咔（picacg）：接口搜索只有关键词，没有 `female:`/`language:` 这类语法。
+     * 必须登录（没登录时列表和搜索都 401），换源过去会提示去登录而不是空列表。
+     */
+    PICACG(SourceId.PICACG, "哔", "哔咔"),
     ;
 
     companion object {
@@ -66,10 +72,11 @@ data class MappedQuery(
 /**
  * 换源重搜的查询映射（纯函数）。
  *
- * 四个源的语法能力差别很大：
+ * 各源的语法能力差别很大：
  * - E/H 原生吃 `female:` / `artist:` / `language:` 和 `-排除`，原文直传；
  * - nhentai 只有关键词，`ns:value` 降级成 `value` 并明示，`language:` 与 `-排除` 直接判不支持；
  * - 绅士漫画同 nhentai（关键词搜索），但文案说「语法」而不是「过滤」；
+ * - 哔咔（picacg）同 nhentai 的分支：没有语言索引、不吃负词，命名空间降级成裸词；
  * - 纯数字编号（5～10 位）只在它所属的源有效，换源时提示而不是拿别的站的 id 去搜。
  *
  * 不支持的判断先于任何网络请求，所以「不支持」永远不会表现成「没找到」。
@@ -112,6 +119,7 @@ object QueryMapping {
             ResearchSource.HITOMI -> MappedQuery(source = target, text = trimmed)
             ResearchSource.NHENTAI -> mapToNhentai(terms, trimmed)
             ResearchSource.HTMANGA -> mapToHtmanga(terms, trimmed)
+            ResearchSource.PICACG -> mapToPicacg(terms, trimmed)
         }
     }
 
@@ -195,6 +203,50 @@ object QueryMapping {
             term.isNotBlank() -> term
             else -> null
         }
+    }
+
+    /**
+     * 哔咔（picacg）只有关键词搜索：接口的 `keyword` 参数不接受 `female:` 这种命名空间，
+     * 也没有语言过滤。所以
+     * - `female:巨乳` → 降级成 `巨乳` 并明示（能搜，但不是精确标签）；
+     * - `language:` / `-排除` → **判不支持**，不拿空列表冒充「没找到」。
+     */
+    private fun mapToPicacg(terms: SearchTerms, raw: String): MappedQuery {
+        terms.language?.let {
+            return MappedQuery(
+                source = ResearchSource.PICACG,
+                unsupported = UnsupportedQuery(
+                    UnsupportedCode.LANGUAGE_FILTER,
+                    it,
+                    "哔咔没有 language: 过滤，换 E 或 H 试试",
+                ),
+            )
+        }
+        if (terms.negative.isNotEmpty()) {
+            return MappedQuery(
+                source = ResearchSource.PICACG,
+                unsupported = UnsupportedQuery(
+                    UnsupportedCode.NEGATIVE_TERM,
+                    terms.negative.joinToString(" ") { "-$it" },
+                    "哔咔不支持 -排除，换 E 或 H 试试",
+                ),
+            )
+        }
+
+        val degraded = mutableListOf<String>()
+        val words = degradeNamespaces(terms, degraded)
+        if (words.isEmpty()) {
+            return MappedQuery(
+                source = ResearchSource.PICACG,
+                unsupported = UnsupportedQuery(UnsupportedCode.EMPTY_QUERY, raw, "降级后没有可搜的关键词"),
+            )
+        }
+        val text = words.joinToString(" ")
+        // 文案照码匠给的样子：说清「降级了」和「实际搜的是什么」
+        val notices = degraded.distinct().map { namespace ->
+            "哔咔不支持 $namespace: 语法，已按关键词「$text」搜索"
+        }
+        return MappedQuery(source = ResearchSource.PICACG, text = text, notices = notices)
     }
 
     private fun mapToNhentai(terms: SearchTerms, raw: String): MappedQuery {

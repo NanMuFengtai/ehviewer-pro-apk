@@ -19,6 +19,8 @@ import com.hippo.ehviewer.hitomi.hitomiErrorText
 import com.hippo.ehviewer.htmanga.HtmangaRepository
 import com.hippo.ehviewer.htmanga.htmangaErrorText
 import com.hippo.ehviewer.nhentai.NhentaiApi
+import com.hippo.ehviewer.picacg.PicacgRepository
+import com.hippo.ehviewer.picacg.picacgErrorText
 import com.hippo.ehviewer.util.AppLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -178,6 +180,8 @@ class SourceResearchViewModel(
             ResearchSource.NHENTAI -> fetchNhentai(state, mapping, reset)
             ResearchSource.HITOMI -> fetchHitomi(state, mapping, reset)
             ResearchSource.HTMANGA -> fetchHtmanga(state, mapping, reset)
+            // 哔咔走同一个 Source 契约（PicacgRepository.source()），不另写解析
+            ResearchSource.PICACG -> fetchPicacg(state, mapping, reset)
         }
     }
 
@@ -263,10 +267,34 @@ class SourceResearchViewModel(
         AppLog.i(TAG, "htmanga page $next loaded ${items.size} more=${page.hasMore}")
     }
 
+    /**
+     * 哔咔：接口搜索只有关键词，页表/封面和哔咔列表页完全同源（[PicacgRepository.source]）。
+     * 没登录时 source 会抛 Unauthorized，文案由 [picacgErrorText] 给「去登录」那句。
+     */
+    private suspend fun fetchPicacg(state: SourceListState, mapping: MappedQuery, reset: Boolean) {
+        val next = if (reset) 0 else state.page + 1
+        val page = PicacgRepository.source().list(
+            SourceQuery(mode = QueryMode.SEARCH, text = mapping.text, page = next, pageSize = PAGE_SIZE),
+        )
+        val items = page.galleries.map { gallery ->
+            ResearchItem(
+                source = ResearchSource.PICACG,
+                id = gallery.id,
+                title = gallery.title,
+                pages = gallery.pageCount,
+                language = gallery.language,
+                payload = gallery,
+            )
+        }
+        state.apply(reset = reset, next = items, more = page.hasMore)
+        AppLog.i(TAG, "picacg page $next loaded ${items.size} more=${page.hasMore}")
+    }
+
     private fun errorText(source: ResearchSource, error: Throwable): String = when (source) {
         ResearchSource.EH -> error.message?.takeIf { it.isNotBlank() } ?: "E-Hentai 搜索失败"
         ResearchSource.NHENTAI -> error.message?.takeIf { it.isNotBlank() } ?: "nhentai 搜索失败"
         ResearchSource.HITOMI -> hitomiErrorText(error)
         ResearchSource.HTMANGA -> htmangaErrorText(error)
+        ResearchSource.PICACG -> picacgErrorText(error)
     }
 }

@@ -25,6 +25,7 @@ val ResearchSource.siteKey: String
         ResearchSource.NHENTAI -> SiteKey.NHENTAI
         ResearchSource.HITOMI -> SiteKey.HITOMI
         ResearchSource.HTMANGA -> SiteKey.HTMANGA
+        ResearchSource.PICACG -> SiteKey.PICACG
     }
 
 fun researchSourceOfSiteKey(site: String): ResearchSource = ResearchSource.entries.firstOrNull { it.siteKey == site } ?: ResearchSource.EH

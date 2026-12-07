@@ -173,4 +173,51 @@ class QueryMappingTest {
         assertEquals(UnsupportedCode.GALLERY_ID, result.unsupported?.code)
         assertTrue(result.unsupported?.message.orEmpty().contains("原站点"))
     }
+
+    // 哔咔（picacg）：只有关键词搜索。
+    // 15. 普通词直传，不降级也不提示
+    @Test
+    fun picacgPassesPlainKeywordThrough() {
+        val result = map("巨乳", ResearchSource.PICACG)
+        assertEquals("巨乳", result.text)
+        assertEquals(true, result.canSearch)
+        assertEquals(emptyList<String>(), result.notices)
+    }
+
+    // 16. 命名空间降级成裸词，并且明示「降级了、实际搜的是什么」
+    @Test
+    fun picacgDegradesNamespaceWithNotice() {
+        val result = map("female:巨乳", ResearchSource.PICACG)
+        assertEquals("巨乳", result.text)
+        assertEquals(true, result.canSearch)
+        assertEquals(1, result.notices.size)
+        assertTrue(result.notices[0].contains("哔咔不支持 female: 语法"), result.notices[0])
+        assertTrue(result.notices[0].contains("巨乳"), result.notices[0])
+    }
+
+    // 17. language: 判不支持——不许发请求拿空列表冒充「没找到」
+    @Test
+    fun picacgRejectsLanguageFilter() {
+        val result = map("language:chinese", ResearchSource.PICACG)
+        assertEquals(false, result.canSearch)
+        assertEquals(UnsupportedCode.LANGUAGE_FILTER, result.unsupported?.code)
+        assertTrue(result.unsupported!!.message.contains("哔咔没有 language: 过滤"), result.unsupported!!.message)
+    }
+
+    // 18. -排除 判不支持
+    @Test
+    fun picacgRejectsNegativeTerm() {
+        val result = map("巨乳 -ahegao", ResearchSource.PICACG)
+        assertEquals(false, result.canSearch)
+        assertEquals(UnsupportedCode.NEGATIVE_TERM, result.unsupported?.code)
+        assertTrue(result.unsupported!!.message.contains("哔咔不支持 -排除"), result.unsupported!!.message)
+    }
+
+    // 19. 从别的源换过来时，纯数字编号只在原站有效
+    @Test
+    fun picacgRejectsGalleryIdFromOtherSource() {
+        val result = QueryMapping.map("1234567", ResearchSource.PICACG, ResearchSource.EH)
+        assertNull(result.galleryId)
+        assertEquals(UnsupportedCode.GALLERY_ID, result.unsupported?.code)
+    }
 }
