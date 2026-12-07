@@ -275,6 +275,28 @@ class PicacgDownloaderTest {
         assertTrue(again.chapters.isEmpty())
     }
 
+    @Test
+    fun fakeProvidesARealSingleChapterBook() = runBlocking {
+        // 假数据里有一本没有章节表的（编号 101），设备上用它验「一本书只有一话」那条链路
+        val singleId = PicacgFake.idOf(101)
+        val detail = source(FakeHttp()).detail(singleId, includeRelated = false)
+
+        assertTrue("编号 101 应该是单话本（eps 空）", detail.chapters.isEmpty())
+        assertEquals(12, detail.pages.size)
+
+        // 单话本整本下：一话、id 1、12 页
+        val plan = PicacgDownloader(
+            source = { source(FakeHttp()) },
+            completedChapters = { emptySet() },
+        ).plan(singleId, null)
+        assertEquals(1, plan.chapters.size)
+        assertEquals("1", plan.chapters[0].id)
+        assertEquals(12, plan.totalPages)
+
+        // 别的编号仍然是两话，别把假数据整体改成单话
+        assertTrue(source(FakeHttp()).detail(PicacgFake.idOf(100), includeRelated = false).chapters.size == 2)
+    }
+
     // ---------------------------------------------------------------- 假传输层
 
     private fun source(http: SourceHttp, signedIn: Boolean = true): PicacgSource = PicacgSource(

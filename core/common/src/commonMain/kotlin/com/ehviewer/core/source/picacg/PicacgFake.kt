@@ -79,7 +79,7 @@ object PicacgFake {
             "\"likesCount\":${1000 + (seed % 40) * 37}",
             "\"commentsCount\":12",
             "\"pagesCount\":${24 + (seed % 12) * 6}",
-            "\"epsCount\":2",
+            "\"epsCount\":" + if (seed in SINGLE_CHAPTER_NUMBERS) "1" else "2",
             thumbJson(id),
             "\"isFavourite\":false",
             "\"isLiked\":false",
@@ -106,9 +106,25 @@ object PicacgFake {
      */
     private fun comicById(id: String): String = comicJson(id, numberOf(id))
 
-    private fun epsBody(): String = "{\"code\":200,\"message\":\"success\",\"data\":{\"eps\":{\"docs\":[" +
-        "{\"title\":\"第 2 话 後編\"},{\"title\":\"第 1 话 前編\"}" +
-        "],\"total\":2,\"page\":1,\"pages\":1}}}"
+    /**
+     * 没有章节表的「单话本」编号。
+     *
+     * 用它验「一本书只有一话」那条链路（详情页没有章節列表、整本下载落一个话目录、
+     * 卡片 1 話 · 12P、阅读器按话 1/12）。只影响假响应，真接口仍是服务器给什么返回什么。
+     */
+    val SINGLE_CHAPTER_NUMBERS = setOf(101)
+
+    private fun epsBody(path: String): String {
+        val id = path.substringAfter("comics/").substringBefore("/eps")
+        if (numberOf(id) in SINGLE_CHAPTER_NUMBERS) {
+            // 空章节表 == 单话本（core 的 PicacgSource 会把它当「没有话」处理）
+            return "{\"code\":200,\"message\":\"success\",\"data\":{\"eps\":{\"docs\":[]," +
+                "\"total\":0,\"page\":1,\"pages\":1}}}"
+        }
+        return "{\"code\":200,\"message\":\"success\",\"data\":{\"eps\":{\"docs\":[" +
+            "{\"title\":\"第 2 话 後編\"},{\"title\":\"第 1 话 前編\"}" +
+            "],\"total\":2,\"page\":1,\"pages\":1}}}"
+    }
 
     private fun pagesBody(order: Int): String {
         val docs = (1..12).joinToString(",") { page ->
@@ -139,7 +155,7 @@ object PicacgFake {
             path.startsWith("categories") -> categoriesBody()
             path.contains("leaderboard") -> listBody(6)
             path.contains("advanced-search") -> comicsBody(3, 1)
-            path.contains("/eps?") -> epsBody()
+            path.contains("/eps?") -> epsBody(path)
             path.contains("/pages?") -> {
                 val order = Regex("/order/(\\d+)/").find(path)?.groupValues?.get(1)?.toIntOrNull() ?: 1
                 pagesBody(order)

@@ -526,6 +526,25 @@ object DownloadManager : CoroutineScope {
         }
     }
 
+    /**
+     * 下载目录被外部改动过（详情页删掉某一话）之后，把整本页数重算并推给界面。
+     *
+     * 走的是任务结束那一套：改 `info.pages` → 写库 → `notifyFlow` 通知。
+     * 卡片上的「xP」和「N 話」都跟着这次通知刷新，不再等下一次任务。
+     *
+     * 只剩 0 页的情况不走这里——调用方直接 `deleteDownload(..., deleteFiles = true)`
+     * 把整条记录撤掉（留一条 0P 的下载比「没下载过」更让人困惑）。
+     */
+    suspend fun refreshPageTotal(site: String, gid: Long) = command {
+        val info = mAllInfoMap[downloadKey(site, gid)] ?: return@command
+        val total = SourceDownloaders.pageTotalOf(site, info.gidText ?: gid.toString())
+        if (total <= 0 || total == info.pages) return@command
+        info.pages = total
+        persist { EhDB.updateGalleryPageCount(site, gid, total) }
+        saveStates(listOf(info))
+        mutableNotifyFlow.emit(info)
+    }
+
     /** @deprecated 只对 E 站正确；多站时传 DownloadInfo 列表。 */
     suspend fun deleteRangeDownload(gidList: LongArray) = deleteRangeDownload(
         gidList.distinct().mapNotNull { getDownloadInfo(SiteKey.EH, it) },
