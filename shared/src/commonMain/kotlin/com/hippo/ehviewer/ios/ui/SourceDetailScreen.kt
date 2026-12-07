@@ -15,12 +15,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -42,6 +44,8 @@ import com.ehviewer.core.source.SourceGalleryDetail
 import com.ehviewer.core.source.SourceId
 import com.ehviewer.core.source.SourceTag
 import com.ehviewer.core.source.picacg.PicacgId
+import com.hippo.ehviewer.ios.download.DownloadStore
+import com.hippo.ehviewer.ios.download.IosDownloader
 import com.hippo.ehviewer.ios.source.CoreSources
 import com.hippo.ehviewer.ios.source.IosRelated
 import com.hippo.ehviewer.ios.source.ListEntry
@@ -204,30 +208,34 @@ fun SourceDetailScreen(
                             TagSection(tagGroups, onTagClick)
                         }
 
-                        // 哔咔多话：一章一个 chip。点一话直接取那一话的页表并进阅读器
-                        // （和 Android 的章节表一致：点第几话就落在第几话第 1 页）。
-                        // 单话源 `chapters` 为空，这一段不出现。
+                        // 哔咔多话：一话一行。左侧点标题进阅读器读那一话，右侧是这一话的下载/删除。
+                        // 单话源 chapters 为空，这一段不出现（整本下载由下面的 DownloadActionBar 负责）。
                         val chapters = d?.chapters.orEmpty()
                         if (chapters.size > 1) {
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            val chapterPages = rememberChapterDownloadStates(site, galleryIdText)
+                            var pendingDelete by remember(site, galleryIdText) {
+                                mutableStateOf<com.ehviewer.core.source.SourceChapter?>(null)
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
                                     if (loadingChapter) "共 ${chapters.size} 話 · 载入中…" else "共 ${chapters.size} 話",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    chapters.forEach { ch ->
-                                        val selected = (chapterId ?: chapters.first().id) == ch.id
-                                        Box(
+                                chapters.forEach { ch ->
+                                    val downloadedPages = chapterPages[ch.id]
+                                    val selected = (chapterId ?: chapters.first().id) == ch.id
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            "${ch.index + 1}. ${ch.title.ifBlank { "第 ${ch.index + 1} 話" }}",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = if (selected) MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.onSurface,
                                             modifier = Modifier
-                                                .clip(RoundedCornerShape(50))
-                                                .background(
-                                                    if (selected) MaterialTheme.colorScheme.primary
-                                                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                                                )
+                                                .weight(1f)
                                                 .clickable(enabled = !loadingChapter) {
                                                     scope.launch {
                                                         loadingChapter = true
@@ -265,17 +273,43 @@ fun SourceDetailScreen(
                                                         loadingChapter = false
                                                     }
                                                 }
-                                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                                        ) {
-                                            Text(
-                                                "${ch.index + 1}. ${ch.title.ifBlank { "第 ${ch.index + 1} 話" }}",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = if (selected) MaterialTheme.colorScheme.onPrimary
-                                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
+                                                .padding(vertical = 8.dp),
+                                        )
+                                        if (downloadedPages != null) {
+                                            TextButton(onClick = { pendingDelete = ch }) {
+                                                Text("已下载 $downloadedPages 页", style = MaterialTheme.typography.labelMedium)
+                                            }
+                                        } else {
+                                            TextButton(
+                                                onClick = {
+                                                    IosDownloader.start(
+                                                        site = site,
+                                                        sourceId = sourceId,
+                                                        galleryId = galleryIdText,
+                                                        chapterId = ch.id,
+                                                    )
+                                                },
+                                            ) {
+                                                Text("下载", style = MaterialTheme.typography.labelMedium)
+                                            }
                                         }
                                     }
                                 }
+                            }
+                            pendingDelete?.let { ch ->
+                                AlertDialog(
+                                    onDismissRequest = { pendingDelete = null },
+                                    text = { Text("删除「${ch.title.ifBlank { "第 ${ch.index + 1} 話" }}」这一话的下载？") },
+                                    confirmButton = {
+                                        TextButton(onClick = {
+                                            DownloadStore.removeChapter(site, galleryIdText, ch.id)
+                                            pendingDelete = null
+                                        }) { Text("删除") }
+                                    },
+                                    dismissButton = {
+                                        TextButton(onClick = { pendingDelete = null }) { Text("取消") }
+                                    },
+                                )
                             }
                         }
 
