@@ -32,6 +32,7 @@ import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.ErrorResult
 import com.ehviewer.core.reader.DecodedImage
+import com.ehviewer.core.reader.ErrorText
 import com.hippo.ehviewer.ios.net.IosLog
 import okio.FileSystem
 import okio.Path.Companion.toPath
@@ -127,7 +128,7 @@ internal fun ReaderNetImage(
                 }
             },
             onError = { state ->
-                val reason = (state.result as? ErrorResult)?.throwable?.message ?: "网络错误"
+                val reason = ErrorText.short((state.result as? ErrorResult)?.throwable?.message, "网络错误")
                 failed = "第 ${index + 1} 页加载失败：$reason"
                 IosLog.append("[reader] net page $index failed: $reason")
             },
@@ -219,8 +220,8 @@ internal fun LocalPageImage(
                         }
                     },
                     onError = { state ->
-                        val reason = (state.result as? ErrorResult)?.throwable?.message ?: "未知"
-                        decodeError = "第 ${index + 1} 页解码失败"
+                        val reason = ErrorText.short((state.result as? ErrorResult)?.throwable?.message)
+                        decodeError = "第 ${index + 1} 页解码失败（$reason）"
                         IosLog.append(
                             "[reader] local page $index decode failed " +
                                 "${path.substringAfterLast('/')}: $reason",

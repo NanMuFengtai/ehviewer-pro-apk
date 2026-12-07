@@ -590,7 +590,9 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                 PageRef("https://invalid.invalid/fallback-2.webp", 0, 0),
             )
         // 缺页/截断时整本回网络（探针地址必然失败）；坏图本地路径还在，会走到解码失败
-        ReadProgress.write(Site.HITOMI, gid.hashCode().toLong(), 0, chapter = null)
+        // 坏图那条要落在第 2 页才看得到解码失败；其它三条第 1 页就会走网络错误页
+        val startPage = if (kind == "broken") 1 else 0
+        ReadProgress.write(Site.HITOMI, gid.hashCode().toLong(), startPage, chapter = null)
         screen = Screen.Reader(Site.HITOMI, gid.hashCode().toLong(), "异常路径·$kind", pages, token = gid)
     }
 
