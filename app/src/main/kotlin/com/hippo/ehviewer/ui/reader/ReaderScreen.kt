@@ -318,6 +318,7 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
     }
     val showSeekbar by Settings.showReaderSeekbar.collectAsState()
     val readingMode by Settings.readingMode.collectAsState { resolveReadingMode(it, webtoon) }
+    LaunchedEffect(readingMode) { AppLog.i("READER-MODE", "readingMode=$readingMode webtoon=$webtoon") }
     val coverAlone by Settings.twoPageCoverAlone.collectAsState()
     val isTwoPageSelected = readingMode == ReadingModeType.TWO_PAGE || readingMode == ReadingModeType.TWO_PAGE_REVERSED
     // 条漫是长条图，塞进双页会被压扁；退回单页显示并提示一次，不改用户设置
@@ -361,7 +362,7 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
             else -> null
         }
     }
-    val pagerState = rememberPagerState(twoPage?.pageToScreen(pageLoader.startPage) ?: pageLoader.startPage) {
+    val pagerState = rememberPagerState(displayIndexOf(pageLoader.startPage, twoPage)) {
         // 双页的 pager 单位是「屏」，单页/条漫还是逻辑页
         twoPage?.screenCount ?: pageLoader.size
     }
@@ -369,7 +370,7 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
     // 页数也作为 key：换章节后 pageLoader 是新的（外层 key(loader) 会重建整个 ReaderScreen），
     // 但同一 loader 的 size 变化（源分页补全）时也要重新对齐。
     LaunchedEffect(twoPage, pageLoader.size) {
-        val target = twoPage?.pageToScreen(pageLoader.startPage) ?: pageLoader.startPage
+        val target = displayIndexOf(pageLoader.startPage, twoPage)
         if (pagerState.currentPage != target) pagerState.scrollToPage(target)
     }
     val syncState = rememberSliderPagerDoubleSyncState(lazyListState, pagerState, pageLoader)
@@ -836,6 +837,7 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
                     fired = autoNextStateNow.value.fired,
                     cancelReason = autoNextStateNow.value.cancelReason?.label,
                     readingMode = effectiveReadingMode.name,
+                    savedPage = pageLoader.startPage,
                 )
 
                 override fun turnToScreen(screen: Int) {

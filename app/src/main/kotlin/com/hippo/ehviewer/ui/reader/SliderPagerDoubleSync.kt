@@ -51,8 +51,9 @@ class SliderPagerDoubleSync(
 
     @Composable
     fun Sync(webtoon: Boolean, twoPage: TwoPagePager?, onPageSelected: () -> Unit) {
-        val pageOf = remember(twoPage) { { screen: Int -> twoPage?.screenToFirstPage(screen) ?: screen } }
-        val screenOf = remember(twoPage) { { page: Int -> twoPage?.pageToScreen(page) ?: page } }
+        // 屏号 ↔ 页号只有这一条换算（progressPageOf / displayIndexOf），别再各写一份
+        val pageOf = remember(twoPage) { { screen: Int -> progressPageOf(screen, twoPage) } }
+        val screenOf = remember(twoPage) { { page: Int -> displayIndexOf(page, twoPage) } }
         val currentOnPageSelected by rememberUpdatedState(onPageSelected)
 
         // pager / 列表 → 滑块

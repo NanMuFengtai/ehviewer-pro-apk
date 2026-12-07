@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -67,7 +68,7 @@ object ReaderHarness {
  * 接收 `am broadcast` 的步骤串并执行。
  *
  * 步骤（逗号分隔，一次广播里跑完，不受 adb 往返影响）：
- * `state` / `last` / `prev` / `touch` / `appbar` / `enter:N`（1 基）/ `wait:3`。
+ * `state` / `last` / `prev` / `goto:N` / `touch` / `appbar` / `mode:N` / `enter:N`（1 基）/ `wait:3`。
  */
 class ReaderHarnessReceiver : BroadcastReceiver() {
     private val tag = "READER-HARNESS"
@@ -117,6 +118,36 @@ class ReaderHarnessReceiver : BroadcastReceiver() {
                     step == "waitattach" -> {
                         val ok = awaitHandle(15_000)
                         if (!ok) AppLog.w(tag, "pid=$pid NO-READER 等 15 秒没挂上")
+                    }
+                    step.startsWith("mode:") -> {
+                        // 切阅读模式：进度审计要按 单页/双页/条漫 各跑一遍
+                        val mode = step.substringAfter(':').toIntOrNull() ?: 2
+                        withContext(Dispatchers.Main) {
+                            Settings.withMutableSnapshot { it[Settings.readingMode] = mode }
+                        }
+                        delay(1200)
+                        val readBack = withContext(Dispatchers.Default) { Settings.readingMode.value }
+                        AppLog.i(tag, "pid=$pid MODE $mode -> $readBack")
+                    }
+                    step == "probe-mode" -> {
+                        // 设置改了阅读器没响应时，先分清是 flow 没 emit 还是 Compose 没重组
+                        val seen = mutableListOf<Int>()
+                        val job = scope.launch {
+                            Settings.readingMode.valueFlow().take(3).collect { seen += it }
+                        }
+                        delay(500)
+                        val before = withContext(Dispatchers.Default) { Settings.readingMode.value }
+                        val target = if (before == 6) 4 else 6
+                        Settings.withMutableSnapshot { it[Settings.readingMode] = target }
+                        delay(2500)
+                        job.cancel()
+                        val after = withContext(Dispatchers.Default) { Settings.readingMode.value }
+                        AppLog.i(tag, "pid=$pid PROBE mode wrote=$target emits=$seen stored=$after")
+                    }
+                    step.startsWith("goto:") -> {
+                        val page = (step.substringAfter(':').toIntOrNull() ?: 1) - 1
+                        withContext(Dispatchers.Main) { ReaderHarness.handle?.turnToScreen(page) }
+                        delay(400)
                     }
                     step.startsWith("wait:") -> {
                         val seconds = step.substringAfter(':').toDoubleOrNull() ?: 1.0
@@ -172,6 +203,8 @@ data class ReaderHarnessSnapshot(
     val fired: Boolean,
     val cancelReason: String?,
     val readingMode: String,
+    /** 阅读器认为「落库页」（0 基）；切话/退出存的就是它。 */
+    val savedPage: Int,
 ) {
     /** `chapter=2/2 title=第二话 screen=3/3 atEnd=true countdown=0ms fired=false reason=碰屏` */
     fun format(): String = buildString {
@@ -184,5 +217,6 @@ data class ReaderHarnessSnapshot(
         append(" fired=").append(fired)
         append(" reason=").append(cancelReason ?: "-")
         append(" mode=").append(readingMode)
+        append(" savedPage=").append(savedPage + 1)
     }
 }
