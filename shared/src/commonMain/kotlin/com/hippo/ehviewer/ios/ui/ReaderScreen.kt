@@ -20,6 +20,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -120,6 +121,13 @@ fun ReaderScreen(
      * 真双指捏合没法用冒烟注入，这条只验「双击 → 缩放态 → 翻页 → 复位」这条链。
      */
     smokeZoom: Boolean = false,
+    /**
+     * 冒烟专用：启动后按脚本逐项改阅读器设置，每次改完打一行**当时**的派生状态（正式包恒 false）。
+     *
+     * 判据是「改完不离开阅读器，下一行日志里的派生值就变了」——这正是书虫在 Android 上做的九项审计。
+     * 日志里的值取自 [liveState]（每次组合 `SideEffect` 刷新），**不是**启动时固化的快照。
+     */
+    smokePrefs: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     // 切话耗时观测：章节变了才重新起跑（判据见 NextChapterPrefetch.kt 的 ReaderPerf）
@@ -218,6 +226,77 @@ fun ReaderScreen(
     }
     DisposableEffect(Unit) {
         onDispose { ScreenBrightness.restore(originalBrightness) }
+    }
+
+    // ---------- 设置项的应用入口 ----------
+    // 弹窗和冒烟都走这几个函数，不各写一遍：否则「冒烟改了状态但没写回 Prefs」这种假绿验不出来。
+    fun applyHorizontal(on: Boolean) {
+        horizontal = on
+        ReaderPrefs.horizontal = on
+    }
+
+    fun applyTwoPage(on: Boolean) {
+        twoPage = on
+        ReaderPrefs.twoPage = on
+    }
+
+    fun applyTwoPageReversed(on: Boolean) {
+        twoPageReversed = on
+        ReaderPrefs.twoPageReversed = on
+    }
+
+    fun applyAutoPage(on: Boolean) {
+        autoEnabled = on
+        ReaderPrefs.autoPage = on
+    }
+
+    fun applyAutoInterval(value: Int) {
+        autoInterval = value
+        ReaderPrefs.autoPageInterval = value
+    }
+
+    fun applyAutoLoop(on: Boolean) {
+        autoLoop = on
+        ReaderPrefs.autoPageLoop = on
+    }
+
+    fun applyBrightness(on: Boolean) {
+        brightnessOn = on
+        ReaderPrefs.brightness = on
+        if (!on) ScreenBrightness.restore(originalBrightness)
+    }
+
+    fun applyBrightnessValue(value: Float) {
+        brightnessValue = value
+        ReaderPrefs.brightnessValue = value
+    }
+
+    fun applyTapPreset(preset: TapPreset) {
+        tapPreset = preset
+        ReaderPrefs.tapPreset = preset.value
+    }
+
+    fun applyTapInvert(invert: TapInvert) {
+        tapInvert = invert
+        ReaderPrefs.tapInvert = invert.value
+    }
+
+    // ---------- 审计用的实时快照 ----------
+    // 书虫那两轮被「闭包固化了首次组合的值」坑过（effectiveReadingMode / screenCount / brightness），
+    // iOS 这边同样存在这个风险：LaunchedEffect 的 lambda 捕获的是**组合时的 val**（`vertical`、`pager`）。
+    // 所以审计日志一律读这个由 SideEffect 每次组合刷新的字符串，不读捕获的 val。
+    val liveState = remember { mutableStateOf("") }
+    SideEffect {
+        val verticalNow = !horizontal
+        val twoPageNow = twoPage && !verticalNow
+        val next =
+            "horizontal=$horizontal vertical=$verticalNow twoPage=$twoPage " +
+                "twoPageActive=$twoPageNow reversed=$twoPageReversed " +
+                "screenCount=${if (twoPageNow) (pager?.screenCount ?: -1) else pages.size} " +
+                "page=${pagerState.currentPage} tapPreset=${tapPreset.name} tapInvert=${tapInvert.name} " +
+                "auto=$autoEnabled/${autoInterval}s playing=$autoPlaying " +
+                "brightness=$brightnessOn/$brightnessValue"
+        if (liveState.value != next) liveState.value = next
     }
 
     // ---------- 自动翻页 ----------
@@ -354,9 +433,11 @@ fun ReaderScreen(
         NextChapterPrefetch.clear("碰屏")
         IosLog.append("[smoke] smoke-tap edge=$edge")
         val x = if (edge == "left") 0.05f else 0.95f
+        // 注意别用上面的 `vertical`（组合期算出来的 val，会是启动时的快照）：
+        // 这里从 state 现算，和真实手势同口径
         val action = resolveTapAction(
             preset = tapPreset,
-            vertical = vertical,
+            vertical = !horizontal,
             x = x,
             y = 0.5f,
             invert = tapInvert,
@@ -424,12 +505,72 @@ fun ReaderScreen(
         }
     }
 
+    // 设置即时生效冒烟：逐项改，每改一项打一行「当时的派生状态」
+    LaunchedEffect(smokePrefs) {
+        if (!smokePrefs) return@LaunchedEffect
+        delay(2_000)
+        applyTwoPage(true)
+        delay(500)
+        IosLog.append("[prefs] twoPage=true -> ${liveState.value}")
+
+        delay(1_200)
+        applyTwoPageReversed(true)
+        delay(500)
+        IosLog.append("[prefs] twoPageReversed=true -> ${liveState.value}")
+
+        delay(1_200)
+        applyAutoPage(true)
+        applyAutoInterval(3)
+        delay(500)
+        IosLog.append("[prefs] autoPage=true(3s) -> ${liveState.value}")
+        // 3 秒一动，等 4 秒看页号有没有自己往前走
+        delay(4_000)
+        IosLog.append("[prefs] autoPage tick -> ${liveState.value}")
+        applyAutoPage(false)
+
+        delay(1_200)
+        applyTapInvert(TapInvert.HORIZONTAL)
+        delay(500)
+        IosLog.append("[prefs] tapInvert=水平 -> ${liveState.value}")
+        // 用**当前**的 tapInvert 解析一次左缘：反转后左缘应该是下一页
+        val action = resolveTapAction(
+            preset = tapPreset,
+            vertical = !horizontal,
+            x = 0.05f,
+            y = 0.5f,
+            invert = tapInvert,
+        )
+        IosLog.append("[prefs] tap 左缘 -> action=$action")
+
+        delay(800)
+        applyBrightness(true)
+        applyBrightnessValue(0.35f)
+        delay(1_000)
+        IosLog.append(
+            "[prefs] brightness=on(0.35) screen=${ScreenBrightness.current()} -> ${liveState.value}",
+        )
+        applyBrightness(false)
+
+        delay(800)
+        applyTwoPage(false)
+        applyTwoPageReversed(false)
+        delay(500)
+        IosLog.append("[prefs] twoPage=false -> ${liveState.value}")
+
+        delay(800)
+        applyHorizontal(false)
+        delay(600)
+        IosLog.append("[prefs] horizontal=false -> ${liveState.value}")
+    }
+
     // 缩放冒烟：2s 双击放大 → 2.5s 后翻一页（新页应该是 1f）
     LaunchedEffect(smokeZoom) {
         if (!smokeZoom) return@LaunchedEffect
         delay(2_000)
         pageZoom.value = PageZoomRules.doubleTap(pageZoom.value)
-        IosLog.append("[zoom] smoke double-tap page=${pagerState.currentPage} scale=${pageZoom.value.scale}")
+        // zoomKey 是组合期算的 val，这里现算一次（同一类「快照固化」风险）
+        val zoomKeyNow = if (!horizontal) -1 else pagerState.currentPage
+        IosLog.append("[zoom] smoke double-tap key=$zoomKeyNow scale=${pageZoom.value.scale}")
         delay(2_500)
         if (vertical) {
             // 条漫：缩放后还要能上下滚（这条是这个模式的判据）
@@ -619,56 +760,25 @@ fun ReaderScreen(
     if (settingsOpen) {
         ReaderSettingsDialog(
             horizontal = horizontal,
-            onHorizontal = {
-                horizontal = it
-                ReaderPrefs.horizontal = it
-            },
+            onHorizontal = { applyHorizontal(it) },
             twoPage = twoPage,
-            onTwoPage = {
-                twoPage = it
-                ReaderPrefs.twoPage = it
-            },
+            onTwoPage = { applyTwoPage(it) },
             autoPage = autoEnabled,
-            onAutoPage = {
-                autoEnabled = it
-                ReaderPrefs.autoPage = it
-            },
+            onAutoPage = { applyAutoPage(it) },
             autoInterval = autoInterval,
-            onAutoInterval = {
-                autoInterval = it
-                ReaderPrefs.autoPageInterval = it
-            },
+            onAutoInterval = { applyAutoInterval(it) },
             autoLoop = autoLoop,
-            onAutoLoop = {
-                autoLoop = it
-                ReaderPrefs.autoPageLoop = it
-            },
+            onAutoLoop = { applyAutoLoop(it) },
             brightness = brightnessOn,
-            onBrightness = {
-                brightnessOn = it
-                ReaderPrefs.brightness = it
-                if (!it) ScreenBrightness.restore(originalBrightness)
-            },
+            onBrightness = { applyBrightness(it) },
             brightnessValue = brightnessValue,
-            onBrightnessValue = {
-                brightnessValue = it
-                ReaderPrefs.brightnessValue = it
-            },
+            onBrightnessValue = { applyBrightnessValue(it) },
             twoPageReversed = twoPageReversed,
-            onTwoPageReversed = {
-                twoPageReversed = it
-                ReaderPrefs.twoPageReversed = it
-            },
+            onTwoPageReversed = { applyTwoPageReversed(it) },
             tapPreset = tapPreset,
-            onTapPreset = {
-                tapPreset = it
-                ReaderPrefs.tapPreset = it.value
-            },
+            onTapPreset = { applyTapPreset(it) },
             tapInvert = tapInvert,
-            onTapInvert = {
-                tapInvert = it
-                ReaderPrefs.tapInvert = it.value
-            },
+            onTapInvert = { applyTapInvert(it) },
             onDismiss = { settingsOpen = false },
         )
     }
