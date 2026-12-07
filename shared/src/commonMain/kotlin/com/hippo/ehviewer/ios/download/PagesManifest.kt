@@ -1,7 +1,9 @@
 package com.hippo.ehviewer.ios.download
 
 import com.ehviewer.core.download.DEFAULT_DOWNLOAD_EXT
+import com.ehviewer.core.download.PageIntegrity
 import com.ehviewer.core.download.extension
+import com.ehviewer.core.download.PageIntegrity
 import com.ehviewer.core.download.extensionFromUrl
 import com.hippo.ehviewer.ios.net.AppJson
 import com.hippo.ehviewer.ios.net.IosLog
@@ -53,7 +55,18 @@ object PagesManifest {
         val savedAt: Long,
     )
 
-    data class ManifestPage(val url: String, val headers: Map<String, String>, val ext: String)
+    /**
+     * 一页。[bytes] 是**下载完成时**记下的字节数（schema v1 的可选字段，和 Android 同名字段）。
+     *
+     * 老清单没有这个字段 → 读取时跳过完整性校验，行为不变；
+     * 有的话就由 [PageIntegrity] 判「少了 10% 以上 = 截断」。
+     */
+    data class ManifestPage(
+        val url: String,
+        val headers: Map<String, String>,
+        val ext: String,
+        val bytes: Long? = null,
+    )
 
     fun write(
         dir: Path,
@@ -63,6 +76,8 @@ object PagesManifest {
         pages: List<com.ehviewer.core.download.DownloadPage>,
         savedAt: Long,
         chapterId: String? = null,
+        /** 每页在磁盘上的字节数（按页序号对齐）；缺的传 null 就不写这个字段。 */
+        pageBytes: List<Long?> = emptyList(),
     ) {
         runCatching {
             val root = buildJsonObject {
@@ -72,7 +87,7 @@ object PagesManifest {
                 put("title", title)
                 if (chapterId != null) put("chapterId", chapterId)
                 putJsonArray("pages") {
-                    for (page in pages) {
+                    for ((index, page) in pages.withIndex()) {
                         add(
                             buildJsonObject {
                                 put("url", page.url)
@@ -81,6 +96,8 @@ object PagesManifest {
                                 }
                                 // 扩展名规则用 core 的：别在 iOS 再写一套（会漂）
                                 put("ext", page.extension())
+                                // 可选字段：下载完才知道，老清单没有它
+                                pageBytes.getOrNull(index)?.takeIf { it > 0 }?.let { put("bytes", it) }
                             },
                         )
                     }
@@ -109,7 +126,8 @@ object PagesManifest {
                 (value as? JsonPrimitive)?.content.orEmpty()
             }
             val ext = page["ext"]?.jsonPrimitive?.content ?: extensionFromUrl(url) ?: DEFAULT_DOWNLOAD_EXT
-            ManifestPage(url = url, headers = headers, ext = ext)
+            val bytes = page["bytes"]?.jsonPrimitive?.content?.toLongOrNull()?.takeIf { it > 0 }
+            ManifestPage(url = url, headers = headers, ext = ext, bytes = bytes)
         }
         Manifest(
             site = root["site"]?.jsonPrimitive?.content.orEmpty(),

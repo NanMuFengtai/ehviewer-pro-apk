@@ -207,6 +207,11 @@ jobs:
             report_alive "$route" "$pid"
           }
           zoom_seq reader-zoom reader-zoom-in 5 reader-zoom-reset
+          # 阅读器异常路径：缺页 / 截断 / 同尺寸坏图 / pages.json 损坏（全部是构造目录）
+          shoot reader-errors-missing reader-errors-missing 50
+          shoot reader-errors-corrupt reader-errors-corrupt 50
+          shoot reader-errors-broken reader-errors-broken 50
+          shoot reader-errors-manifest reader-errors-manifest 50
           # 设置即时生效审计：一个进程里连拍三张（双页 / 自动翻页 / 条漫）
           echo "--- launch route=reader-prefs (prefs sequence) ---"
           xcrun simctl terminate "$UDID" moe.tarsin.ehviewer 2>/dev/null || true

@@ -276,6 +276,9 @@ object IosDownloader {
                 isComplete(dir / DownloadLayout.pageName(pageIndex, todo.chapters[chapterIndex].pages[pageIndex].extension()))
             }
         }
+        // 再写一次清单：上面那次是计划时就写的（那时还没有页文件），
+        // 这次把已经落盘的页的字节数补进去，供读取侧做完整性校验
+        writeManifests(site, galleryId, title, todo, baseDir)
         val pages = DownloadStore.downloadedPageTotal(site, galleryId)
         val state = if (todoComplete) DownloadState.FINISHED else DownloadState.ERROR
         DownloadStore.setProgress(site, galleryId, if (todoComplete) pages else done, if (todoComplete) pages else bookTotal)
@@ -298,8 +301,15 @@ object IosDownloader {
         baseDir: Path,
     ) {
         val now = Clock.System.now().toEpochMilliseconds()
+        val fs = FileSystem.SYSTEM
         plan.chapters.forEachIndexed { index, chapter ->
             val dir = chapterDir(baseDir, plan, index)
+            // 每页**已经落盘**的字节数（这次还没下的就是 null，下次再补）
+            val sizes = chapter.pages.mapIndexed { pageIndex, page ->
+                runCatching {
+                    fs.metadata(dir / DownloadLayout.pageName(pageIndex, page.extension())).size
+                }.getOrNull()
+            }
             PagesManifest.write(
                 dir = dir,
                 site = site.name.lowercase(),
@@ -308,6 +318,7 @@ object IosDownloader {
                 pages = chapter.pages,
                 savedAt = now,
                 chapterId = chapter.id,
+                pageBytes = sizes,
             )
         }
     }

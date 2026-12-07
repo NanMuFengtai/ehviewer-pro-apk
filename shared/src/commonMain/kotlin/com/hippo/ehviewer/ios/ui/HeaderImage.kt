@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
+import coil3.PlatformContext
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.network.NetworkHeaders
@@ -32,20 +33,30 @@ fun HeaderImage(
     if (url.isBlank()) return
     val context = LocalPlatformContext.current
     // headers 是 Map，equals 可行；URL 和图头一起当缓存 key
-    val model = remember(url, headers) {
-        val builder = ImageRequest.Builder(context).data(url)
-        if (headers.isNotEmpty()) {
-            val networkHeaders = NetworkHeaders.Builder().apply {
-                headers.forEach { (name, value) -> set(name, value) }
-            }.build()
-            builder.httpHeaders(networkHeaders)
-        }
-        builder.build()
-    }
+    val model = remember(url, headers) { headerImageRequest(context, url, headers) }
     AsyncImage(
         model = model,
         contentDescription = contentDescription,
         contentScale = contentScale,
         modifier = modifier,
     )
+}
+
+/**
+ * 带请求头的 [ImageRequest]（阅读器的网络页也要用：它们同样要 Referer，
+ * 但阅读器还要在失败时显示「解码失败 + 重试」，所以不能直接复用 [HeaderImage]）。
+ */
+internal fun headerImageRequest(
+    context: PlatformContext,
+    url: String,
+    headers: Map<String, String>,
+): ImageRequest {
+    val builder = ImageRequest.Builder(context).data(url)
+    if (headers.isNotEmpty()) {
+        val networkHeaders = NetworkHeaders.Builder().apply {
+            headers.forEach { (name, value) -> set(name, value) }
+        }.build()
+        builder.httpHeaders(networkHeaders)
+    }
+    return builder.build()
 }

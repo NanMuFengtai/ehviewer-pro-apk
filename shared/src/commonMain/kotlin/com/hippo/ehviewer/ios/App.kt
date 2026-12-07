@@ -77,6 +77,8 @@ import com.ehviewer.core.source.search.ResearchSource
 import com.hippo.ehviewer.ios.download.CbzExporter
 import com.hippo.ehviewer.ios.download.ChapterFixture
 import com.hippo.ehviewer.ios.download.CbzShare
+import com.hippo.ehviewer.ios.download.DownloadDirs
+import com.hippo.ehviewer.ios.download.DownloadLayout
 import com.hippo.ehviewer.ios.download.DownloadState
 import com.hippo.ehviewer.ios.download.DownloadStore
 import com.hippo.ehviewer.ios.download.IosDownloader
@@ -119,6 +121,8 @@ import com.hippo.ehviewer.ios.ui.SettingsScreen
 import com.hippo.ehviewer.ios.ui.SourceDetailScreen
 import com.hippo.ehviewer.ios.ui.SourceListScreen
 import kotlinx.coroutines.launch
+import okio.FileSystem
+import okio.Path.Companion.toPath
 
 sealed interface Screen {
     data object Main : Screen
@@ -498,6 +502,96 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
             }
             .onFailure { IosLog.append("[cbz] smoke export failed: ${it.message}") }
         screen = Screen.Downloads(Site.HITOMI)
+    }
+
+    // DSH_SMOKE_ROUTE=reader-errors-*：异常路径（缺页 / 截断 / 同尺寸坏图 / 清单损坏）。
+    // 全部在下载目录里**构造**，不碰真下载；网络页用 invalid.invalid 探针，逼出错误态。
+    LaunchedEffect(route) {
+        val kind = when (route) {
+            "reader-errors-missing" -> "missing"
+            "reader-errors-corrupt" -> "corrupt"
+            "reader-errors-broken" -> "broken"
+            "reader-errors-manifest" -> "manifest"
+            else -> return@LaunchedEffect
+        }
+        ensureSmokeDownload()
+        val src = DownloadStore.dirPathOf(Site.HITOMI, SMOKE_DOWNLOAD_ID) ?: return@LaunchedEffect
+        val fs = FileSystem.SYSTEM
+        val good = runCatching { fs.read(src / "00000001.webp") { readByteArray() } }.getOrNull()
+        if (good == null) {
+            IosLog.append("[smoke] errors: 没有可复制的源页")
+            return@LaunchedEffect
+        }
+        val gid = "err-$kind"
+        val dir = (DownloadDirs.root() + "/$gid").toPath()
+        runCatching {
+            if (fs.exists(dir)) fs.deleteRecursively(dir)
+            fs.createDirectories(dir)
+            // 第 1、3 页永远是好图；第 2 页按 kind 造坏
+            fs.write(dir / DownloadLayout.pageName(0, "webp")) { write(good) }
+            fs.write(dir / DownloadLayout.pageName(2, "webp")) { write(good) }
+            when (kind) {
+                // 缺页：第 2 页根本不写
+                "missing" -> Unit
+                // 截断：只留 40%
+                "corrupt" -> fs.write(dir / DownloadLayout.pageName(1, "webp")) {
+                    write(good, 0, good.size * 2 / 5)
+                }
+                // 同尺寸坏图：字节数对得上、内容不是图，解码才会失败
+                "broken" -> fs.write(dir / DownloadLayout.pageName(1, "webp")) {
+                    write(ByteArray(good.size) { 0x5A })
+                }
+                // 清单损坏：页文件都在，只有 pages.json 写坏
+                else -> fs.write(dir / DownloadLayout.pageName(1, "webp")) { write(good) }
+            }
+            val manifestPages = listOf(0, 1, 2).map { index ->
+                PageRef(
+                    url = "https://invalid.invalid/page-$index.webp",
+                    width = 0,
+                    height = 0,
+                    headers = emptyMap(),
+                    localPath = (dir / DownloadLayout.pageName(index, "webp")).toString(),
+                )
+            }
+            if (kind == "manifest") {
+                fs.write(dir / PagesManifest.FILE_NAME) { writeUtf8("{ 不是 json") }
+            } else {
+                // 清单记的是**好图**的字节数：页 2 一坏，完整性校验就该拦下来
+                PagesManifest.write(
+                    dir = dir,
+                    site = "hitomi",
+                    galleryId = gid,
+                    title = "异常路径·$kind",
+                    pages = manifestPages.map {
+                        com.ehviewer.core.download.DownloadPage(
+                            url = it.url,
+                            headers = emptyMap(),
+                            ext = "webp",
+                        )
+                    },
+                    savedAt = 0L,
+                    pageBytes = listOf(good.size.toLong(), good.size.toLong(), good.size.toLong()),
+                )
+            }
+        }.onFailure { IosLog.append("[smoke] errors fixture failed: ${it.message}") }
+
+        // 把构造目录登记进 DownloadStore（不登记的话阅读器读不到它）
+        DownloadStore.register(Site.HITOMI, gid, "异常路径·$kind", gid)
+        DownloadStore.setState(Site.HITOMI, gid, DownloadState.FINISHED)
+        DownloadStore.setProgress(Site.HITOMI, gid, 3, 3)
+
+        // 完整性校验的判据：坏页应该在读盘阶段被拦下（missing/corrupt），坏图则通过（大小对）
+        val local = DownloadStore.localPages(Site.HITOMI, gid)
+        IosLog.append("[smoke] errors kind=$kind localPages=${local?.size ?: "null"}")
+
+        val pages = localReaderPages(Site.HITOMI, gid, probeUrls = true)
+            ?: listOf(
+                PageRef("https://invalid.invalid/fallback-1.webp", 0, 0),
+                PageRef("https://invalid.invalid/fallback-2.webp", 0, 0),
+            )
+        // 缺页/截断时整本回网络（探针地址必然失败）；坏图本地路径还在，会走到解码失败
+        ReadProgress.write(Site.HITOMI, gid.hashCode().toLong(), 0, chapter = null)
+        screen = Screen.Reader(Site.HITOMI, gid.hashCode().toLong(), "异常路径·$kind", pages, token = gid)
     }
 
     // DSH_SMOKE_ROUTE=reader-prefs：设置即时生效审计（和设弹窗同一批 apply 函数）。
