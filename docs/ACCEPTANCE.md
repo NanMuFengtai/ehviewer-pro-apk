@@ -101,7 +101,7 @@
 | 收藏页删除/编辑 | ✅ | 果匠·iOS·`out/favedit/` |
 | 详情页返回原页（收藏页→详情→返回） | ✅ | 果匠·iOS·`out/favedit/` |
 | 列表/历史卡片心形跟随 | ✅ | 质检·5554·`docs/QA-MAIN-7F9F9BB-20261206.md` |
-| 抽屉下载徽标（有下载 → `N 下载中`；无下载 → 站点已完成总数；一条都没有 → 不显示） | 🟡 | 质检·5554：**总数与站点过滤已验**（哔站 2 → 3 → 4，随下载完成实时变；E 站抽屉不显示哔咔的数）；**下载后白屏已消失**（渔夫 `afe795d` 把 `store()` 挪进 IO，同一步操作抽屉 1.2s 就能打开，上轮是整屏空白 1.5s）。**「N 下载中」未捕获**：假数据 12/24 个文件 1 秒内下完，比操作链还短；建议加 `DRAWER-BADGE:` 日志。「删完消失」待验 |
+| 抽屉下载徽标（有下载 → `N 下载中`；无下载 → 站点已完成总数；一条都没有 → 不显示） | 🟡 | 质检·5554·`docs/QA-580D021-20261208.md`：按 `DRAWER-BADGE` 日志判 ✅ —— `text=2 active=0` 基线 → 下载中连打 `text=1 下载中 active=1 total=3` → 下完 `text=3 active=0`；站点过滤也成立。**「全删 → text=null」下轮补**（要先验全选或逐本删） |
 
 ---
 
@@ -119,10 +119,11 @@
 
 | 问题 | 状态 |
 |---|---|
-| 下载页删话后卡片 P 不刷新 | 渔夫 4abc391 修了，质检未复验 |
+| 下载页删话后卡片 P 自动纠正 | ✅ | 质检·5554·`docs/QA-580D021-20261208.md`（详情页删第 2 话 → `syncPageTotal … action=WriteBack`、`deleteChapter …/2: left=1`，盘上只剩 `01-`，卡片随刷新变） |
+| 下载页多选态（网格长按 → 已选 N → 全选 → 删除/导出） | 🟡 | 质检·5554：长按→`已选 1`、点第二张→`已选 2`、选择态点缩略图是切换不进详情、退出恢复、FAB 展开动作全在（截图）；**全选与列表视图那一遍下轮补** |
 | 下载开始后返回列表：主线程卡 1–1.5 秒、整屏空白（顶栏都没了），抽屉打不开 | **已修**（渔夫 `afe795d`：`store()`/`DownloadDirs.warm` 挪进 IO，一次读完各话页数）。本轮复验：同一步操作抽屉 1.2s 就能打开，卡顿消失 |
 | 徽标「N 下载中」验不出来 | 假数据下载 <1s，比「点下载→返回→开抽屉」还快。需要一行 `DRAWER-BADGE: text=… active=… total=…` 日志，或用联网慢源验 |
-| Release 缺签名 | 已加预览链：缺 `ANDROID_KEYSTORE_BASE64` 时发 `v<version>-preview`（debug 签名、标题带 preview、正文写明不能覆盖原版），正式链一行未动；`DIAGNOSTICS_PUBLIC_KEY` 也降成可选。等合入 main 后自动发一次即可闭环 |
+| Release 缺签名 | **已闭环**：`580d021` 上自动跑出 `v1.15.499-preview`（README 首行写明不能覆盖原版、四个 ABI 附件、versionName `1.15.499-SNAPSHOT` 与本地一致、正式链 skipped）。已改成 `--prerelease`，不再抢 Latest。正式包仍等原版 keystore |
 | `READER-HARNESS` 快照报旧值（把首次组合的 `effectiveReadingMode` 固化成普通 val） | 已修（书虫 `7e3fd33`，`rememberUpdatedState` + `pagerState.pageCount`）。以后 `STATE ... mode=` 与同一时刻 `READER-MODE: state=` 不一致时，先怀疑快照 |
 | 导出取消再续的 instrument 入口仍要一次性 SAF 授权 | 本轮确认 1f4b911 上**没有**「不传 uri 退化写 `getExternalFilesDir/export-test/`」的入口（`ExportHarnessTest` 仍只认 `-e uri`，默认 Download 树，未授权即 `SecurityException`） |
 | Release 自动发布跑不起来 | 版本解析已修（CI 实测 `resolved releaseVersion=1.15.468`，与本地一致）；缺签名这条已按码匠拍板改成**预览链**：`mode=preview` → 四个 ABI 用 debug 签名出包 → 发 `v<version>-preview`（标题带 preview、正文写明不能覆盖原版）。仓库仍然 0 secret / 0 variable，正式包要等原版 keystore。分支上 dispatch 已验证：prepare ✅、四个 preview-build 起跑、正式 build/package/publish 正确 skipped |
