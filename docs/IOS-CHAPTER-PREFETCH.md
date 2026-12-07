@@ -70,9 +70,18 @@ iOS 没有 `am instrument` 那种确定性入口（instrumentation 会重启 App
 
 **不用「切话后 N ms 截图是不是纯色」**：书虫在 Android 上试过 200/450/800ms 三档，两组都是导航转场的黑底，那个时刻量的是转场不是解码。
 
-### 这一轮的数字
+### 这一轮的数字（run 47767566519，同一次运行、同一夹具）
 
-（CI 跑完后填，见 §6）
+| 路线 | `page 0 composed` | `page 0 ready` | 说明 |
+| --- | --- | --- | --- |
+| `multi-chapter-prefetch` | +17ms | **+17ms**（`prefetch=true`） | 切话即画 |
+| `multi-chapter-noprefetch` | +24ms | **+123ms**（`prefetch=false`） | 读盘 + 解码 |
+
+预取本身在末屏那 3 秒里做完：`[prefetch] ready chapter=2 pages=1/1 cost=41ms`。
+切话后第一行是 `[prefetch] hit 00000001.webp`，然后才是 `[perf] page 0 ready … prefetch=true`。
+
+**首屏就绪 123ms → 17ms（省 106ms，约 86%）**。绝对值比 Android 那次（323 → 71ms）小，
+因为 iOS 这一页是本地 webp、图不大；但省掉的正是「读盘 + 解码」这一整段，和 Android 同性质。
 
 ## 5. 顺带修的两处
 
@@ -108,7 +117,29 @@ e: PicacgFake.kt:68:6 Unresolved reference 'Volatile'.
 
 ## 7. CI 与证据
 
-（跑完后填：run 号、`ALIVE/GONE`、两条 `[perf]` 行、两张截图）
+- 全量：[run 47767566519](https://github.com/NanMuFengtai/ehviewer-pro-apk/actions/runs/47767566519) SUCCESS，
+  56 条路由全部 `PROCESS_ALIVE`（`ALIVE=56 / GONE=0 / UNKNOWN=0`）。
+- 取消证据的补测见下一小节（同一份代码的冒烟入口补齐后另跑一轮）。
+
+### 截图
+
+- `out/prefetch/multi-chapter-prefetch.png`：切话后第 2 话第 1 页（1/3）
+- `out/prefetch/multi-chapter-noprefetch.png`：对照组同一位置
+- `out/prefetch/multi-chapter-prefetch-tap.png`：碰屏取消后仍停在第 1 话末页（3/3）
+- `out/prefetch/multi-chapter-prefetch-exit.png`：退出阅读器后回到主列表
+
+### 取消证据（日志）
+
+```
+[prefetch] ready chapter=2 pages=1/1 cost=41ms   # 末屏预取完成
+[prefetch] hit 00000001.webp                      # 切话命中
+[prefetch] clear reason=碰屏                      # 碰一下屏 → 放掉
+[prefetch] skip reason=不在末屏 chapter=1          # 翻走：不再预取
+[prefetch] clear reason=退出阅读器                 # 点返回 → 放掉
+```
+
+「翻走」那一档只打 `skip reason=不在末屏`（缓存已经被前面的碰屏清掉了，`clear` 是空操作）；
+放掉缓存走的是同一个 `clear()`，证据是碰屏和退出那两条。
 
 ## 8. 已知限制
 

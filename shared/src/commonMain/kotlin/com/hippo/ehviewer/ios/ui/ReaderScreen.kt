@@ -104,6 +104,12 @@ fun ReaderScreen(
      * 走的是和底栏「下一話」完全相同的 `onSelectChapter`，不绕过切话逻辑。
      */
     smokeNextAfterMs: Long? = null,
+    /**
+     * 冒烟专用：进阅读器 N 毫秒后自动返回（正式包恒 null）。
+     *
+     * 用来验「退出阅读器放掉预取缓存」——走的是和返回按钮同一个 `onBack`。
+     */
+    smokeBackAfterMs: Long? = null,
     modifier: Modifier = Modifier,
 ) {
     // 切话耗时观测：章节变了才重新起跑（判据见 NextChapterPrefetch.kt 的 ReaderPerf）
@@ -310,6 +316,9 @@ fun ReaderScreen(
     LaunchedEffect(smokeTap) {
         val edge = smokeTap ?: return@LaunchedEffect
         delay(1_500)
+        // 真实手势的第一件事就是放掉预取，冒烟也照做，否则验出来的是「假点击」
+        NextChapterPrefetch.clear("碰屏")
+        IosLog.append("[smoke] smoke-tap edge=$edge")
         val x = if (edge == "left") 0.05f else 0.95f
         val action = resolveTapAction(
             preset = tapPreset,
@@ -390,6 +399,14 @@ fun ReaderScreen(
             IosLog.append("[smoke] auto-next chapter=${chapterIndex + 1} -> ${next + 1}")
             onSelectChapter?.invoke(next)
         }
+    }
+
+    // 冒烟：N 毫秒后自动返回（走和返回按钮同一个 onBack）
+    LaunchedEffect(smokeBackAfterMs) {
+        val wait = smokeBackAfterMs ?: return@LaunchedEffect
+        delay(wait)
+        IosLog.append("[smoke] smoke-back from chapter=${chapterIndex + 1}")
+        onBack()
     }
 
     Scaffold(

@@ -196,6 +196,8 @@ jobs:
           shoot multi-chapter-noprefetch multi-chapter-noprefetch 70
           # 预取完成后碰一下屏：日志应出现 clear reason=碰屏，且不切话
           shoot multi-chapter-prefetch-tap multi-chapter-prefetch-tap 50
+          # 预取完成后退出阅读器：日志应出现 clear reason=退出阅读器
+          shoot multi-chapter-prefetch-exit multi-chapter-prefetch-exit 50
           # 按话下载：只下第 2 话 → 再下第 1 话 → 删第 2 话 → 单话本
           shoot picacg-dl-ch2 picacg-dl-ch2 90
           shoot picacg-dl-ch1 picacg-dl-ch1 90

@@ -712,6 +712,7 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
     LaunchedEffect(route) {
         if (route !in setOf(
                 "multi-chapter-prefetch", "multi-chapter-noprefetch", "multi-chapter-prefetch-tap",
+                "multi-chapter-prefetch-exit",
             )
         ) {
             return@LaunchedEffect
@@ -1068,6 +1069,8 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                 } else {
                     null
                 },
+                // 预取完成后退出阅读器：应出现 clear reason=退出阅读器
+                smokeBackAfterMs = if (route == "multi-chapter-prefetch-exit") 4_000L else null,
                 onSelectChapter = { index ->
                     val refs = chapterReaderPages(s.site, readerKey, index)
                     if (refs != null) {
