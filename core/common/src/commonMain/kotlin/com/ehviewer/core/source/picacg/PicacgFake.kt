@@ -3,6 +3,8 @@ package com.ehviewer.core.source.picacg
 import com.ehviewer.core.source.SourceHttp
 import com.ehviewer.core.source.SourceResponse
 import com.ehviewer.core.source.SourceSession
+import kotlin.concurrent.Volatile
+import kotlin.concurrent.atomics.AtomicReference
 
 /**
  * 内测用的假数据（只在 debug 包 + 设置开关都满足时生效）。
@@ -56,8 +58,28 @@ object PicacgFake {
      *
      * 有状态是故意的：真机点完收藏再进详情，`isFavourite` 必须变 true，
      * 否则「收藏成功了但界面还是未收藏」这种情况验不出来。
+     *
+     * 用 `AtomicReference<Set<String>>` 做写时复制：core 是 common 代码，
+     * `java.util.concurrent.ConcurrentHashMap` 只有 JVM 有，iOS 目标会直接编不过。
+     * 收藏是低频写、读多，复制一个几元素的 set 比加锁省事。
      */
-    private val favorites = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val favorites = AtomicReference<Set<String>>(emptySet())
+
+    private fun isFavourite(id: String): Boolean = id in favorites.load()
+
+    private fun addFavourite(id: String) {
+        while (true) {
+            val current = favorites.load()
+            if (favorites.compareAndSet(current, current + id)) return
+        }
+    }
+
+    private fun removeFavourite(id: String) {
+        while (true) {
+            val current = favorites.load()
+            if (favorites.compareAndSet(current, current - id)) return
+        }
+    }
 
     /**
      * 让收藏接口失败（只在内测假数据里用）。
@@ -68,7 +90,9 @@ object PicacgFake {
     @Volatile
     var failFavorite: Boolean = false
 
-    fun resetFavorites() = favorites.clear()
+    fun resetFavorites() {
+        favorites.store(emptySet())
+    }
 
     private data class FakeComic(val id: String, val title: String, val author: String)
 
@@ -100,7 +124,7 @@ object PicacgFake {
             "\"pagesCount\":${24 + (seed % 12) * 6}",
             "\"epsCount\":" + if (seed in SINGLE_CHAPTER_NUMBERS) "1" else "2",
             thumbJson(id),
-            "\"isFavourite\":" + (id in favorites),
+            "\"isFavourite\":" + isFavourite(id),
             "\"isLiked\":false",
             "\"updated_at\":\"2026-12-05T10:00:00.000Z\"",
         ).joinToString(prefix = "{", postfix = "}", separator = ",")
@@ -189,11 +213,11 @@ object PicacgFake {
             path.contains("/recommendation") -> listBody(4)
             // 收藏：POST comics/<id>/favorite | /unfavorite
             path.endsWith("/unfavorite") -> {
-                favorites.remove(path.removeSuffix("/unfavorite").substringAfter("comics/"))
+                removeFavourite(path.removeSuffix("/unfavorite").substringAfter("comics/"))
                 favoriteResponse()
             }
             path.endsWith("/favorite") -> {
-                favorites.add(path.removeSuffix("/favorite").substringAfter("comics/"))
+                addFavourite(path.removeSuffix("/favorite").substringAfter("comics/"))
                 favoriteResponse()
             }
             path.startsWith("users/favorites") -> {
