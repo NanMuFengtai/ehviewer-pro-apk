@@ -58,12 +58,24 @@ object PageZoomRules {
 | --- | --- |
 | `reader-zoom` | 打开下载目录里那本的第 1 页 → 2s 模拟双击（走 `PageZoomRules.doubleTap`）→ 2.5s 后 `turn(1)` |
 
-判据是日志两行 + 两张连拍截图（`zoom_seq` 一次 launch 拍两张）：
+判据是日志两行 + 两张连拍截图（`zoom_seq` 一次 launch 拍两张）。
+
+实测（[run 47828325313](https://github.com/NanMuFengtai/ehviewer-pro-apk/actions/runs/47828325313) SUCCESS，
+64 条路由 `ALIVE=64 / GONE=0 / UNKNOWN=0`，产物 `out/zoom/`）：
 
 ```
-[zoom] smoke double-tap page=0 scale=2.5
-[zoom] page=1 scale=1.0 offset=0        # 翻页后复位
+[smoke] zoom route pages=6
+[zoom] page=0 scale=1.0 offset=0            # 进阅读器：未缩放
+[zoom] smoke double-tap page=0 scale=2.5    # 双击 → 2.5x
+[zoom] page=1 scale=1.0 offset=0            # 翻页后：新页复位
 ```
+
+| 截图 | 内容 |
+| --- | --- |
+| `out/zoom/reader-zoom-in.png` | 1/6，同一张图铺满整屏（无黑边、可见被放大裁切） |
+| `out/zoom/reader-zoom-reset.png` | 2/6，同一视角恢复成 Fit（上下有黑边） |
+
+两张是同一个进程里隔 5 秒连拍的，所以「放大」和「复位」不是两次启动的偶然差别。
 
 ## 5. 已知限制
 
