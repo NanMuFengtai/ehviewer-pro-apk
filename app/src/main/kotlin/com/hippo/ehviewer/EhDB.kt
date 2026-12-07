@@ -479,7 +479,16 @@ object EhDB {
     // ---------- WebDAV 同步用：按站点隔离的批量读写 ----------
     // 只给 sync 包用：它需要「整表快照」和「按 (site, gid) 精确写回」，不是给 UI 用的通用接口。
 
-    suspend fun syncGalleryRows(): List<GalleryEntity> = db.galleryDao().list()
+    suspend fun syncGalleryRows(): List<GalleryEntity> = runCatching { db.galleryDao().list() }
+        .getOrElse { cause ->
+            // 一行超过 CursorWindow（2 MB）会让整表读取抛 SQLiteBlobTooBigException。
+            // 正常标签几 KB，超到这个量级的 SIMPLE_TAGS 一定是脏数据；截断读出来，
+            // 至少让同步能继续，别为一行坏数据让整个同步崩死。
+            logcat(TAG) {
+                "syncGalleryRows 整表读取失败（${cause.javaClass.simpleName}），改用截断 SIMPLE_TAGS 的查询"
+            }
+            db.galleryDao().listForSync()
+        }
 
     suspend fun syncFavoriteRows() = db.localFavoritesDao().list()
 
@@ -489,13 +498,15 @@ object EhDB {
 
     suspend fun syncUpsertGallery(entity: GalleryEntity) {
         val dao = db.galleryDao()
-        // WebDAV 拉回来的 gallery 是同一条记录的另一个快照：gidText 缺失时保留本地的
-        val existing = dao.load(entity.site, entity.gid)?.gidText
+        // WebDAV 拉回来的 gallery 是同一条记录的另一个快照：gidText 缺失时保留本地的。
+        // 只读 GID_TEXT 这一列，不整行 load：整行会把可能超大的 SIMPLE_TAGS 拖进
+        // CursorWindow，一条脏数据就让整次同步崩掉。
+        val existing = dao.loadGidText(entity.site, entity.gid)
         entity.gidText = mergedGidText(entity.gidText, existing)
         dao.upsert(entity)
     }
 
-    suspend fun syncGalleryExists(site: String, gid: Long): Boolean = db.galleryDao().load(site, gid) != null
+    suspend fun syncGalleryExists(site: String, gid: Long): Boolean = db.galleryDao().countByKey(site, gid) > 0
 
     suspend fun syncPutFavorite(site: String, gid: Long, time: Long) {
         db.localFavoritesDao().upsert(LocalFavoriteInfo(site = site, gid = gid, time = time))
