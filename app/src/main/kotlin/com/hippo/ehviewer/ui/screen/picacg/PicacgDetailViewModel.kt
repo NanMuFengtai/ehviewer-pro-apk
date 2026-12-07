@@ -7,9 +7,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ehviewer.core.source.SourceGallery
 import com.ehviewer.core.source.SourceGalleryDetail
+import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.picacg.PicacgDownloads
 import com.hippo.ehviewer.picacg.PicacgRepository
 import com.hippo.ehviewer.picacg.picacgErrorText
+import com.hippo.ehviewer.picacg.picacgGalleryEntity
 import com.hippo.ehviewer.util.AppLog
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -37,6 +39,20 @@ class PicacgDetailViewModel(private val id: String) : ViewModel() {
     var error by mutableStateOf<String?>(null)
         private set
 
+    /** 本地收藏（和网络收藏是两条独立的轴，可以同时为真）。 */
+    var localFavorited by mutableStateOf(false)
+        private set
+
+    /** 网络收藏状态：null = 还不知道（未登录 / 请求失败），UI 用它在菜单里给不同文案。 */
+    var networkFavorited by mutableStateOf<Boolean?>(null)
+        private set
+
+    var favBusy by mutableStateOf(false)
+        private set
+
+    /** 收藏操作的提示（成功/失败都走这里，不静默）。 */
+    var favMessage by mutableStateOf<String?>(null)
+
     /**
      * 每话的本地下载状态，key 是章节 id。
      *
@@ -51,6 +67,66 @@ class PicacgDetailViewModel(private val id: String) : ViewModel() {
     fun ensureLoaded() {
         if (detail != null || loading) return
         load()
+    }
+
+    /**
+     * 读两条收藏轴的状态。
+     *
+     * 本地直接查库；网络要发一次详情请求（`isFavourite`），未登录或失败就保持 null——
+     * 不能默认 false，否则菜单会把「已收藏」显示成「加入收藏」。
+     */
+    fun refreshFavoriteState() {
+        viewModelScope.launch {
+            val info = detail?.let { runCatching { picacgGalleryEntity(it) }.getOrNull() }
+            localFavorited = info?.let { runCatching { EhDB.containLocalFavorites(it.site, it.gid) }.getOrDefault(false) } ?: false
+            if (!PicacgRepository.signedIn()) {
+                networkFavorited = null
+                return@launch
+            }
+            networkFavorited = runCatching { PicacgRepository.source().favoriteState(id) }
+                .onFailure { AppLog.w(TAG, "favoriteState $id failed", it) }
+                .getOrNull()
+        }
+    }
+
+    suspend fun toggleLocalFavorite(): Boolean {
+        val info = detail?.let { runCatching { picacgGalleryEntity(it) }.getOrNull() } ?: return false
+        favBusy = true
+        return try {
+            if (EhDB.containLocalFavorites(info.site, info.gid)) {
+                EhDB.removeLocalFavorites(info)
+                localFavorited = false
+            } else {
+                EhDB.putLocalFavorites(info)
+                localFavorited = true
+            }
+            true
+        } catch (e: Throwable) {
+            favMessage = e.message ?: "本地收藏失败"
+            false
+        } finally {
+            favBusy = false
+        }
+    }
+
+    /** 加入/移出网络收藏。失败抛给界面显示文案，不假装成功。 */
+    suspend fun toggleNetworkFavorite(): Boolean {
+        if (!PicacgRepository.signedIn()) {
+            favMessage = "哔咔网络收藏需要登录"
+            return false
+        }
+        favBusy = true
+        return try {
+            val next = !(networkFavorited ?: false)
+            PicacgRepository.source().setFavorite(id, next)
+            networkFavorited = next
+            true
+        } catch (e: Throwable) {
+            favMessage = picacgErrorText(e)
+            false
+        } finally {
+            favBusy = false
+        }
     }
 
     /** 重读各话的本地下载状态（下完/删完都要调）。 */

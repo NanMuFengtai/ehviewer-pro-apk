@@ -51,6 +51,25 @@ object PicacgFake {
     /** 从假 id 反解编号（详情/推荐按它算种子，标题才能和列表里看到的一致）。 */
     fun numberOf(id: String): Int = id.trim().lowercase().take(8).toIntOrNull(16) ?: 0
 
+    /**
+     * 假服务端的「我的收藏」。
+     *
+     * 有状态是故意的：真机点完收藏再进详情，`isFavourite` 必须变 true，
+     * 否则「收藏成功了但界面还是未收藏」这种情况验不出来。
+     */
+    private val favorites = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /**
+     * 让收藏接口失败（只在内测假数据里用）。
+     *
+     * 打开后 favorite/unfavorite 返回 401，用来验「失败时界面不假装成功」。
+     * 收不到真账号时，失败分支只有这条路径能验。
+     */
+    @Volatile
+    var failFavorite: Boolean = false
+
+    fun resetFavorites() = favorites.clear()
+
     private data class FakeComic(val id: String, val title: String, val author: String)
 
     private val comics = listOf(
@@ -81,7 +100,7 @@ object PicacgFake {
             "\"pagesCount\":${24 + (seed % 12) * 6}",
             "\"epsCount\":" + if (seed in SINGLE_CHAPTER_NUMBERS) "1" else "2",
             thumbJson(id),
-            "\"isFavourite\":false",
+            "\"isFavourite\":" + (id in favorites),
             "\"isLiked\":false",
             "\"updated_at\":\"2026-12-05T10:00:00.000Z\"",
         ).joinToString(prefix = "{", postfix = "}", separator = ",")
@@ -145,6 +164,13 @@ object PicacgFake {
         return "{\"code\":200,\"message\":\"success\",\"data\":{\"comics\":[$docs]}}"
     }
 
+    /** 收藏接口的回包：成功是 `data:{}`；[failFavorite] 打开时给 401，看界面会不会假装成功。 */
+    private fun favoriteResponse(): String = if (failFavorite) {
+        "{\"code\":1005,\"message\":\"unauthorized\",\"error\":1005,\"data\":{}}"
+    } else {
+        "{\"code\":200,\"message\":\"success\",\"data\":{}}"
+    }
+
     private fun categoriesBody(): String = "{\"code\":200,\"message\":\"success\",\"data\":{\"categories\":[" +
         "{\"title\":\"女裝\",\"thumb\":null},{\"title\":\"純愛\",\"thumb\":null},{\"title\":\"NTR\",\"thumb\":null}" +
         "]}}"
@@ -161,6 +187,19 @@ object PicacgFake {
                 pagesBody(order)
             }
             path.contains("/recommendation") -> listBody(4)
+            // 收藏：POST comics/<id>/favorite | /unfavorite
+            path.endsWith("/unfavorite") -> {
+                favorites.remove(path.removeSuffix("/unfavorite").substringAfter("comics/"))
+                favoriteResponse()
+            }
+            path.endsWith("/favorite") -> {
+                favorites.add(path.removeSuffix("/favorite").substringAfter("comics/"))
+                favoriteResponse()
+            }
+            path.startsWith("users/favorites") -> {
+                val page = Regex("page=(\\d+)").find(path)?.groupValues?.get(1)?.toIntOrNull() ?: 1
+                comicsBody(6, 3, page.coerceAtMost(3))
+            }
             Regex("comics/[0-9a-f]{24}$").matches(path) ->
                 "{\"code\":200,\"message\":\"success\",\"data\":{\"comic\":${comicById(path.substringAfter("comics/"))}}}"
             Regex("comics\\?page=\\d+").containsMatchIn(path) -> {

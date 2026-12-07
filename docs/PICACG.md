@@ -518,3 +518,60 @@ app 侧只有三处：`ResearchSource.siteKey` 多一个分支、`open()` 跳 `P
 ### 注意
 
 哔咔搜索**必须登录**（没登录 401），页面会显示「去登录」那句；内测假数据模式下不需要账号。
+
+---
+
+## 网络收藏（2026-12-07，`feat/picacg-download`）
+
+哔咔补上了网络收藏，和本地收藏是**两条独立的轴**（25 版起的语义，和 E 站一致）。
+
+### 接口形状（先用假 HTTP 钉住）
+
+| 动作 | 请求 | 说明 |
+|---|---|---|
+| 加入 | `POST comics/<id>/favorite` | 幂等，重复收藏不报错 |
+| 移出 | `POST comics/<id>/unfavorite` | 和加入是**两个不同路径**，不是一个布尔参数 |
+| 查状态 | `GET comics/<id>` 的 `isFavourite` | 详情页打开时读一次 |
+| 我的收藏 | `GET users/favorites?page=N&s=dd` | 分页，复用列表页的解析 |
+
+写法和 PicaComic 的 `picacg_network` 对齐；**真账号没验过**，所以形状全靠
+`PicacgFavoritesTest` 的 7 条假 HTTP 单测钉住（方法、路径、签名头、`{}` 表单体）。
+
+错误映射直接用现有的 `PicacgErrors`：未登录 / token 失效是信封 `code=1005`（不是 HTTP 401），
+映射成 `SourceException.Unauthorized`；**服务端 HTTP 200 但信封 code≠200 也算失败**，
+这条不处理就会出现「界面显示收藏成功、其实没收藏」。
+
+### 未登录不发请求
+
+`PicacgSource.setFavorite/favoriteState/favorites` 都先 `requireSignedIn()`，
+未登录直接抛 Unauthorized，一个请求都不发（单测 `signedOutDoesNotSendRequest` 断言 `calls.isEmpty()`）。
+UI 据此把「网络收藏」那行置灰并写一句「哔咔网络收藏需要登录，当前只切换本地收藏」。
+
+### 详情页菜单
+
+顶栏「收藏 / 已收藏」→ 弹菜单：
+
+- 「本地收藏」：走 `EhDB.putLocalFavorites/removeLocalFavorites`（和别的站点同一套表）；
+- 「加入网络收藏 / 移出网络收藏 ✓」：走 core 的 `setFavorite`；
+- 未登录：网络那行禁用 + 说明。
+
+按钮文案是两条轴任一为真就显示「已收藏」。
+
+### 内测假数据（有状态）
+
+`PicacgFake` 现在维护一份「我的收藏」集合：收藏/取消会真的改它，`comicJson` 的 `isFavourite`
+跟着变，`users/favorites` 返回分页列表。所以「收藏完再进详情还是已收藏」能验出来
+（无状态假数据会把这种 bug 藏住）。另外有个 `failFavorite` 开关，打开后收藏接口回 `code=1005`，
+用来验失败分支。
+
+设备实录（5556，内测假数据）：进详情 → 收藏 → 「加入网络收藏」→ 点完菜单变「移出网络收藏 ✓」
+→ 重进详情顶栏是「已收藏」→ 再点「移出」回落「加入网络收藏」。
+截图 `qa-evidence/picacg-ui/35-picacg-fav-menu.png`、`36-picacg-fav-removed.png`。
+
+### 已知限制
+
+- **App 里还没有「哔咔网络收藏页」**：core 的 `favorites(page)` 已经实现并有单测，
+  但抽屉里没有对应入口（要新增一个列表页 + 一个字符串资源）。这轮只做菜单，
+  所以「收藏页能列出」这条没兑现，下一轮补。
+- 未登录置灰只做了代码路径 + 单测；设备上内测假数据恒为「已登录」，没造出未登录现场。
+- 真接口等账号：路径、方法、错误码都按 PicaComic 的写法来，账号到位要逐条复验（尤其 `/unfavorite`）。

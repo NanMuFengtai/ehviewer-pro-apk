@@ -54,6 +54,7 @@ class PicacgSource(
         SourceCapability.TAG_BROWSE,
         SourceCapability.RELATED,
         SourceCapability.RANDOM,
+        SourceCapability.FAVORITES,
         SourceCapability.LOGIN,
     )
 
@@ -172,6 +173,31 @@ class PicacgSource(
         page = page,
         hasMore = comics.pages > 0 && page + 1 < comics.pages,
     )
+
+    // ---------- 网络收藏 ----------
+
+    /**
+     * 加入 / 移出网络收藏。
+     *
+     * 和 E 站的区别：哔咔没有夹子，就是一个开关；未登录直接抛 [SourceException.Unauthorized]，
+     * UI 据此把菜单项置灰并说明原因，不要「点了没反应」。
+     */
+    suspend fun setFavorite(id: String, favorite: Boolean): Unit = guard {
+        requireSignedIn()
+        api.setFavorite(id, favorite)
+    }
+
+    /** 当前是否已在网络收藏里；未登录抛 Unauthorized。 */
+    suspend fun favoriteState(id: String): Boolean = guard {
+        requireSignedIn()
+        api.favoriteState(id)
+    }
+
+    /** 我的网络收藏列表（分页，0 基页号）。 */
+    suspend fun favorites(page: Int = 0): SourcePage = guard {
+        requireSignedIn()
+        pageOf(api.favorites(page), page)
+    }
 
     private suspend fun <T> guard(block: suspend () -> T): T = try {
         block()
