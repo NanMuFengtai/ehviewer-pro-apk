@@ -222,3 +222,32 @@ suspend fun addFavorites(items, dstCat): Int         // 批量加入，1 秒间�
 - **收藏夹容量前置判断没做**（10 个夹 × 容量上限），满的时候表现为服务端报错；
 - 批量移动的**返回列表没解析**（Android 那边 `FavoritesParser` 会回填被移动的条目）；
   iOS 目前是操作成功后让 UI 自己刷新，够用但不省一次请求。
+
+### 6.5 iOS 侧验证（假传输，run 47723923509）
+
+渔夫本地编不了 `shared`（没有 jvm target），所以这三处只有 CI 能验：`7f6b565` + 本分支
+framework 编译通过。另加一条 `eh-fav` 冒烟路由，用假 `SourceHttp` 走 core 的 `EhFavoritesApi`：
+
+```
+[smoke] eh-fav addUrl=https://e-hentai.org/gallerypopups.php?gid=4382956&t=abc&act=addfav
+        addForm=favcat=3&favnote=&apply=Apply+Changes&update=1
+[smoke] eh-fav removeUrl=https://e-hentai.org/gallerypopups.php?gid=4382956&t=abc&act=deletefav
+         removeForm=apply=Apply+Changes slot=3
+```
+
+- 选夹 3 → `act=addfav`，表单 `favcat=3`；
+- 移出 → `act=deletefav`，表单里**没有 favcat**；
+- `favoriteSlot` 从 `<option value="3" selected>` 读出 `3`。
+
+菜单三张实拍：
+
+| 路由 | 看到什么 |
+| --- | --- |
+| `eh-fav` | 10 个夹 `Favorites 0..9`，`Favorites 2 ✓`（probe 传的当前夹） |
+| `eh-fav-guest` | 网络项置灰「网络收藏夹（需登录）」+「网络收藏夹需要登录，当前只切换本地收藏」 |
+| `eh-fav-nh` | nhentai 只有单行「本地收藏 / 移出网络收藏」，没有 10 夹 |
+
+「移出网络收藏」排在 10 个夹之后，截图里在滚动区下方（`eh-fav.png` 只到 Favorites 9），
+代码路径是 `networkSlot != null` 时插一行，nhentai 那张证明这一行本身渲染正常。
+
+限制不变：真账号链路仍然挂账。

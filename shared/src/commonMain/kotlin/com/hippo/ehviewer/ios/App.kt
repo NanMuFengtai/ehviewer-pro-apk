@@ -63,6 +63,7 @@ import coil3.compose.setSingletonImageLoaderFactory
 import coil3.network.ktor3.KtorNetworkFetcherFactory
 import coil3.request.crossfade
 import com.ehviewer.core.source.QueryMode
+import com.ehviewer.core.source.eh.EhFavoritesApi
 import com.ehviewer.core.source.SourceHttp
 import com.ehviewer.core.source.SourceResponse
 import com.ehviewer.core.source.picacg.PicacgCredentialStore
@@ -106,6 +107,7 @@ import com.hippo.ehviewer.ios.ui.ReaderPrefs
 import com.hippo.ehviewer.ios.ui.ReaderScreen
 import com.hippo.ehviewer.ios.ui.ResearchNoticeBar
 import com.hippo.ehviewer.ios.ui.FakeImageFetcher
+import com.hippo.ehviewer.ios.ui.FavoriteMenu
 import com.hippo.ehviewer.ios.ui.FakeImageMapper
 import com.hippo.ehviewer.ios.ui.ResearchSheet
 import com.hippo.ehviewer.ios.ui.SettingsScreen
@@ -142,6 +144,9 @@ sealed interface Screen {
 
     /** 下载页。五站共用、按当前站点隔离。 */
     data class Downloads(val site: Site) : Screen
+
+    /** 冒烟：单独渲染收藏菜单（E 站 10 夹 / 未登录 / nhentai 单行开关）。 */
+    data class FavProbe(val guest: Boolean, val nhentai: Boolean) : Screen
 }
 
 private data class NavEntry(val label: String, val icon: ImageVector)
@@ -698,6 +703,55 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
         screen = Screen.Settings
     }
 
+    // DSH_SMOKE_ROUTE=eh-fav*：E 站网络收藏夹（假传输，不联网）
+    // eh-fav 验三种请求形状；eh-fav-guest 验未登录禁用；eh-fav-nh 验 nhentai 单行开关
+    LaunchedEffect(route) {
+        if (route !in setOf("eh-fav", "eh-fav-guest", "eh-fav-nh")) return@LaunchedEffect
+        if (route == "eh-fav") {
+            var lastUrl = ""
+            var lastForm = ""
+            val fakeHttp = object : SourceHttp {
+                override suspend fun get(
+                    url: String,
+                    headers: Map<String, String>,
+                    range: LongRange?,
+                ): SourceResponse {
+                    lastUrl = url
+                    // favoriteSlot 认 `<option value="3" selected>` → 当前夹 3
+                    val html = "<select name=\"favcat\"><option value=\"1\">Favorites 1</option>" +
+                        "<option value=\"3\" selected>Favorites 3</option></select>"
+                    return SourceResponse(200, html.encodeToByteArray())
+                }
+
+                override suspend fun post(
+                    url: String,
+                    headers: Map<String, String>,
+                    body: ByteArray,
+                ): SourceResponse {
+                    lastUrl = url
+                    lastForm = body.decodeToString()
+                    return SourceResponse(200, "ok".encodeToByteArray())
+                }
+            }
+            val api = EhFavoritesApi(http = fakeHttp, intervalMillis = 0)
+            runCatching { api.modifyFavorites(4382956L, "abc", 3) }
+            val addUrl = lastUrl
+            val addForm = lastForm
+            runCatching { api.modifyFavorites(4382956L, "abc", -1) }
+            val removeUrl = lastUrl
+            val removeForm = lastForm
+            val slot = runCatching { api.favoriteSlot(4382956L, "abc") }.getOrNull()
+            val addLine = "[smoke] eh-fav addUrl=$addUrl addForm=$addForm"
+            val removeLine = "[smoke] eh-fav removeUrl=$removeUrl removeForm=$removeForm slot=$slot"
+            // 文件日志 + stdout：sim-log.txt 收 stdout，CI 取消时也能从日志里拿到
+            IosLog.append(addLine)
+            IosLog.append(removeLine)
+            println(addLine)
+            println(removeLine)
+        }
+        screen = Screen.FavProbe(guest = route == "eh-fav-guest", nhentai = route == "eh-fav-nh")
+    }
+
     // DSH_SMOKE_ROUTE=nh-related：取 nhentai 热门第一本进详情，验「相关推荐」那一行
     // （nhentai 不需要登录，runner 上能直接跑；E 站要能访问 e-hentai.org 才验得到）
     LaunchedEffect(route) {
@@ -886,6 +940,19 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                 screen = Screen.Detail(si, id, token, title)
             },
             modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
+        )
+
+        is Screen.FavProbe -> FavoriteMenu(
+            localFavorited = false,
+            networkSupported = true,
+            networkLoggedIn = !s.guest,
+            networkSlot = if (s.guest) null else 2,
+            categories = if (s.nhentai) emptyList() else (0..9).map { "Favorites $it" },
+            onDismiss = { screen = Screen.Settings },
+            onToggleLocal = {},
+            onSelectNetworkCategory = {},
+            onRemoveNetwork = {},
+            onToggleNetwork = if (s.nhentai) ({}) else null,
         )
 
         is Screen.Settings -> SettingsScreen(
