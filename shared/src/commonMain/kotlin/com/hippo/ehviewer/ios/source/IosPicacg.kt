@@ -1,6 +1,7 @@
 package com.hippo.ehviewer.ios.source
 
 import com.ehviewer.core.source.SourceHttp
+import com.ehviewer.core.source.SourcePage
 import com.ehviewer.core.source.picacg.PicacgFakeHttp
 import com.ehviewer.core.source.picacg.PicacgFakeSession
 import com.ehviewer.core.source.picacg.PicacgSession
@@ -69,6 +70,25 @@ object IosPicacg {
 
     /** 浏览用的源。切换 [fakeMode] 后要重装进 [CoreSources]。 */
     fun source(): PicacgSource = if (fakeMode) fakeSource else realSource
+
+    /**
+     * 现在是「已登录」吗。
+     *
+     * 假数据模式看 [PicacgFakeSession]（`PicacgFake.signedOut` 一翻就变），
+     * 真源看 Keychain 恢复出来的会话。UI 据此决定网络收藏那一条是能点还是置灰。
+     */
+    fun signedIn(): Boolean = if (fakeMode) PicacgFakeSession.signedIn else session.signedIn
+
+    // ---------- 网络收藏（哔咔没有夹，就是一个开关） ----------
+
+    /** 加入 / 移出网络收藏；未登录抛 `SourceException.Unauthorized`。 */
+    suspend fun setFavorite(id: String, favorite: Boolean) = source().setFavorite(id, favorite)
+
+    /** 当前是否已在网络收藏里；未登录抛 Unauthorized。 */
+    suspend fun favoriteState(id: String): Boolean = source().favoriteState(id)
+
+    /** 我的网络收藏（分页，0 基页号）；未登录抛 Unauthorized。 */
+    suspend fun favorites(page: Int): SourcePage = source().favorites(page)
 
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
