@@ -874,14 +874,24 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
     }
 
     // DSH_SMOKE_ROUTE=picacg-fav*：哔咔网络收藏（假数据，不联网）。
-    // 同一进程内预设收藏，再打开详情/列表，判据是菜单行的文案和列表条数。
+    // 同一进程内预设收藏，再打开详情/列表，判据是菜单行文案和列表条数。
     LaunchedEffect(route) {
         if (route == null || !route.startsWith("picacg-fav")) return@LaunchedEffect
         site = Site.PICACG
         navIndex = 0
-        PicacgFake.signedOut =
-            route == "picacg-fav-signedout" || route == "picacg-fav-list-signedout"
+        // 列表的未登录那条要「一进来就失败」：假会话直接设成未登录。
+        // 菜单的未登录那条相反——先正常进详情，再由 smokeFav="signedout" 翻开关，
+        // 否则连详情都拉不下来（假数据未登录时 comics/* 也回 1005）。
+        PicacgFake.signedOut = route == "picacg-fav-list-signedout"
         PicacgFake.resetFavorites()
+
+        // 列表页的两条（空态 / 失败）不需要先把书拉出来，直接进页面
+        if (route == "picacg-fav-list-empty" || route == "picacg-fav-list-signedout") {
+            IosLog.append("[smoke] fav list route=$route signedOut=${PicacgFake.signedOut}")
+            screen = Screen.NetworkFavorites(Site.PICACG)
+            return@LaunchedEffect
+        }
+
         val page = runCatching {
             CoreSources.list(
                 SourceId.PICACG,
@@ -889,17 +899,19 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
             )
         }.getOrNull()
         val galleries = page?.galleries.orEmpty()
-        val first = galleries.firstOrNull()
-        if (first == null) {
-            IosLog.append("[smoke] fav list failed route=$route")
-            return@LaunchedEffect
-        }
-        val gid = runCatching { PicacgId.toLongGid(first.id) }.getOrDefault(0L)
-        when (route) {
-            "picacg-fav-menu", "picacg-fav-add", "picacg-fav-signedout" ->
-                screen = Screen.Detail(Site.PICACG, gid, first.id, first.title)
 
-            "picacg-fav-list", "picacg-fav-refresh" -> {
+        when (route) {
+            "picacg-fav-menu", "picacg-fav-add", "picacg-fav-signedout" -> {
+                val first = galleries.firstOrNull()
+                if (first == null) {
+                    IosLog.append("[smoke] fav detail failed route=$route")
+                    return@LaunchedEffect
+                }
+                val gid = runCatching { PicacgId.toLongGid(first.id) }.getOrDefault(0L)
+                screen = Screen.Detail(Site.PICACG, gid, first.id, first.title)
+            }
+
+            else -> {
                 // 预置 3 本收藏：走的就是菜单里「加入网络收藏」那条 core 接口
                 var added = 0
                 galleries.take(3).forEach { g ->
@@ -907,11 +919,6 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                         .onSuccess { added++; IosLog.append("[smoke] fav preset ${g.id}") }
                 }
                 IosLog.append("[smoke] fav preset done n=$added route=$route")
-                screen = Screen.NetworkFavorites(Site.PICACG)
-            }
-
-            else -> {
-                IosLog.append("[smoke] fav list empty route=$route signedOut=${PicacgFake.signedOut}")
                 screen = Screen.NetworkFavorites(Site.PICACG)
             }
         }
@@ -1055,7 +1062,9 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                     screen = Screen.Detail(si, id, token, title)
                 },
                 smokeFav = when (route) {
-                    "picacg-fav-menu", "picacg-fav-signedout" -> "menu"
+                    "picacg-fav-menu" -> "menu"
+                    // 先正常进详情，再由 smoke 翻 signedOut 开关，验「会话过期后菜单置灰」
+                    "picacg-fav-signedout" -> "signedout"
                     "picacg-fav-add" -> "add"
                     // 从网络收藏列表点进详情再取消：只有这一条走「取消 + 返回」
                     "picacg-fav-refresh" -> if (detailParent is Screen.NetworkFavorites) "unfav-back" else null

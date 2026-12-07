@@ -43,6 +43,7 @@ import com.ehviewer.core.source.SourceException
 import com.ehviewer.core.source.SourceGalleryDetail
 import com.ehviewer.core.source.SourceId
 import com.ehviewer.core.source.SourceTag
+import com.ehviewer.core.source.picacg.PicacgFake
 import com.ehviewer.core.source.picacg.PicacgId
 import com.hippo.ehviewer.ios.download.DownloadStore
 import com.hippo.ehviewer.ios.download.IosDownloader
@@ -172,6 +173,15 @@ fun SourceDetailScreen(
                 toggleNetworkFav(true)
                 delay(2_500)
                 favMenuOpen = false
+            }
+
+            // 会话过期：页面已经拿到数据，再把假会话设成未登录，然后开菜单
+            "signedout" -> {
+                delay(2_000)
+                PicacgFake.signedOut = true
+                IosLog.append("[smoke] fav signedOut=true -> open menu")
+                delay(300)
+                openFavMenu()
             }
 
             "unfav-back" -> {

@@ -61,10 +61,10 @@
 | --- | --- | --- |
 | `picacg-fav-menu` | 详情 → 菜单 | 「本地收藏」+「加入网络收藏」两行 |
 | `picacg-fav-add` | 菜单 → 1.2s 开菜单 → 3.7s 点加入 → 6.2s 关菜单 | 三张连拍：加入前 / 移出后 / 关菜单后顶栏「已收藏」 |
-| `picacg-fav-signedout` | 置 `signedOut` 再开菜单 | 网络行置灰 + 「需要登录」文案 |
+| `picacg-fav-signedout` | 正常进详情 → 2s 后把假会话翻成未登录 → 开菜单（模拟「会话过期」） | 网络行置灰 + 「需要登录」文案 |
 | `picacg-fav-list` | 预置 3 本收藏 → 开列表 | 3 张卡 |
 | `picacg-fav-list-empty` | 清空后开列表 | 空态文案 |
-| `picacg-fav-list-signedout` | 未登录开列表 | 失败文案 + 重试按钮 |
+| `picacg-fav-list-signedout` | 一开始就未登录，直接开列表 | 失败文案 + 重试按钮 |
 | `picacg-fav-refresh` | 预置 3 本 → 开列表 → 4s 自动进第一本 → 1.5s 移出 → 返回 | 两张连拍：3 张卡 → 2 张卡 |
 
 `fav_seq` 是 workflow 里新加的小函数：一次 launch、按时间点连拍多张，再报 PID 存活。
