@@ -535,9 +535,23 @@ object DownloadManager : CoroutineScope {
      * 只剩 0 页的情况不走这里——调用方直接 `deleteDownload(..., deleteFiles = true)`
      * 把整条记录撤掉（留一条 0P 的下载比「没下载过」更让人困惑）。
      */
-    suspend fun refreshPageTotal(site: String, gid: Long) = command {
-        val info = mAllInfoMap[downloadKey(site, gid)] ?: return@command
+    suspend fun refreshPageTotal(site: String, gid: Long) {
+        val info = getDownloadInfo(site, gid) ?: return
         val total = SourceDownloaders.pageTotalOf(site, info.gidText ?: gid.toString())
+        // 源没注册 / 算出来是 0 时什么都不做：宁可不动，也不要写一个 0 上去
+        if (total <= 0) return
+        setPageTotal(site, gid, total)
+    }
+
+    /**
+     * 调用方**已经算出**整本实际页数时用它写回。
+     *
+     * 和 [refreshPageTotal] 的区别：不再让源算一遍。源没注册或算出 0 时那条路会静默
+     * 什么都不做——「删话后卡片还写 24P」就是这么藏了两轮的。`total <= 0` 也不在这里处理
+     * （一页不剩时撤记录归调用方）。
+     */
+    suspend fun setPageTotal(site: String, gid: Long, total: Int) = command {
+        val info = mAllInfoMap[downloadKey(site, gid)] ?: return@command
         if (total <= 0 || total == info.pages) return@command
         info.pages = total
         persist { EhDB.updateGalleryPageCount(site, gid, total) }

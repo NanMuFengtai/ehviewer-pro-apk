@@ -117,6 +117,21 @@ class ChapterStoreTest {
         assertNull(store.page("5", 0))
     }
 
+    @Test
+    fun `拿到 LocalChapter 后计数和按 id 查一致`() {
+        writeChapter(dirName = "01-第一话", chapterId = "1", pages = 3)
+        writeChapter(dirName = "02-第二话", chapterId = "2", pages = 3)
+        fs.delete(root / "02-第二话" / "00000002.jpg")
+        val store = ChapterStore(root, FileSystemStoreIo(fs))
+
+        // 详情页一次扫完各话再用重载，不能和按 id 查出来的数不一样（否则章节行会飘）
+        val chapters = store.chapters()
+        assertEquals(2, chapters.size)
+        chapters.forEach { assertEquals(store.completePages(it.id), store.completePages(it)) }
+        assertEquals(3, store.completePages(requireNotNull(store.find("1"))))
+        assertEquals(2, store.completePages(requireNotNull(store.find("2"))))
+    }
+
     private fun writeChapter(dirName: String?, chapterId: String?, pages: Int, ext: String = "jpg") {
         val dir = if (dirName == null) root else root / dirName
         fs.createDirectories(dir)
