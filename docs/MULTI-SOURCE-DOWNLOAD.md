@@ -302,6 +302,19 @@ fileIndex，改动比收益大，等 M4 真需要再说。
 `ReaderPagerBoundaryTest` 里 5 条钉住（关着不跳、双页按屏、单页按页、最后一话不跳、条漫不参与）。
 切话会重建整个阅读器，话名提示通过 `ReaderChapterHint.pending` 交接给新实例。
 
+**下一话预加载**：停在末屏（「下一話」浮层出现）时，后台把**下一话第一屏**解好放进
+进程级的 `PagePrefetchCache`（`gallery/PagePrefetchCache.kt`），切过去时新 loader 的
+`request(0)` 直接命中、跳过磁盘读和解码。
+
+- 只预取第一屏（单页 1 张、双页不封面独占 2 张），不预取整话；
+- 只对**本地已下载的多话本**做，在线本不预取（抢带宽、不一定更快）；
+- 取消：碰一下屏幕（`NextChapterPrefetchGate.onTouch`）、翻走、退出阅读器都会停，
+  没被取走的图在取消时 `discardScope` 释放，不占内存；
+- 设备实测（构造两话本）：切话后 `PagerItem page 1 Queued → Ready` 从 **323ms 降到 71ms**，
+  日志 `page 1 hit next-chapter prefetch`；单测 `NextChapterPrefetchTest` 7 条钉住
+  「末屏 + 本地 + 有下一话才预取 / 在线不预取 / 已预取不重复 / 碰屏取消 / 翻页恢复 /
+  第一屏取哪几页」。
+
 ### 7.2 手工构造多话本夹具（QA / 回归用）
 
 想验章节信息、章节表跳话、跨话自动衔接、RTL 竖条方向，需要一本「多话、已下载完成」的书。

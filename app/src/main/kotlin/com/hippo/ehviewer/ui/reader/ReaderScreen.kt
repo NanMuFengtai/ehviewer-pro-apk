@@ -96,9 +96,13 @@ import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.download.DownloadManager
 import com.hippo.ehviewer.download.archiveFile
+import com.hippo.ehviewer.gallery.NextChapterPrefetchGate
+import com.hippo.ehviewer.gallery.NextChapterPrefetcher
 import com.hippo.ehviewer.gallery.Page
 import com.hippo.ehviewer.gallery.PageLoader
+import com.hippo.ehviewer.gallery.PagePrefetchCache
 import com.hippo.ehviewer.gallery.PageStatus
+import com.hippo.ehviewer.gallery.shouldPrefetchNextChapter
 import com.hippo.ehviewer.gallery.status
 import com.hippo.ehviewer.gallery.unblock
 import com.hippo.ehviewer.gallery.useArchivePageLoader
@@ -129,10 +133,12 @@ import eu.kanade.tachiyomi.ui.reader.setting.ReadingModeType
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.sample
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.Serializable
 import moe.tarsin.snackbar
@@ -388,6 +394,8 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
     var autoPageHint by remember { mutableStateOf<String?>(null) }
     // 跨话自动衔接：末屏倒计时（null = 没在倒计时）；切换后新阅读器用这个提示话名
     var autoNextCountdown by remember { mutableStateOf<Int?>(null) }
+    // 下一话预加载的开关状态：碰屏取消、翻页后恢复
+    val prefetchGate = remember { NextChapterPrefetchGate() }
     LaunchedEffect(Unit) {
         ReaderChapterHint.pending?.let {
             ReaderChapterHint.pending = null
@@ -600,8 +608,9 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
                             showNavigationOverlay = false
                             // 用户一碰屏幕就暂停自动翻页，别和手动翻页打架
                             if (isAutoPagePlaying) stopAutoPage("自动翻页已暂停")
-                            // 也取消「读完自动进下一话」的倒计时
+                            // 也取消「读完自动进下一话」的倒计时和下一话预加载
                             autoNextCountdown = null
+                            prefetchGate.onTouch()
                         }
                     }.fillMaxSize().windowInsetsPadding(insets),
                 )
@@ -740,6 +749,33 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
         val readerIsRtl = effectiveReadingMode == ReadingModeType.RIGHT_TO_LEFT ||
             effectiveReadingMode == ReadingModeType.TWO_PAGE_REVERSED
         fun hintAlignment(isPrevious: Boolean) = chapterHintAlignment(isPrevious, readerIsRtl)
+        // 下一话预加载：停在末屏时把下一话第一屏解好，切过去第一帧就是图（只对本地多话本）。
+        // 碰屏 / 离开末屏 / 退出阅读器都会取消，没被取走的图在取消时释放。
+        LaunchedEffect(pagerState.currentPage) { prefetchGate.onPageChanged() }
+        LaunchedEffect(atEnd, pageLoader, twoPage, isWebtoon, prefetchGate.suppressed) {
+            if (isWebtoon || !atEnd) return@LaunchedEffect
+            val prefetcher = pageLoader as? NextChapterPrefetcher ?: return@LaunchedEffect
+            val scope = prefetcher.nextChapterPrefetchScope() ?: return@LaunchedEffect
+            val indexes = firstScreenPageIndexes(twoPage)
+            val already = indexes.all { PagePrefetchCache.contains(scope, it) }
+            val should = prefetchGate.shouldRun(
+                atEnd = true,
+                hasNextChapter = pageLoader.hasNextChapter,
+                nextChapterLocal = prefetcher.isNextChapterLocal(),
+                alreadyPrefetched = already,
+            )
+            if (!should) return@LaunchedEffect
+            try {
+                val decoded = prefetcher.prefetchNextChapterFirstScreen(indexes)
+                if (decoded > 0) AppLog.i("ReaderScreen", "prefetched next chapter first screen: $decoded page(s)")
+            } finally {
+                // 被取消（碰屏、翻走、退出）时把还没人取走的图解掉，别占内存
+                if (!currentCoroutineContext().isActive) PagePrefetchCache.discardScope(scope)
+            }
+        }
+        DisposableEffect(Unit) {
+            onDispose { PagePrefetchCache.clear() }
+        }
         if (!appbarVisible) {
             if (pageLoader.hasPreviousChapter && atStart) {
                 ChapterSwitchHint(
