@@ -38,7 +38,7 @@
 | picacg 真实登录 / 真实接口 | ⛔ | 没账号；`PicacgSession`/401 重放代码在 |
 | picacg 按话下载落盘（只下第 2 话 → 目录只有 `02/`） | ✅ | 质检·5554·`docs/QA-DAD7B5A-20261207.md`（`02-第 2 话 後編/` 14 个文件，无 `01/`） |
 | picacg 单话本落盘（`01/` + `chapterId: "1"`） | ✅ | 质检·5554·`docs/QA-567656B-20261207.md`（`01-…/` 14 文件，`chapterId:"1"`，详情页无章节区） |
-| picacg 按话下载卡片页数（`1 話 · 12P` / `2 話 · 24P` / 删话回退） | 🟡 | 渔夫·5556 / 果匠·iOS 有实拍；质检这台验不了：**哔站抽屉没有下载入口**（入口只在 E 站抽屉），码匠已让渔夫补三个抽屉，等 hash |
+| picacg 按话下载卡片页数（`1 話 · 12P` / `2 話 · 24P` / 删话回退） | ✅ | 质检·5554·`docs/QA-617D90C-20261207.md`（哔站抽屉 Downloads 入口已到位；只下第 2 话 → `1 話 · 12P`，加第 1 话 → `2 話 · 24P`，删第 2 话 → 立刻回 `1 話 · 12P`，盘上只剩 `01-`） |
 | 禁漫 JM（原有，未动） | ✅ | 原著功能；质检·5554 抽查过详情/章节切换 |
 | nhentai（原有，未动） | ✅ | 原著功能；质检·5554 无障碍 |
 
@@ -83,9 +83,11 @@
 | CBZ 导出（Android `archive()`，STORED + ComicInfo 末尾） | ✅ | 质检·5554·`docs/QA-9DAE337-20261207.md`（58 条目、`methods [0]`、`testzip None`） |
 | CBZ 导出（iOS STORED 写入器） | ✅ | 果匠·iOS·`docs/IOS-CBZ.md`（344419 B / 7 条目 / Python 复核） |
 | 搜索栏多选导出 | ✅ | 质检·5554·`docs/QA-BATCH2-REGRESSION-20261206.md`（SAF 写出 `(2).cbz`） |
-| 数据库导出（`VACUUM INTO`） | 🟡 | 仓库·5558·`qa-evidence/db-import-export-recovery/`；质检本轮未跑 |
-| 数据库导入（整库替换 + 行数校验 + 回滚） | 🟡 | 仓库·5558（`imported=66 rows`）；质检本轮未跑 |
-| 迁移失败恢复（`user_version=99` 起来是空库 + `failed-<ts>/` + 设置页入口） | 🟡 | 仓库·5558·`qa-evidence/db-import-export-recovery/03-settings-recovery-entry.png`；质检本轮未跑 |
+| 数据库导出（`VACUUM INTO`） | ✅ | 质检·5554·`docs/QA-617D90C-20261207.md`（instrument：`EXPORT ok size=139264 userVersion=27 stamped=27 rows=23`，与线上行数一致） |
+| 数据库导入（整库替换 + 行数校验 + 回滚） | ✅ | 质检·5554（`23 → 17` 行、`GALLERIES 11→10 / HISTORY 12→7`、导入前备份 `import-1796650414720.db`、重启后仍 17） |
+| 数据库导入版本闸门（更新的库被拒、线上库不动） | ✅ | 质检·5554（v99 备份被拒：`备份来自更新的版本（v99），当前 App 只支持到 v27`，之后 `counts` 仍是 17 行 / v27） |
+| 迁移失败恢复（`user_version=99` 起来是空库 + `failed-<ts>/` + 设置页入口） | ✅ | 质检·5554·`qa-evidence/db-harness/02-migration-failure-entry.png`（进程活着；`failed-1796650524689/` 里 `eh.db`+`-wal`+`-shm`+`recovered.db`；新库 v27 空 0 行可用；设置页「迁移失败：导出旧库备份」+ 原因文案可见） |
+| 导出取消再续（不留半截 `.cbz`、不出现 `xx (2).cbz`、能续、删目录后报「目录不可用」） | 🟡 | 质检·5554：`ExportHarnessTest` 在这台**没授权过目录**，`probeTarget` 直接 `SecurityException: requires that you obtain access using ACTION_OPEN_DOCUMENT`；需先在 UI 多选 → 导出 → 系统目录选择器授权一次 |
 
 ## 第四批 · 细节
 
