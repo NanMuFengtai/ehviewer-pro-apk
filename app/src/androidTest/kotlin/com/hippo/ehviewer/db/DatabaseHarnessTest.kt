@@ -6,6 +6,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ehviewer.core.database.model.DownloadEntity
 import com.ehviewer.core.database.model.DownloadInfo
+import com.ehviewer.core.database.model.DownloadLabel
 import com.ehviewer.core.database.model.GalleryEntity
 import com.ehviewer.core.model.SiteKey
 import com.hippo.ehviewer.EhDB
@@ -144,15 +145,28 @@ class DatabaseHarnessTest {
      *   -e count 100 -e label 默认 -e site eh $R
      * ```
      *
+     * 筛选矩阵要验「标签 / 画师 / 站点」的交叉，所以 [sites] 和 [labels] 支持逗号分隔的多值，
+     * 按序号轮转分布（`-e sites eh,hitomi -e labels 默认,标签A,标签B`）。单值写法保持兼容。
+     *
      * 灌完要重启 App：`DownloadManager` 的 `allInfoList` 是进程启动时读一次的。
      */
     @Test
     fun seedDownloads() = runBlocking<Unit> {
         val count = arg("count")?.toIntOrNull() ?: 100
-        val site = arg("site") ?: SiteKey.EH
-        val label = arg("label") ?: "默认"
+        val sites = (arg("sites") ?: arg("site") ?: SiteKey.EH).split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        val labels = (arg("labels") ?: arg("label") ?: "默认").split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        // 下载表的 LABEL 列有外键指向 DownloadLabel，标签必须先存在，否则整条 insert 被拒
+        // （报错是 `FOREIGN KEY constraint failed`，看不出跟标签有关）
+        val existingLabels = EhDB.getAllDownloadLabelList().map { it.label }.toSet()
+        labels.forEachIndexed { index, label ->
+            if (label !in existingLabels) {
+                EhDB.addDownloadLabel(DownloadLabel(label = label, position = index))
+            }
+        }
         repeat(count) { i ->
             val gid = 990_000L + i
+            val site = sites[i % sites.size]
+            val label = labels[i % labels.size]
             val gallery = GalleryEntity(
                 gid = gid,
                 token = "seed$i",
@@ -184,7 +198,7 @@ class DatabaseHarnessTest {
                 ),
             )
         }
-        Log.i("DB-HARNESS", "SEED downloads=$count site=$site label=$label")
+        Log.i("DB-HARNESS", "SEED downloads=$count sites=$sites labels=$labels")
     }
 
     /** 清掉 [seedDownloads] 灌的数据（同一段 gid 区间）。 */
