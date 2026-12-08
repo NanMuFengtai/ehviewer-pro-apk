@@ -53,7 +53,7 @@ object PagesManifest {
         val savedAt: Long,
     )
 
-    data class ManifestPage(val url: String, val headers: Map<String, String>, val ext: String)
+    data class ManifestPage(val url: String, val headers: Map<String, String>, val ext: String, val bytes: Long? = null)
 
     fun write(
         dir: Path,
@@ -63,6 +63,8 @@ object PagesManifest {
         pages: List<com.ehviewer.core.download.DownloadPage>,
         savedAt: Long,
         chapterId: String? = null,
+        /** 每页落盘字节数（可选，和 Android 的 `ManifestPage.bytes` 同一个字段）。 */
+        pageSizes: List<Long?>? = null,
     ) {
         runCatching {
             val root = buildJsonObject {
@@ -72,7 +74,7 @@ object PagesManifest {
                 put("title", title)
                 if (chapterId != null) put("chapterId", chapterId)
                 putJsonArray("pages") {
-                    for (page in pages) {
+                    pages.forEachIndexed { index, page ->
                         add(
                             buildJsonObject {
                                 put("url", page.url)
@@ -81,6 +83,7 @@ object PagesManifest {
                                 }
                                 // 扩展名规则用 core 的：别在 iOS 再写一套（会漂）
                                 put("ext", page.extension())
+                                pageSizes?.getOrNull(index)?.let { put("bytes", it) }
                             },
                         )
                     }

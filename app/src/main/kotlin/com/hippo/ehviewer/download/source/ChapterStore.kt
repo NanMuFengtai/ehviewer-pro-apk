@@ -4,6 +4,8 @@ import com.ehviewer.core.download.DEFAULT_DOWNLOAD_EXT
 import com.ehviewer.core.download.extensionFromUrl
 import com.ehviewer.core.download.normalizeExtension
 import com.hippo.ehviewer.spider.perFilename
+import com.hippo.ehviewer.util.AppLog
+import java.util.concurrent.ConcurrentHashMap
 import okio.Path
 
 /** 本地已经下过的一话。 */
@@ -88,7 +90,43 @@ class ChapterStore(
         val page = chapter.manifest.pages.getOrNull(index) ?: return null
         val ext = normalizeExtension(page.ext) ?: extensionFromUrl(page.url) ?: DEFAULT_DOWNLOAD_EXT
         val file = chapter.dir / perFilename(index, ext)
-        return file.takeIf { io.exists(it) }
+        if (!io.exists(file)) return null
+        val size = io.size(file)
+        // 清单记了字节数就比对：被截断/替换的图不能当成功，交回调用方回网络或出错误页
+        if (!pageSizeAcceptable(page.bytes, size)) {
+            AppLog.w(TAG, "page ${index + 1} size mismatch: recorded=${page.bytes} actual=$size")
+            return null
+        }
+        return file
+    }
+
+    /**
+     * 老清单（没有 `bytes`）补齐：能读到文件大小的补写回去。
+     *
+     * 返回补了多少页。同一个根目录一台设备只跑一次（[backfilledRoots]），
+     * 免得每次打开阅读器都重写一遍 pages.json。
+     */
+    fun ensureBytesBackfilled(): Int {
+        if (!backfilledRoots.add(root)) return 0
+        var fixed = 0
+        runCatching {
+            for (chapter in chapters()) {
+                val manifest = chapter.manifest
+                if (manifest.pages.all { it.bytes != null }) continue
+                val pages = manifest.pages.mapIndexed { index, page ->
+                    if (page.bytes != null) return@mapIndexed page
+                    val ext = normalizeExtension(page.ext) ?: extensionFromUrl(page.url) ?: DEFAULT_DOWNLOAD_EXT
+                    val size = io.size(chapter.dir / perFilename(index, ext)) ?: return@mapIndexed page
+                    fixed++
+                    page.copy(bytes = size)
+                }
+                if (pages.any { it.bytes != null }) {
+                    DownloadManifests.write(chapter.dir, manifest.copy(pages = pages))
+                }
+            }
+        }.onFailure { AppLog.w(TAG, "backfill bytes failed", it) }
+        if (fixed > 0) AppLog.i(TAG, "backfilled $fixed page size(s) under $root")
+        return fixed
     }
 
     /** 这一话本地有几页可读（缺的页会回网络，所以只用于「是否够离线」的判断）。 */
@@ -114,4 +152,24 @@ class ChapterStore(
         val prefix = name.substringBefore('-').substringBefore('_').trim()
         return prefix.toIntOrNull()?.toString()
     }
+}
+
+private const val TAG = "ChapterStore"
+
+/** 一个根目录只补齐一次。 */
+private val backfilledRoots = ConcurrentHashMap.newKeySet<Path>()
+
+/**
+ * 清单记的字节数是否可接受。
+ *
+ * - 老清单没有记录（null/0）：通过，行为与以前一致；
+ * - 文件读不到：不接受；
+ * - 比记录大：文件被换了，不接受；
+ * - 小于记录的 90%：判截断（截断的 jpg 会被 BitmapFactory 宽容解成灰图，不能当成功）。
+ */
+internal fun pageSizeAcceptable(recorded: Long?, actual: Long?): Boolean {
+    if (recorded == null || recorded <= 0) return true
+    if (actual == null || actual <= 0) return false
+    if (actual > recorded) return false
+    return actual >= recorded * 9 / 10
 }

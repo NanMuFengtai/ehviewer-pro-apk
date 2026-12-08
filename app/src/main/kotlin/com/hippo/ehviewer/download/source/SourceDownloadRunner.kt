@@ -2,11 +2,14 @@ package com.hippo.ehviewer.download.source
 
 import com.ehviewer.core.database.model.DownloadInfo
 import com.ehviewer.core.download.ChapterLayout
+import com.ehviewer.core.download.DEFAULT_DOWNLOAD_EXT
 import com.ehviewer.core.download.DownloadPage
 import com.ehviewer.core.download.DownloadPlan
 import com.ehviewer.core.download.SourceDownloader
 import com.ehviewer.core.download.existingPages
 import com.ehviewer.core.download.extension
+import com.ehviewer.core.download.extensionFromUrl
+import com.ehviewer.core.download.normalizeExtension
 import com.ehviewer.core.download.pendingPages
 import com.ehviewer.core.files.delete
 import com.ehviewer.core.files.exists
@@ -161,6 +164,8 @@ class SourceDownloadRunner(
         }
 
         val allDone = pendingPages(total, scanExisting(root, plan).keys).isEmpty()
+        // 全下完：清单里补上每页字节数（下载前那一次写的时候文件还不全）
+        if (allDone) writeManifests(root, plan)
         if (allDone && Settings.saveAsCbz.value) {
             listener.onArchiving()
             if (!archive(root, dirname, plan)) failed = true
@@ -221,7 +226,12 @@ class SourceDownloadRunner(
                     galleryId = galleryId,
                     title = title,
                     chapterId = chapter.id,
-                    pages = chapter.pages.map { ManifestPage(it.url, it.headers, it.ext) },
+                    pages = chapter.pages.mapIndexed { pageIndex, it ->
+                        // 断点续传时已存在的页能读到大小，先写上；全下完后再刷一次完整值
+                        val ext = normalizeExtension(it.ext) ?: extensionFromUrl(it.url) ?: DEFAULT_DOWNLOAD_EXT
+                        val file = dir / perFilename(pageIndex, ext)
+                        ManifestPage(it.url, it.headers, it.ext, bytes = file.metadataOrNull()?.size)
+                    },
                     savedAt = System.currentTimeMillis(),
                 ),
             )
