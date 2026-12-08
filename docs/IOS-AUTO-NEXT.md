@@ -102,9 +102,63 @@ val autoNextAppBar = settingsOpen || (barsVisible && barsToggledByUser)
 
 ---
 
-## 5. 实拍与四条判据（待回填）
+## 5. 实拍与四条判据
 
-> run id、`[auto-next]` 四行日志、四张截图。
+冒烟 [run 48035872030](https://github.com/NanMuFengtai/ehviewer-pro-apk/actions/runs/48035872030)：**SUCCESS，81 分 16 秒**，
+**`ALIVE=80 / GONE=0`**（原来 76 条，本轮 +4）。夹具是两话各 3 页，四条都从第 3 页（末页）开始。
+
+`auto-next` 那条是**连拍**：倒计时窗口只有 2.1 秒，「等 45 秒再截」必然错过浮层。每 0.6 秒一张、
+打满 6 秒，最后一张是切完话的稳定态。
+
+### 5.0 倒计时浮层（连拍第 1 张抓到）
+
+![第 1 话 3/3，顶部浮「下一話 · 1」，底栏「下一話」还在](D:/dev/EhViewerPro-ios/out/an2/auto-next-burst-1.png)
+
+浮层在内容区顶部 24dp、黑底 65% 圆角，N 是剩余档数（这里已经走到最后一档）。
+它和顶栏不重叠——顶栏在 Scaffold 的 topBar 区，浮层在内容区里，中间隔着一条边。
+
+### 5.1 正常触发：2.1 秒 → 切到第 2 话第 1 页
+
+```
+[smoke] auto-next route=auto-next chapter=1/2 start=2
+[auto-next] start chapter=1/2 ... screen=3/3 atEnd=true countdown=2100ms reason=- fired=false
+[auto-next] tick  ... screen=3/3 atEnd=true countdown=1400ms reason=- fired=false
+[auto-next] tick  ... screen=3/3 atEnd=true countdown=700ms reason=- fired=false
+[auto-next] fire  ... screen=3/3 atEnd=true countdown=0ms reason=- fired=true
+[auto-next] switch chapter=1 -> 2
+[auto-next] skip chapter=2/2 ... screen=1/3 atEnd=false countdown=0ms reason=已是最后一话 fired=false   ← 复位后的新实例
+```
+
+![自动跳到第 2 話 後編 第 1/3 页；章节行也选中了第 2 話](D:/dev/EhViewerPro-ios/out/autonext/auto-next-fired.png)
+
+### 5.2 碰屏取消：1.2 秒时碰一下，不跳
+
+```
+[auto-next] start  ... countdown=2100ms
+[auto-next] tick   ... countdown=1400ms
+[auto-next] cancel ... countdown=0ms reason=碰屏 fired=false       ← smokeTouchAfterMs=1200 走真实手势同一条路径
+```
+
+![停在 第1話 前編 3/3，底栏「下一話」还在](D:/dev/EhViewerPro-ios/out/autonext/auto-next-touch.png)
+
+### 5.3 最后一话不跳
+
+```
+[smoke] auto-next route=auto-next-last chapter=2/2 start=2
+[auto-next] skip chapter=2/2 ... screen=3/3 atEnd=true countdown=0ms reason=已是最后一话 fired=false
+```
+
+### 5.4 开关关着不跳
+
+```
+[smoke] auto-next route=auto-next-off chapter=1/2 start=2
+[auto-next] skip chapter=1/2 ... screen=3/3 atEnd=true countdown=0ms reason=设置已关 fired=false
+```
+
+### 5.5 顺带看到的
+
+同一轮里其它 76 条路由全部打出了 `[auto-next] skip ... reason=设置已关`（缺省关，所以没人被自动跳走）——
+这本身就是「缺省值对齐 Android」的一条侧面证据：不加任何设置，iOS 上不会有任何一话自己跳。
 
 ---
 
