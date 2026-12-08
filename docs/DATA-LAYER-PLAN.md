@@ -846,9 +846,10 @@ FAIL  S06 远端补回来了   不成立（[ 0 -gt 0 ]）
 `[command]/usr/bin/sh -c ...`），多行 `{ ... } >> "$GITHUB_STEP_SUMMARY"` 会被拆成独立命令，
 `{` 单独一行就语法错。**同步回归其实全过了，是记录结果的代码把结论判错了。**
 
-修法（`e39ca22`）：整段逻辑挪进 `tools/ci-e2e-step.sh`（自带 bash shebang，
-`[[ ]]`、`PIPESTATUS` 也不受限），workflow 只留一行 `script: bash tools/ci-e2e-step.sh`。
-脚本还支持本地复跑：`ADB=... CI_DEVICE_A=emulator-5558 bash tools/ci-e2e-step.sh`。
+修法：整段逻辑挪进 `tools/sync-e2e-ci.sh`（自带 bash shebang，`[[ ]]`、`PIPESTATUS`
+也不受限），workflow 只留一行 `script: bash tools/sync-e2e-ci.sh emulator-5554`。
+两个分支各自写过一版等价脚本（`ci-e2e-step.sh` / `sync-e2e-ci.sh`），合入时保留后者
+（带设备参数与退出码透传），前者删除。本地复跑：`ADB=... bash tools/sync-e2e-ci.sh emulator-5558`。
 
 **顺便记两个「bash 专有语法在 sh 里悄悄失效」的坑**，它们的共同点是**不报语法错**：
 
