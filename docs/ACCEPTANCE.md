@@ -89,6 +89,10 @@
 | 数据库导入版本闸门（更新的库被拒、线上库不动） | ✅ | 质检·5554（v99 备份被拒：`备份来自更新的版本（v99），当前 App 只支持到 v27`，之后 `counts` 仍是 17 行 / v27） |
 | 迁移失败恢复（`user_version=99` 起来是空库 + `failed-<ts>/` + 设置页入口） | ✅ | 质检·5554·`qa-evidence/db-harness/02-migration-failure-entry.png`（进程活着；`failed-1796650524689/` 里 `eh.db`+`-wal`+`-shm`+`recovered.db`；新库 v27 空 0 行可用；设置页「迁移失败：导出旧库备份」+ 原因文案可见） |
 | 导出取消再续（不留半截 `.cbz`、不出现 `xx (2).cbz`、能续、删目录后报「目录不可用」） | 🟡 | 质检·5554·`docs/QA-010C318-20261208.md`：取消/续跑/无重名/无半截 ✅（`CANCEL state=2`、`RESUME done=2`、`FINAL state=1`，目录两个 cbz）；**「删掉目标目录再导出」仍待验**——该用例显式要求 SAF tree uri（file:// 会自建目录），需要一次目录授权 |
+| SIMPLE_TAGS 脏行（2 MB 反斜杠）不再崩同步 | ✅ | 质检·5554·`docs/QA-E7038BE-20261208.md`：手工把基线库改成一行 2 MB 反斜杠 → 冷启动后 `max(length(SIMPLE_TAGS))` 从 2097152 变 189；再跑 `sync-e2e S01` **PASS 4/4**、`pushed=18 pulled=18 applied=18`、全文搜不到 `SQLiteBlobTooBigException`。⚠️ 但码匠要的那行 `resetOversizedSimpleTags: 清掉 N 行` 日志三次都没出现（功能对、观测点缺） |
+| 清单 `bytes` 截断校验（截断页不被当成功） | ✅ | 质检·5554·同上：先把书真下一次（让 store 预热）→ 第 1 页截到 800 字节、清单 `bytes=15020` → 阅读器 `W ChapterStore: page 1 size mismatch: recorded=15020 actual=800`，页面走兜底不渲染破图；另外 `backfilled 11 page size(s)` 说明老清单会按磁盘实际大小补 `bytes` |
+| 同步 e2e 脚本（12 场景，可挂 CI） | ✅ | 仓库·`tools/sync-e2e.sh`；质检·5554 跑 `--only S01` PASS 4/4，双机场景由仓库在 5558 上跑 |
+| iOS 阅读器异常路径（坏图/缺页/截断/清单坏） | ✅ | 果匠·iOS·`docs/IOS-READER-ERRORS.md`（71 条路由 ALIVE=71；四种场景截图 + 日志） |
 
 ## 第四批 · 细节
 
@@ -119,6 +123,9 @@
 
 | 问题 | 状态 |
 |---|---|
+| **iOS 在 main 上编不过（`e7038be`）** | `core/common/.../DownloadManifest.kt:55`：`"%08d.%s".format(...)` 是 JVM 专属，commonMain iOS 没有 → `Unresolved reference 'format'`。建议 `(index+1).toString().padStart(8,'0') + "." + extension`。Android CI 是绿的，所以只有 iOS 门禁抓得住 |
+| `resetOversizedSimpleTags` 没打日志 | 功能有效（库证明），但那行 `清掉 N 行超长标签` 三次实验都没出现；同一次启动里 `EhDB` 的其它日志正常，建议渔夫查 `cleared` 是否真是 0 |
+| 下载页多选长按进不去选择态 | 这轮 `input motionevent` 与 `input swipe` 都试过，长按被判成点击（直接进详情）；上轮能进（有截图）。要么是这版把长按接线改了，要么 adb 注入的手势不被 Compose 认 |
 | 下载页删话后卡片 P 自动纠正 | ✅ | 质检·5554·`docs/QA-580D021-20261208.md`（详情页删第 2 话 → `syncPageTotal … action=WriteBack`、`deleteChapter …/2: left=1`，盘上只剩 `01-`，卡片随刷新变） |
 | 下载页多选态（网格长按 → 已选 N → 全选 → 删除/导出） | 🟡 | 质检·5554：长按→`已选 1`、点第二张→`已选 2`、选择态点缩略图是切换不进详情、退出恢复、FAB 展开动作全在（截图）；**全选与列表视图那一遍下轮补** |
 | 下载开始后返回列表：主线程卡 1–1.5 秒、整屏空白（顶栏都没了），抽屉打不开 | **已修**（渔夫 `afe795d`：`store()`/`DownloadDirs.warm` 挪进 IO，一次读完各话页数）。本轮复验：同一步操作抽屉 1.2s 就能打开，卡顿消失 |
