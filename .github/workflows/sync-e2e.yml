@@ -112,28 +112,9 @@ jobs:
             -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
             -camera-back none -camera-front none
           script: |
-            # 注意：这个 script 由 reactivecircus runner 用 /bin/sh 执行，不是 bash。
-            # 所以不能用管道拿退出码（sh 没有 PIPESTATUS，会报
-            #   /usr/bin/sh: 1: Bad substitution
-            # 然后整步以 exit 2 结束，跟同步结果无关）。改成落地文件再读。
-            set -uo pipefail
-            chmod +x tools/sync-e2e.sh
-            started=$(date +%s)
-            # 脚本默认的 ADB 是 Windows 路径；CI 上走 PATH 里的 adb。
-            # 用 `|| code=$?` 接住退出码：runner 对每行 sh -c 都按 set -e 处理，
-            # 直接跑会在脚本红的那一刻中断，后面的 summary 和日志全丢。
-            code=0
-            ADB=adb bash tools/sync-e2e.sh --device-a emulator-5554 > /tmp/e2e.log 2>&1 || code=$?
-            elapsed=$(( $(date +%s) - started ))
-            cat /tmp/e2e.log
-
-            # 观察期要看的是「哪些场景在红、跑多久」，两样都写到 job summary，
-            # 两三周后拿这张表决定能不能改成阻断。
-            # 必须写成**单行**：runner 对 script 是逐行 sh -c 执行，多行 `{ … }` 块
-            # 会被拆散，报 `Syntax error: end of file unexpected (expecting "}")`。
-            printf '%s\n' "## 同步端到端（观察期）" "" "| 项 | 值 |" "| --- | --- |" "| 退出码 | $code |" "| 耗时 | ${elapsed}s |" "" '```' "$(grep -E '^(== |  PASS|  FAIL|  SKIP|  PASS [0-9])' /tmp/e2e.log || tail -20 /tmp/e2e.log)" '```' >> "$GITHUB_STEP_SUMMARY"
-
-            exit "$code"
+            # 所有逻辑在 tools/sync-e2e-ci.sh 里：runner 对 script 是逐行 sh -c 执行，
+            # 变量不跨行、多行 {} 块会被拆散，整段必须在一个进程里跑。
+            bash tools/sync-e2e-ci.sh emulator-5554
 
       - name: 失败时留下日志
         if: failure()
