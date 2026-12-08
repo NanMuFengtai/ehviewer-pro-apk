@@ -3,9 +3,9 @@
 > 唯一口径。一行一条功能，标「已验 / 代码有未验 / 没做 / 受账号限制」。
 > 「已验」必须写清：谁验的 · 哪台机 · 证据在哪。
 > 机型代号：5554=质检独占、5556=渔夫、5558=仓库、5560=书虫、iOS=果匠 macOS runner。
-> 最后更新：2026-12-08（main `ddf2d3e` / 180622 / 1.15.558-SNAPSHOT；845 条测试：app 356 / core:common 280 / core:data 209）
-> CI（ddf2d3e）：run 48016588680 **success 1357s**，主步「Check, test, lint and build」1117s（同时段 Sync E2E + iOS 两条并行，属拥堵区间；判退化要同提交重跑取小值）。
-> iOS 编译门禁（ddf2d3e）：**success**（core 这轮改了 `DownloadPlan` 字段与 `TwoPageGlue`，未破坏 K/N 编译）。
+> 最后更新：2026-12-08 晚（main `554572c` / 180646 / 1.15.582-SNAPSHOT；861 条测试：app 358 / core:common 291 / core:data 212）
+> CI（554572c）：run 48051690289 **success 980s**，主步 781s。**Sync E2E 首次 job 级真绿**（run 48051690368，145s，`PASS 21 / FAIL 0 / SKIP 5`；seed 实测 `written=5 probe=(e2e-990001|1|10|-2|false)`）。gidBase 对齐 900001 后（d5acf98）`PASS 22 / FAIL 0 / SKIP 4`，S13 转 PASS。
+> iOS 编译门禁（554572c）：**success**（`AutoNextChapter` 搬进 core 后 K/N 编译正常）。
 
 状态说明：
 - ✅ **已验**：有设备/实拍证据，能指出文件
@@ -129,10 +129,10 @@
 | **iOS 在 main 上编不过（`e7038be`）** | **已修**（果匠 `4e28070`：`String.format` → `padStart`）。`0c17cfc` 的 iOS 门禁转绿。机制有效——Android CI 绿、只有 iOS 门禁抓得住这类 commonMain 用 JVM 专属 API 的问题 |
 | `resetOversizedSimpleTags` 没打日志 | 功能有效（库证明），但那行 `清掉 N 行超长标签` 三次实验都没出现；同一次启动里 `EhDB` 的其它日志正常，建议渔夫查 `cleared` 是否真是 0 |
 | 下载页多选长按进不去选择态 | **已修**（渔夫 `72de946`）：根因不是注入，是卡片「外层 CrystalCard + 内层封面 Card」两个可点区域，长按落在封面时被内层消费。现在封面也接 `combinedClickable`，这轮三条日志链都干净 |
-| **下载页 FAB「开始/暂停」对非 E 站无效** | **未修**（`ddf2d3e` 实测）。`DownloadsScreen.kt:973/978` 调的是 `LongArray` 重载，而 `DownloadManager.kt:338/472` 两个重载都写死 `getDownloadInfo(SiteKey.EH, it)` → picacg/hitomi/htmanga 的条目查不到 → `mapNotNull` 滤成空表，点「开始」「暂停」什么都不发生（只剩 `Background started FGS: act=start_range`）。`CommonOperations.kt:132` 的续传入口已按站点逐本修过，FAB 这两处漏了 |
-| **`finished` 不落库 → 「已暂停」永不出现** | **未修**。`DOWNLOADS` 表只有 GID/STATE/LEGACY/TIME/LABEL/SITE/GID_TEXT，没有 finished 列，`DownloadEntity.finished` 默认 0；重启组装 `DownloadInfo` 时恒为 0，`DownloadCard.kt:129` 的 `finished > 0 && finished < pages` 永远不成立。实测：磁盘 18/24 页、杀进程重启，卡片显示 `Idle` 而不是 `Paused` |
-| **孤儿下载记录 → 启动必崩** | **未修**。外部删掉下载目录（文件管理器清存储）后启动：`reconcile … chapters=0 diskPages=0 action=DropRecord` → `DownloadManager.deleteDownload` 在遍历中改集合 → `ConcurrentModificationException`（`DownloadPageReconcile.kt:61`），每启动崩一次、删掉一条孤儿才前进。本轮连崩 3 次（`htmanga:410306`、`hitomi:4383994`）。修法：遍历前 `toList()` 快照，或 DropRecord 收集后循环外统一删 |
-| **向导根目录不存在时提示语说反** | **未修**。`SyncTestConnection.kt:78` 已经算出「（根目录还不存在，同步时会建）」，但不是显示用的 `message`；末尾 `message = if (writable) 可写 else 不可写（检查目录权限）` 把它盖掉。实测 404 根目录显示「连接正常，但根目录不可写（检查目录权限）」 |
+| **下载页 FAB「开始/暂停」对非 E 站无效** | **待合**（`ddf2d3e` 实测，`554572c` 仍未修，渔夫改）。`DownloadsScreen.kt:973/978` 调的是 `LongArray` 重载，而 `DownloadManager.kt:338/472` 两个重载都写死 `getDownloadInfo(SiteKey.EH, it)` → picacg/hitomi/htmanga 的条目查不到 → `mapNotNull` 滤成空表，点「开始」「暂停」什么都不发生（只剩 `Background started FGS: act=start_range`）。`CommonOperations.kt:132` 的续传入口已按站点逐本修过，FAB 这两处漏了 |
+| **`finished` 不落库 → 「已暂停」永不出现** | **待合**（`554572c` 仍未修，渔夫改成重启时按目录重算）。`DOWNLOADS` 表只有 GID/STATE/LEGACY/TIME/LABEL/SITE/GID_TEXT，没有 finished 列，`DownloadEntity.finished` 默认 0；重启组装 `DownloadInfo` 时恒为 0，`DownloadCard.kt:129` 的 `finished > 0 && finished < pages` 永远不成立。实测：磁盘 18/24 页、杀进程重启，卡片显示 `Idle` 而不是 `Paused` |
+| **孤儿下载记录 → 启动必崩** | **待合**（`554572c` 仍未修，渔夫加 `toList()` 快照）。外部删掉下载目录（文件管理器清存储）后启动：`reconcile … chapters=0 diskPages=0 action=DropRecord` → `DownloadManager.deleteDownload` 在遍历中改集合 → `ConcurrentModificationException`（`DownloadPageReconcile.kt:61`），每启动崩一次、删掉一条孤儿才前进。本轮连崩 3 次（`htmanga:410306`、`hitomi:4383994`）。修法：遍历前 `toList()` 快照，或 DropRecord 收集后循环外统一删 |
+| **向导根目录不存在时提示语说反** | **待合**（`554572c` 仍未修，仓库改文案）。`SyncTestConnection.kt:78` 已经算出「（根目录还不存在，同步时会建）」，但不是显示用的 `message`；末尾 `message = if (writable) 可写 else 不可写（检查目录权限）` 把它盖掉。实测 404 根目录显示「连接正常，但根目录不可写（检查目录权限）」 |
 | 下载页删话后卡片 P 自动纠正 | ✅ | 质检·5554·`docs/QA-580D021-20261208.md`（详情页删第 2 话 → `syncPageTotal … action=WriteBack`、`deleteChapter …/2: left=1`，盘上只剩 `01-`，卡片随刷新变） |
 | 下载页多选态（封面长按 → 已选 N → 全选 → 退出 → FAB 动作） | ✅ | 质检·5554·`docs/QA-72DE946-20261208.md`：`DownloadSelection` 日志三条链 —— 列表 `select … how=longPress mode=list count=0->1`、网格 `mode=grid`、`toggle … count=1->2`、`exit reason=topBarExit count=8`；全选 `state count=8`（界面「已选 8」）；FAB 展开六个动作（截图 `qa-evidence/dl-sel1.png`）。渔夫诊断成立：封面内层 Card 吃了长按 |
 | 同步向导（填地址 → 测试连接 → 首次同步 → 完成页） | ✅ | 质检·5554·同上：`连接正常，根目录可写（3197 ms）` → `第 3/3 步 · 完成` / `推 1 条、拉 132 条、合并 113 条`；之后 `deviceId=262d865a…`、`lastSyncAt=2026-12-08 14:13`、`maxSeq=24305`（`SyncHarnessTest#dumpLog`）。「未测试时下一步禁用」由 `SyncWizardStateTest` 覆盖，设备只验正向 |
@@ -145,7 +145,7 @@
 | `READER-HARNESS` 快照报旧值（把首次组合的 `effectiveReadingMode` 固化成普通 val） | 已修（书虫 `7e3fd33`，`rememberUpdatedState` + `pagerState.pageCount`）。以后 `STATE ... mode=` 与同一时刻 `READER-MODE: state=` 不一致时，先怀疑快照 |
 | 导出取消再续的 instrument 入口仍要一次性 SAF 授权 | 本轮确认 1f4b911 上**没有**「不传 uri 退化写 `getExternalFilesDir/export-test/`」的入口（`ExportHarnessTest` 仍只认 `-e uri`，默认 Download 树，未授权即 `SecurityException`） |
 | Release 自动发布跑不起来 | 版本解析已修（CI 实测 `resolved releaseVersion=1.15.468`，与本地一致）；缺签名这条已按码匠拍板改成**预览链**：`mode=preview` → 四个 ABI 用 debug 签名出包 → 发 `v<version>-preview`（标题带 preview、正文写明不能覆盖原版）。仓库仍然 0 secret / 0 variable，正式包要等原版 keystore。分支上 dispatch 已验证：prepare ✅、四个 preview-build 起跑、正式 build/package/publish 正确 skipped |
-| **Sync E2E 是假绿（job failure 被 `continue-on-error` 盖成 run success）** | **两层都修了**（质检 `d38cf44` + `12e06d4`）。第一层：`sync-e2e.yml` 的 checkout 是默认浅克隆（`ci.yml` 的 `fetch-depth: 0` 没抄过来），`git rev-list --count 97a7de3..HEAD` → exit 128 → 配置缓存存盘失败 → 「构建 debug 与 androidTest 包」红。补 `fetch-depth: 0` 后该步 success 264s。第二层：ubuntu-latest 的 `/dev/kvm` 默认 root only，emulator-runner 自动 `-accel off`，新版 emulator 拒绝软件模拟 → `Timeout waiting for emulator to boot`（600s）。加 Enable KVM（udev 0666）+ `disable-linux-hw-accel: false` + boot-timeout 900 复验中 |
+| **Sync E2E 是假绿（job failure 被 `continue-on-error` 盖成 run success）** | **已真绿**（554572c）。四层修完：①checkout 补 `fetch-depth: 0`（`git rev-list` 128 → 配置缓存存盘失败）②Enable KVM + `disable-linux-hw-accel: false`（`-accel off` 被新版 emulator 拒绝、600s boot 超时）③退出码落地文件（sh 无 `PIPESTATUS`）④逻辑收进 `tools/sync-e2e-ci.sh`（runner 逐行 `sh -c`，变量不跨行、多行 `{}` 块被拆散）。**job 级 success 145s，`PASS 21 / FAIL 0 / SKIP 5`**，seed `written=5 probe=(e2e-990001\|1\|10\|-2\|false)`。S13 的 gid 对齐（`gidBase 900001`，`d5acf98`）后 `PASS 22 / FAIL 0 / SKIP 4`。`continue-on-error` 暂不删（码匠口径：累计 8~10 次 job 级 success 再改阻断） |
 | 迁移失败时 `recovered.db` 要 App 版本不低于它才能导回 | 刻意如此，文档已写 |
 | Keychain 条目不随 iCloud 同步 | iOS 已知限制 |
 | iPad 分享 popover 锚点只保 iPhone 不崩 | 等真机 |
