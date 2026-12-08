@@ -145,7 +145,7 @@
 | `READER-HARNESS` 快照报旧值（把首次组合的 `effectiveReadingMode` 固化成普通 val） | 已修（书虫 `7e3fd33`，`rememberUpdatedState` + `pagerState.pageCount`）。以后 `STATE ... mode=` 与同一时刻 `READER-MODE: state=` 不一致时，先怀疑快照 |
 | 导出取消再续的 instrument 入口仍要一次性 SAF 授权 | 本轮确认 1f4b911 上**没有**「不传 uri 退化写 `getExternalFilesDir/export-test/`」的入口（`ExportHarnessTest` 仍只认 `-e uri`，默认 Download 树，未授权即 `SecurityException`） |
 | Release 自动发布跑不起来 | 版本解析已修（CI 实测 `resolved releaseVersion=1.15.468`，与本地一致）；缺签名这条已按码匠拍板改成**预览链**：`mode=preview` → 四个 ABI 用 debug 签名出包 → 发 `v<version>-preview`（标题带 preview、正文写明不能覆盖原版）。仓库仍然 0 secret / 0 variable，正式包要等原版 keystore。分支上 dispatch 已验证：prepare ✅、四个 preview-build 起跑、正式 build/package/publish 正确 skipped |
-| **Sync E2E 是假绿（job failure 被 `continue-on-error` 盖成 run success）** | **已修**（质检 `d38cf44`）。`sync-e2e.yml` 的 checkout 是默认浅克隆（`ci.yml` 的 `fetch-depth: 0` 没抄过来），`app/build.gradle.kts` 的 `git rev-list --count 97a7de3..HEAD` 找不到基准提交 → exit 128 → 配置缓存存盘失败 → 「构建 debug 与 androidTest 包」红 → 模拟器根本没起、同步回归没跑。已补 `fetch-depth: 0`，分支 dispatch 复验中 |
+| **Sync E2E 是假绿（job failure 被 `continue-on-error` 盖成 run success）** | **两层都修了**（质检 `d38cf44` + `12e06d4`）。第一层：`sync-e2e.yml` 的 checkout 是默认浅克隆（`ci.yml` 的 `fetch-depth: 0` 没抄过来），`git rev-list --count 97a7de3..HEAD` → exit 128 → 配置缓存存盘失败 → 「构建 debug 与 androidTest 包」红。补 `fetch-depth: 0` 后该步 success 264s。第二层：ubuntu-latest 的 `/dev/kvm` 默认 root only，emulator-runner 自动 `-accel off`，新版 emulator 拒绝软件模拟 → `Timeout waiting for emulator to boot`（600s）。加 Enable KVM（udev 0666）+ `disable-linux-hw-accel: false` + boot-timeout 900 复验中 |
 | 迁移失败时 `recovered.db` 要 App 版本不低于它才能导回 | 刻意如此，文档已写 |
 | Keychain 条目不随 iCloud 同步 | iOS 已知限制 |
 | iPad 分享 popover 锚点只保 iPhone 不崩 | 等真机 |
