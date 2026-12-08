@@ -43,7 +43,7 @@ fun ReaderPageView(
     index: Int,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Fit,
-    onDecoded: () -> Unit = {},
+    onDecoded: (width: Int, height: Int) -> Unit = { _, _ -> },
 ) {
     when {
         // 本地优先：这本下完了，直接读盘，不联网
@@ -93,7 +93,7 @@ private fun EhPageImage(
     index: Int,
     modifier: Modifier,
     contentScale: ContentScale,
-    onDecoded: () -> Unit,
+    onDecoded: (width: Int, height: Int) -> Unit,
 ) {
     var imageUrl by remember(pageUrl) { mutableStateOf<String?>(null) }
     var error by remember(pageUrl) { mutableStateOf<String?>(null) }

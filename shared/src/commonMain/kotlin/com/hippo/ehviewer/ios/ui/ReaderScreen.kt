@@ -104,6 +104,13 @@ fun ReaderScreen(
      */
     prefetchEnabled: Boolean = true,
     /**
+     * 双页「贴中线」开关（默认 true，和 Android 一致）。
+     *
+     * 正式包不暴露这个参数：Android 也没有设置项，贴不贴由 core 的 [com.ehviewer.core.reader.TwoPageGlue]
+     * 按两页比例自己判断。这里留一个入口只给冒烟拍「贴之前」的对照图，否则没有可比的老图。
+     */
+    twoPageGlue: Boolean = true,
+    /**
      * 冒烟专用：停在末屏 N 毫秒后自动切下一话（正式包恒 null）。
      *
      * 走的是和底栏「下一話」完全相同的 `onSelectChapter`，不绕过切话逻辑。
@@ -267,7 +274,7 @@ fun ReaderScreen(
         val twoPageNow = twoPage && !verticalNow
         val next =
             "horizontal=$horizontal vertical=$verticalNow twoPage=$twoPage " +
-                "twoPageActive=$twoPageNow reversed=$twoPageReversed coverAlone=$coverAlone " +
+                "twoPageActive=$twoPageNow reversed=$twoPageReversed coverAlone=$coverAlone glue=$twoPageGlue " +
                 "screenCount=${if (twoPageNow) (pager?.screenCount ?: -1) else pages.size} " +
                 "screen0Pages=${if (twoPageNow) (pager?.pagesAt(0)?.size ?: -1) else 1} " +
                 "page=${pagerState.currentPage} tapPreset=${tapPreset.name} tapInvert=${tapInvert.name} " +
@@ -760,6 +767,7 @@ fun ReaderScreen(
                     reversed = twoPageReversed,
                     pager = pager,
                     zoom = pageZoom,
+                    glueEnabled = twoPageGlue,
                     modifier = Modifier.fillMaxSize(),
                 )
 
