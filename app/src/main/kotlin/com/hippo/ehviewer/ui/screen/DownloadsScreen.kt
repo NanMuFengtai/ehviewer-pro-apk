@@ -124,6 +124,7 @@ import com.hippo.ehviewer.download.DownloadsFilterMode
 import com.hippo.ehviewer.download.SortMode
 import com.hippo.ehviewer.download.initialDownloadLabel
 import com.hippo.ehviewer.download.sanitizeDownloadLabel
+import com.hippo.ehviewer.download.source.DownloadPageReconcile
 import com.hippo.ehviewer.ui.DrawerHandle
 import com.hippo.ehviewer.ui.Screen
 import com.hippo.ehviewer.ui.confirmRemoveDownloadRange
@@ -273,6 +274,14 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
         }
     } else {
         remember { mutableStateListOf() }
+    }
+
+    // 打开下载页时对每条记录做一次「页数 vs 磁盘」对账：下载目录被外部删掉之后，
+    // 卡片会一直写着旧的「6P」而点进去是空的。可重入、在 IO、只在进入页面时跑一次。
+    LaunchedEffect(DownloadManager.isInitialized) {
+        if (DownloadManager.isInitialized) {
+            DownloadPageReconcile.run(DownloadManager.downloadInfoList)
+        }
     }
 
     // 选中项只记 gid，取 DownloadInfo 永远以当前列表为准：过滤条件一变，

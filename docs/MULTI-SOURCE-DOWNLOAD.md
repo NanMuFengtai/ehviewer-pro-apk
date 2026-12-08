@@ -498,3 +498,34 @@ DRAWER-BADGE: site=eh text=null active=- total=- reason=未初始化
 ```bash
 adb logcat -s DRAWER-BADGE
 ```
+
+---
+
+## 13. 打开下载页时的页数对账（2026-12-08，`feat/picacg-download`）
+
+书虫的异常路径审计发现：**下载目录被外部删掉之后，下载页卡片还写「6P」**，点进去是空的。
+详情页有刷新触发点，列表页没有。
+
+`download/source/DownloadPageReconcile.kt`：
+
+- 进入下载页时对每条非 E 站记录跑一次（`LaunchedEffect(isInitialized)`，可重入，**不每帧扫**）；
+- 盘上几话几页从 `ChapterStore(dir).chapters()` 一次扫出来，hitomi/htmanga（清单在书名目录根）
+  和 picacg（每话子目录）共用同一套；
+- 判断用抽出来的纯函数 `pageTotalAction(剩几话, 盘上几页, 记录几页, 是否在下载)`：
+  `Keep / WriteBack / DropRecord / SkipRunning`；任务在跑时一律不碰（否则进度条分母会跳）；
+- 一话不剩 → 撤掉整条记录（留一条指向空目录的下载比「没下过」更像坏了）；
+- 全部在 IO 上；E 站不走这里（它的页数语义是 SpiderQueen 那套）。
+
+日志：
+
+```
+DownloadReconcile: reconcile picacg:26843545600 dirname=0000…-测试本 chapters=0 diskPages=0 dbPages=6 action=DropRecord
+DownloadReconcile: reconciled 1 本（页数写回或撤记录）
+```
+
+```bash
+adb logcat -s DownloadReconcile
+```
+
+这条规则原来是 picacg 私有的（`PicacgPageTotalAction`），现在挪到 `download/source/PageTotalAction.kt`，
+picacg 的 `syncPageTotal` 和这里共用一份，单测 `PageTotalActionTest` 7 条。

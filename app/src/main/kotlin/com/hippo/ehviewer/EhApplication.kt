@@ -183,6 +183,9 @@ class EhApplication : Application(), SingletonImageLoader.Factory {
                 FileUtils.cleanupDirectory(AppConfig.externalParseErrorDir)
             }
             launch { cleanupDownload() }
+            // 一次性修复：同步逃逸 bug 曾把 SIMPLE_TAGS 写成指数级反斜杠（单行 2 MB+），
+            // 那行会让整表读取抛 SQLiteBlobTooBigException，把整个同步拖死
+            launch { EhDB.resetOversizedSimpleTags() }
             if (Settings.requestNews.value) {
                 launch { checkDawn() }
             }

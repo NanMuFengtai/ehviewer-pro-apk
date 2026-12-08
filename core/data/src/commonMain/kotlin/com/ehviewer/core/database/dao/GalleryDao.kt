@@ -64,6 +64,17 @@ interface GalleryDao {
     @Query("UPDATE GALLERIES SET PAGES = :pages WHERE SITE = :site AND GID = :gid")
     suspend fun updatePageCount(site: String, gid: Long, pages: Int)
 
+    /**
+     * 一次性修复：把超长的 `SIMPLE_TAGS` 清空，返回清了几行。
+     *
+     * 同步解 payload 时用 `toString().trim('"')` 留下了 JSON 转义，每同步一轮就多一层
+     * 反斜杠，几轮之后单行能到 2 MB 以上；而一行超过 CursorWindow 上限会让
+     * `SELECT * FROM GALLERIES` 直接抛 `SQLiteBlobTooBigException`，整个同步崩死。
+     * 标签是站点元数据、丢了会重新拉到，所以这里直接置空，不留半截脏字符串。
+     */
+    @Query("UPDATE GALLERIES SET SIMPLE_TAGS = NULL WHERE LENGTH(SIMPLE_TAGS) > :maxBytes")
+    suspend fun clearOversizedSimpleTags(maxBytes: Int): Int
+
     @Upsert
     suspend fun upsert(galleryInfo: GalleryEntity)
 

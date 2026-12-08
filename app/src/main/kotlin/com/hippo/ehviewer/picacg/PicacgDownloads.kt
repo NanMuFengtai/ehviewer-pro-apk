@@ -12,6 +12,8 @@ import com.ehviewer.core.source.picacg.PicacgId
 import com.hippo.ehviewer.download.DownloadManager
 import com.hippo.ehviewer.download.source.ChapterStore
 import com.hippo.ehviewer.download.source.DownloadDirs
+import com.hippo.ehviewer.download.source.PageTotalAction
+import com.hippo.ehviewer.download.source.pageTotalAction
 import com.hippo.ehviewer.util.AppLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -38,45 +40,6 @@ fun picacgChapterDeleteOutcome(leftChapters: Int): PicacgChapterDeleteOutcome = 
 /** 一话的本地状态：已下好几页 / 清单里几页。没下载过的话不出现在表里。 */
 data class PicacgChapterDownload(val downloaded: Int, val total: Int) {
     val complete: Boolean get() = total > 0 && downloaded >= total
-}
-
-/**
- * 「盘上实际页数」和「下载记录里写的页数」不一致时怎么办（纯函数，单测锁住）。
- *
- * 起因是个真 bug：下完两话卡片写 24P，删掉一话后盘上只剩 12 页，卡片还是 24P。
- * 页数写在 `DOWNLOADS` 里，改它要走 `DownloadManager` 那条「改 info.pages → 写库 →
- * notifyFlow」的链路；那条链路在主线程上会失败，而调用方包了 `runCatching`，
- * 于是**不报错、也不刷新**。所以判据单独抽出来，写回失败时至少能靠日志看出来。
- *
- * 注意 [SkipRunning]：任务在跑时不能动页数，否则进度条的分母会跟着跳。
- */
-enum class PicacgPageTotalAction {
-    /** 盘上和库里一致，什么都不用做。 */
-    Keep,
-
-    /** 盘上还有页：把页数写回下载记录（卡片跟着 notifyFlow 刷新）。 */
-    WriteBack,
-
-    /** 盘上一话不剩：整条下载记录撤掉。 */
-    DropRecord,
-
-    /** 任务正在下载/排队，页数归 runner 管，别插手。 */
-    SkipRunning,
-}
-
-/**
- * @param leftChapters 盘上还剩几话（按话目录数，不是按页）
- * @param diskPages 盘上还剩几页（各话清单页数之和）
- * @param dbPages 下载记录里现在写的页数
- * @param running 这一本是不是正在下载/排队
- */
-fun picacgPageTotalAction(leftChapters: Int, diskPages: Int, dbPages: Int, running: Boolean): PicacgPageTotalAction = when {
-    running -> PicacgPageTotalAction.SkipRunning
-    leftChapters <= 0 -> PicacgPageTotalAction.DropRecord
-    // 话目录还在但页数记成 0：清单坏了，别把卡片改成 0P，留着让人看到异常
-    diskPages <= 0 -> PicacgPageTotalAction.Keep
-    diskPages == dbPages -> PicacgPageTotalAction.Keep
-    else -> PicacgPageTotalAction.WriteBack
 }
 
 /**
@@ -198,18 +161,18 @@ object PicacgDownloads {
         val info = findDownloadRow(galleryId, gid) ?: return@withContext 0
         val disk = scanDisk(galleryId)
         val running = info.state == DownloadInfo.STATE_DOWNLOAD || info.state == DownloadInfo.STATE_WAIT
-        val action = picacgPageTotalAction(disk.chapters, disk.pages, info.pages, running)
+        val action = pageTotalAction(disk.chapters, disk.pages, info.pages, running)
         when (action) {
-            PicacgPageTotalAction.Keep -> Unit
+            PageTotalAction.Keep -> Unit
             // 页数已经算出来了，直接写回，不再让源算一遍：那一步在源没注册时会返回 0，
             // 于是「什么都没发生」且没有任何报错——正是这个 bug 藏了两轮的原因
-            PicacgPageTotalAction.WriteBack -> runCatching {
+            PageTotalAction.WriteBack -> runCatching {
                 DownloadManager.setPageTotal(SITE, info.gid, disk.pages)
             }.onFailure { AppLog.w(TAG, "syncPageTotal $galleryId: write back failed", it) }
-            PicacgPageTotalAction.DropRecord -> runCatching {
+            PageTotalAction.DropRecord -> runCatching {
                 DownloadManager.deleteDownload(SITE, info.gid, deleteFiles = true)
             }.onFailure { AppLog.w(TAG, "syncPageTotal $galleryId: drop record failed", it) }
-            PicacgPageTotalAction.SkipRunning -> Unit
+            PageTotalAction.SkipRunning -> Unit
             // 同一个 when 覆盖所有分支，新增动作时编译器会提醒
         }
         AppLog.i(

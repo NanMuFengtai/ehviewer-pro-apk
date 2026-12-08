@@ -116,6 +116,25 @@ class EhSyncStore(private val historyLimit: Int) : SyncSource, SyncSink {
     )
 }
 
-private fun kotlinx.serialization.json.JsonObject?.stringOf(key: String): String? = this?.get(key)?.let { if (it is kotlinx.serialization.json.JsonNull) null else it.toString().trim('"') }
+/**
+ * 从同步 payload 里取字符串。
+ *
+ * **必须用 `jsonPrimitive.content`**：它负责把 JSON 转义还原（`\"` → `"`、`\\` → `\`）。
+ * 这里原来写的是 `toString().trim('"')`——只剥掉外层引号，转义原样留着；下一轮同步把
+ * 这个「还带转义」的值再编码一次就又多一层，于是含反斜杠的标签/标题每同步一轮翻一倍，
+ * 最终单行 `SIMPLE_TAGS` 涨到 2.35 MB（设备上真实数据），`SELECT * FROM GALLERIES`
+ * 撞 CursorWindow 2 MB 上限，整个同步崩死。
+ *
+ * 修法不是加转义，而是**别自己解码 JSON**：交给序列化库。
+ */
+internal fun kotlinx.serialization.json.JsonObject?.stringOf(key: String): String? = this?.get(key)?.let {
+    when {
+        it is kotlinx.serialization.json.JsonNull -> null
+        it is kotlinx.serialization.json.JsonPrimitive -> it.content
+        else -> it.toString()
+    }
+}
 
-private fun kotlinx.serialization.json.JsonObject?.longOf(key: String, default: Long = 0L): Long = this?.get(key)?.toString()?.trim('"')?.toLongOrNull() ?: default
+internal fun kotlinx.serialization.json.JsonObject?.longOf(key: String, default: Long = 0L): Long = this?.get(key)?.let {
+    (it as? kotlinx.serialization.json.JsonPrimitive)?.content?.toLongOrNull() ?: default
+} ?: default
