@@ -94,9 +94,60 @@ ElevatedCard(
 
 ---
 
-## 5. 实拍与结果（待回填）
+## 5. 实拍与结果
 
-> run id、`[select]` 日志、连拍里挑出的四帧、批量导出/删除的截图。
+冒烟 [run 48054051039](https://github.com/NanMuFengtai/ehviewer-pro-apk/actions/runs/48054051039)：**SUCCESS，89 分 49 秒**，
+**`ALIVE=83 / GONE=0`**（原来 80 条，本轮 +3）。
+
+### 5.1 长按 → 点第二张 → 全选 → 退出
+
+日志（四步，走的是和真实手势同一批函数）：
+
+```
+[smoke] downloads-select route=downloads-select entries=8
+[select] select gid=999004 how=longPress count=0->1 active=true site=HITOMI
+[select] toggle gid=999003 how=tap count=1->2 active=true site=HITOMI
+[select] selectAll visible=8 count=2->8 active=true site=HITOMI
+[select] exit reason=smoke count=8->0 active=false site=HITOMI
+```
+
+连拍 12 张里挑出的三帧：
+
+![长按后：顶栏「已选 1」，选中项打勾，导航键变「退出」，右侧「全选 / 导出」](D:/dev/EhViewerPro-ios/out/sel/downloads-select-3.png)
+![点第二张：已选 2](D:/dev/EhViewerPro-ios/out/sel/downloads-select-4.png)
+![全选：已选 8（当前可见的全部）](D:/dev/EhViewerPro-ios/out/sel/downloads-select-5.png)
+
+第四步「退出」之后列表回到无选择态（顶栏变回「下载（8）」、勾选圈消失）。
+
+> 列表里是 8 本而不是 4 本：前面的异常路径路由（`err-broken` / `err-corrupt` / `err-missing` /
+> `err-manifest`）也在同一个安装里登记了条目。「全选 = 当前可见」本来就是这么定义的，正好拿它们当边界。
+
+### 5.2 批量导出
+
+```
+[select] smoke batch=export selected=[HITOMI:4383139, HITOMI:999001, HITOMI:999003, HITOMI:999004,
+         HITOMI:err-broken, HITOMI:err-corrupt, HITOMI:err-manifest, HITOMI:err-missing]
+[select] export failed err-manifest: 这本没有下载目录或 pages.json
+[select] export failed err-missing: No such file or directory
+[select] batch export ok=4 targets=6 pages=18 bytes=743313
+```
+
+选 8 本里：2 本未下载（没有清单，直接不算目标）、4 本成功、2 本失败（`err-manifest` 没清单、
+`err-missing` 文件被删）——**单本失败不影响其它本**，最后弹系统分享面板：
+
+![批量导出完成，分享面板里是第一个包（30 KB）](D:/dev/EhViewerPro-ios/out/sel/downloads-select-export.png)
+
+### 5.3 批量删除
+
+```
+[select] batch delete removed=8 targets=8
+[select] exit reason=batchDelete count=8->0 active=false
+```
+
+![删完：下载（0）+ 空态文案](D:/dev/EhViewerPro-ios/out/sel/downloads-select-delete.png)
+
+这条路由**排在所有路由最后**：它会把那 8 条都删掉，后面没有依赖下载目录的路由了。
+（同一次运行里 `downloads-cbz`、`picacg-dl-*`、`hitomi-read-local` 这些早跑完了。）
 
 ---
 
