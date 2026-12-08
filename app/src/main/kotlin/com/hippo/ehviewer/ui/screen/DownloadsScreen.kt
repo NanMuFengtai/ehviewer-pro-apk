@@ -973,14 +973,16 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
                 selection = selection.selectAll(list.map { it.gid })
             }
             onClick(Icons.Default.PlayArrow) {
-                val gidList = selection.selected.toLongArray()
+                // 传条目而不是 gid：老的 gidList 重载只对 E 站成立，
+                // 多站点的 gid 拿去 E 站查是 null，被滤成空表 → 点了没反应
+                val infoList = selectedInfos()
                 exitSelection("fabStart")
-                DownloadService.startRangeDownload(gidList)
+                DownloadService.startRangeDownload(infoList)
             }
             onClick(Icons.Default.Pause) {
-                val gidList = selection.selected.toLongArray()
+                val infoList = selectedInfos()
                 exitSelection("fabStop")
-                DownloadManager.stopRangeDownload(gidList)
+                DownloadManager.stopRangeDownload(infoList)
             }
             onClick(Icons.Default.Delete) {
                 val infoList = selectedInfos()

@@ -42,6 +42,8 @@ import com.hippo.ehviewer.client.exception.FatalException
 import com.hippo.ehviewer.client.exception.InsufficientGpException
 import com.hippo.ehviewer.client.exception.IpBannedException
 import com.hippo.ehviewer.client.exception.QuotaExceededException
+import com.hippo.ehviewer.download.source.parseRangeKeys
+import com.hippo.ehviewer.download.source.rangeKeysOf
 import com.hippo.ehviewer.ui.MainActivity
 import com.hippo.ehviewer.util.FileUtils
 import com.hippo.ehviewer.util.ReadableTime
@@ -152,9 +154,15 @@ class DownloadService :
                 deferredMgr.await().startDownload(decodeFromSavedState(gi), label)
             }
             ACTION_START_RANGE -> {
-                val gidList = intent.getLongArrayExtra(KEY_GID_LIST)
-                if (gidList != null) {
-                    deferredMgr.await().startRangeDownload(gidList)
+                // 优先用「站点 + gid」句柄：老的 gidList 只对 E 站成立
+                val keys = intent.getStringArrayExtra(KEY_RANGE_KEYS)
+                if (keys != null) {
+                    deferredMgr.await().startRangeDownloadByKeys(parseRangeKeys(keys.toList()))
+                } else {
+                    val gidList = intent.getLongArrayExtra(KEY_GID_LIST)
+                    if (gidList != null) {
+                        deferredMgr.await().startRangeDownload(gidList)
+                    }
                 }
             }
             ACTION_START_ALL -> deferredMgr.await().startAllDownload()
@@ -465,6 +473,7 @@ class DownloadService :
         const val KEY_LABEL = "label"
         const val KEY_GID = "gid"
         const val KEY_GID_LIST = "gid_list"
+        const val KEY_RANGE_KEYS = "range_keys"
         const val KEY_ACTION = "action"
         const val ACTION_CLEAR_DOWNLOAD_SERVICE = "clear_download_service"
         private const val ID_DOWNLOADING = 1
@@ -493,6 +502,17 @@ class DownloadService :
         context(_: Context)
         fun startRangeDownload(gidList: LongArray) = startService(ACTION_START_RANGE) {
             putExtra(KEY_GID_LIST, gidList)
+        }
+
+        /**
+         * 多站点批量开始：把「站点 + gid」编成字符串传过去。
+         *
+         * 不能继续用 [startRangeDownload] 的 LongArray：它只带 gid，服务端只能当 E 站查，
+         * 哔咔/hitomi 的条目全被滤掉，点了没反应。
+         */
+        context(_: Context)
+        fun startRangeDownload(infoList: List<DownloadInfo>) = startService(ACTION_START_RANGE) {
+            putStringArrayListExtra(KEY_RANGE_KEYS, ArrayList(rangeKeysOf(infoList)))
         }
 
         fun clear() {

@@ -664,3 +664,73 @@ adb shell run-as moe.tarsin.ehviewer.pro.debug ls files/download/picacg/<目录>
 - 已下完的话不进计划，所以它们的页不会被重新校验（文件被外部删了要等 `syncPageTotal` 或
   详情页对账才会发现）；继续下载时只保证计划内的话完整。
 - 断点账里的字节数只统计本次计划内的已有页（已下完的话大小不计），速度显示会偏低。
+
+---
+
+## 16. 质检踩出的三个批量下载 bug（2026-12-08，`feat/picacg-download`）
+
+### 一、FAB「开始/暂停」对非 E 站完全无效
+
+下载页 FAB 的批量开始/暂停原来调的是：
+
+```kotlin
+DownloadService.startRangeDownload(gidList)        // LongArray
+DownloadManager.stopRangeDownload(gidList)
+// 而这两个重载内部：gidList.mapNotNull { getDownloadInfo(SiteKey.EH, it) }
+```
+
+**gid 不带站点**：哔咔的 gid 拿去 E 站查是 null，`mapNotNull` 滤成空表——点下去什么都不发生，
+只在 logcat 留一句 `Background started FGS: act=start_range`。续传入口早就按站点逐本修过，FAB 这两处漏了。
+
+现在：批量操作传 `List<DownloadInfo>`（`selectedInfos()`，删除/导出本来就用它）。
+跨进程要传参，服务里用**字符串句柄** `site:gid`：
+
+```kotlin
+fun rangeKeyOf(site: String, gid: Long) = "$site:$gid"
+fun parseRangeKey(key: String): Pair<String, Long>?   // 用 lastIndexOf(':')，坏键跳过
+```
+
+- `DownloadService.startRangeDownload(infoList)` 发 `KEY_RANGE_KEYS`；
+- 服务端优先按 keys 解析（`DownloadManager.startRangeDownloadByKeys`），没有才退回过老的 `gid_list`；
+- 老的 `LongArray` 重载保留但标 `@deprecated`，只给 E 站的历史调用点用。
+
+### 二、`finished` 不落库，「已暂停」永远走不到
+
+`DOWNLOADS` 表**没有 finished 列**，它只活在内存（`DownloadInfo.finished`）。杀进程重启后重新组装，
+`finished` 恒为 0——盘上明明 18/24 页，卡片显示 **Idle**（`finished > 0 && finished < pages` 不成立）。
+
+不加列（要动 schema），改成**启动/打开下载页时按目录重算**，走已有对账：
+
+```kotlin
+data class BookScan(chapters: Int, manifestPages: Int, existingPages: Int)
+fun reconcilePlan(scan, dbPages, running): ReconcilePlan   // totalPages / finishedPages(-1=别动) / 页数动作
+```
+
+- `existingPages` 是**逐文件**数出来的（`ChapterStore.completePages`），不是信清单；
+- 任务在跑时 `finishedPages = -1`，别和 runner 抢进度；
+- 写回走 `DownloadManager.setDownloadedPages`（只改内存 + `notifyFlow`，不写库）。
+
+### 三、对账启动必崩：遍历里删元素
+
+外部删掉下载目录后，对账走 `DropRecord` → `DownloadManager.deleteDownload` 会从
+`downloadInfoList` 里移除条目；原来直接遍历那个活集合 → `ConcurrentModificationException`，
+**每启动崩一次、删掉一条孤儿才前进**。
+
+现在统一走 `forEachSnapshot(items) { … }`（先 `toList()` 再遍历），单测里直接构造
+「遍历时删当前集合」来钉这条。
+
+### 四、单测
+
+- `RangeKeysTest` 4 条：站点跟着 gid 走、两站同 gid 不覆盖、重复条目去重、坏键跳过不影响整批；
+- `PageReconcileTest` 7 条：半话中断算出 18/24、整本下完、目录被删撤记录、任务在跑不碰进度、
+  清单与库不一致写回、脏账夹住、**遍历中删元素不崩**。
+
+### 五、设备复验要点
+
+```bash
+# 1) 多选态 → 开始：应真的开始下（哔咔/hitomi 都试一次），不再只有 act=start_range 一行
+adb logcat -s DownloadService
+# 2) 下到一半杀进程重启：卡片「已暂停」+ x/24（不是 Idle / 0/24）
+# 3) 外部 rm -rf 一个下载目录后冷启动：不崩，卡片消失
+adb logcat -s DownloadReconcile AndroidRuntime
+```
