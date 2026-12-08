@@ -529,3 +529,58 @@ adb logcat -s DownloadReconcile
 
 这条规则原来是 picacg 私有的（`PicacgPageTotalAction`），现在挪到 `download/source/PageTotalAction.kt`，
 picacg 的 `syncPageTotal` 和这里共用一份，单测 `PageTotalActionTest` 7 条。
+
+---
+
+## 14. 两处「功能成立但看不见」的修复（2026-12-08，`feat/picacg-download`）
+
+### 一、`resetOversizedSimpleTags` 的日志为什么不见了
+
+质检三次实验里功能成立（2MB 脏行确实被清成 NULL），但 `resetOversizedSimpleTags: 清掉 N 行…`
+在 logcat 和 `files/logs/*.log` 里都没有。原因不是没执行，是**日志通道没装好就打了**：
+
+- `com.ehviewer.core.util.logcat(...)` 是 logcat 库的包装，`LogcatLogger.loggers` 为空时**静默丢弃**；
+- 而 `LogcatLogger.loggers += AndroidLogcatLogger(...)` 是在 `EhApplication.onCreate` 的另一个
+  `launchIO` 块里装的，启动清理跑在并行的 IO 协程里，谁先谁后不确定——这次是清理先跑。
+
+现在的写法：
+
+```kotlin
+val cleared = runCatching { db.galleryDao().clearOversizedSimpleTags(maxBytes) }...
+AppLog.i("EhDB", "resetOversizedSimpleTags: 扫了 ${elapsedMs}ms，命中 $cleared 行（阈值 … 字节），已清成 NULL")
+logcat("EhDB") { "resetOversizedSimpleTags: hit=$cleared elapsed=${elapsedMs}ms limit=$maxBytes" }
+```
+
+- **不管清了几行都打**（`cleared = 0` 也打，那正是「扫过了、没有脏行」的证据）；
+- 带**耗时**和**命中行数**；
+- 走 `AppLog`（自带文件落盘 + `Log.i`，不依赖 LogcatLogger 是否装好），两路都写。
+
+### 二、多选长按进不去：封面那个内层 `Card` 把长按吃掉了
+
+`DownloadCard` 的结构是「外层 `CrystalCard(onClick, onLongClick)` + 里面一个封面 `Card(onClick = onThumbClick)`」。
+**内层 Card 是第二个可点击区域**，长按落在封面上时被它消费，外层 `onLongClick` 永远收不到——
+而封面是卡片上最大的一块，所以「长按卡片进多选」在列表视图里基本进不去。
+选择态里内层 Card 还**没有** onClick，点封面是一块死区。
+
+现在封面用 `Modifier.combinedClickable(onClick = onThumbClick, onLongClick = onLongClick)`：
+点封面照旧进详情（选择态里是切换选中），长按交给外层进多选。
+
+同时给多选态加了可观测性，判据只看日志：
+
+```
+DownloadSelection: select gid=1234567 how=longPress mode=list count=0->1 active=true
+DownloadSelection: state count=1 active=true
+DownloadSelection: toggle gid=1234567 how=tap mode=grid count=1->0 active=false
+DownloadSelection: exit reason=searchBarExpand count=2
+```
+
+`exit reason=` 覆盖每个退出点（`drawerTopBarExport / searchBarExpand / topBarExit / topBarExport /
+fabExpandChanged / fabStart / fabStop / fabDelete / fabExport / fabMoveLabel / listEmpty`）：
+
+- 日志里只有 `select … count=0->1`、没有后面的 `exit`/`state 0` → 手势到了、状态也在，界面问题；
+- 完全没有 `select` → 手势根本没到 Compose（`input` 注入的问题）；
+- `select` 之后紧跟 `exit reason=…` → 谁清掉的，一眼能看出来。
+
+```bash
+adb logcat -s DownloadSelection
+```

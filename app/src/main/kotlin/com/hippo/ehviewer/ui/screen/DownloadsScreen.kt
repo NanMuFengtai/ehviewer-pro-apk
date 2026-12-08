@@ -287,8 +287,50 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
     // 选中项只记 gid，取 DownloadInfo 永远以当前列表为准：过滤条件一变，
     // 就不会剩下一堆「已选 3、只看得见 1 本」的幽灵选中（批量删除会删到看不见的书）
     fun selectedInfos(): List<DownloadInfo> = list.filter { selection.contains(it.gid) }
+
+    /**
+     * 多选态的可观测性：每次进入/退出/变更都打一行 `DownloadSelection:`。
+     *
+     * 质检这两轮在模拟器上用 `input motionevent` / `input swipe` 长按都进不了选择态，
+     * 光看界面分不清「手势没送到 Compose」还是「送到了又被谁清掉」。so 每个退出点都带 reason，
+     * 一眼能看出是哪个回调清空的。
+     */
+    fun exitSelection(reason: String) {
+        if (selection.active) {
+            com.hippo.ehviewer.util.AppLog.i("DownloadSelection", "exit reason=$reason count=${selection.count}")
+        }
+        selection = selection.exit()
+    }
+    fun selectItem(gid: Long, how: String, mode: String) {
+        val before = selection.count
+        selection = selection.select(gid)
+        com.hippo.ehviewer.util.AppLog.i(
+            "DownloadSelection",
+            "select gid=$gid how=$how mode=$mode count=$before->${selection.count} active=${selection.active}",
+        )
+    }
+    fun toggleItem(gid: Long, how: String, mode: String) {
+        val before = selection.count
+        selection = selection.toggle(gid)
+        com.hippo.ehviewer.util.AppLog.i(
+            "DownloadSelection",
+            "toggle gid=$gid how=$how mode=$mode count=$before->${selection.count} active=${selection.active}",
+        )
+    }
+    // 状态每次变化都留痕：如果日志里出现 1->0，就说明确实进了又被打掉，reason 会告诉你被谁打掉
+    LaunchedEffect(selection) {
+        com.hippo.ehviewer.util.AppLog.i("DownloadSelection", "state count=${selection.count} active=${selection.active}")
+    }
     LaunchedEffect(filterState, list.size) {
-        selection = if (list.isEmpty()) selection.exit() else selection.retain(list.map { it.gid })
+        if (list.isEmpty()) {
+            exitSelection("listEmpty")
+        } else {
+            val kept = selection.retain(list.map { it.gid })
+            if (kept.count != selection.count) {
+                com.hippo.ehviewer.util.AppLog.i("DownloadSelection", "retain 丢掉看不见的选中项 ${selection.count}->${kept.count}")
+            }
+            selection = kept
+        }
     }
 
     val newLabel = stringResource(R.string.new_label_title)
@@ -360,7 +402,7 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
                     IconButton(
                         onClick = {
                             val infoList = selectedInfos()
-                            selection = selection.exit()
+                            exitSelection("drawerTopBarExport")
                             com.hippo.ehviewer.util.AppLog.i("EXPORT_DIAG", "topbar export onClick got=${infoList.size}")
                             if (infoList.isNotEmpty()) {
                                 launch {
@@ -609,7 +651,7 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
         onExpandedChange = {
             searchBarExpanded = it
             fabHidden = it
-            if (it) selection = selection.exit()
+            if (it) exitSelection("searchBarExpand")
         },
         // 多选态顶栏直接写「已选 N」，不再显示「下载 · 全部」——否则用户不知道自己在选什么
         title = if (selectMode) "已选 ${selection.count}" else title,
@@ -638,13 +680,13 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
                 ) {
                     Icon(imageVector = Icons.Default.DoneAll, contentDescription = "全选")
                 }
-                IconButton(onClick = { selection = selection.exit() }) {
+                IconButton(onClick = { exitSelection("topBarExit") }) {
                     Icon(imageVector = Icons.Default.Close, contentDescription = "退出选择")
                 }
                 IconButton(
                     onClick = {
                         val infoList = selectedInfos()
-                        selection = selection.exit()
+                        exitSelection("topBarExport")
                         if (infoList.isNotEmpty()) {
                             launch { runCatching { exportSelected(infoList.toList()) } }
                         }
@@ -755,16 +797,16 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
                             GalleryInfoGridItem(
                                 onClick = {
                                     if (selectMode) {
-                                        selection = selection.toggle(info.gid)
+                                        toggleItem(info.gid, "tap", "grid")
                                     } else {
                                         onItemClick(info)
                                     }
                                 },
                                 onLongClick = {
                                     if (selectMode) {
-                                        selection = selection.toggle(info.gid)
+                                        toggleItem(info.gid, "longPress", "grid")
                                     } else {
-                                        selection = selection.select(info.gid)
+                                        selectItem(info.gid, "longPress", "grid")
                                     }
                                 },
                                 info = info,
@@ -802,7 +844,7 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
                             DownloadCard(
                                 onClick = {
                                     if (selectMode) {
-                                        selection = selection.toggle(info.gid)
+                                        toggleItem(info.gid, "tap", "list")
                                     } else {
                                         onItemClick(info)
                                     }
@@ -810,14 +852,18 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
                                 onThumbClick = {
                                     // 选择态里点缩略图也是切换选中：否则「点了没反应」会被当成又一个死入口
                                     if (selectMode) {
-                                        selection = selection.toggle(info.gid)
+                                        toggleItem(info.gid, "thumb", "list")
                                     } else {
                                         navToDetail(info.galleryInfo)
                                     }
                                 },
                                 onLongClick = {
                                     // 选择态里长按等价于点一下：不能出现「长按明明按在卡上却什么都不变」
-                                    selection = if (selectMode) selection.toggle(info.gid) else selection.select(info.gid)
+                                    if (selectMode) {
+                                        toggleItem(info.gid, "longPress", "list")
+                                    } else {
+                                        selectItem(info.gid, "longPress", "list")
+                                    }
                                 },
                                 onStart = {
                                     DownloadService.startDownload(info.galleryInfo)
@@ -878,7 +924,7 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
         expanded = fabExpanded || selectMode,
         onExpandChanged = {
             fabExpanded = it
-            selection = selection.exit()
+            exitSelection("fabExpandChanged")
         },
         autoCancel = !selectMode,
     ) {
@@ -921,24 +967,24 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
             }
             onClick(Icons.Default.PlayArrow) {
                 val gidList = selection.selected.toLongArray()
-                selection = selection.exit()
+                exitSelection("fabStart")
                 DownloadService.startRangeDownload(gidList)
             }
             onClick(Icons.Default.Pause) {
                 val gidList = selection.selected.toLongArray()
-                selection = selection.exit()
+                exitSelection("fabStop")
                 DownloadManager.stopRangeDownload(gidList)
             }
             onClick(Icons.Default.Delete) {
                 val infoList = selectedInfos()
-                selection = selection.exit()
+                exitSelection("fabDelete")
                 confirmRemoveDownloadRange(infoList)
                 list.removeAll(infoList)
             }
             onClick(Icons.Default.Save) {
                 com.hippo.ehviewer.util.AppLog.i("EXPORT_DIAG", "save fab onClick, selected=${selection.count} gids=${selection.selected}")
                 val infoList = selectedInfos()
-                selection = selection.exit()
+                exitSelection("fabExport")
                 com.hippo.ehviewer.util.AppLog.i("EXPORT_DIAG", "after takeAndClear got=${infoList.size}")
                 if (infoList.isNotEmpty()) {
                     runCatching {
@@ -948,7 +994,7 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
             }
             onClick(Icons.AutoMirrored.Default.DriveFileMove) {
                 val infoList = selectedInfos()
-                selection = selection.exit()
+                exitSelection("fabMoveLabel")
                 val toLabel = showMoveDownloadLabelList(infoList)
                 with(filterState) {
                     if (label != "" && label != toLabel) {
