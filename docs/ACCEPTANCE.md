@@ -127,9 +127,11 @@
 |---|---|
 | **iOS 在 main 上编不过（`e7038be`）** | **已修**（果匠 `4e28070`：`String.format` → `padStart`）。`0c17cfc` 的 iOS 门禁转绿。机制有效——Android CI 绿、只有 iOS 门禁抓得住这类 commonMain 用 JVM 专属 API 的问题 |
 | `resetOversizedSimpleTags` 没打日志 | 功能有效（库证明），但那行 `清掉 N 行超长标签` 三次实验都没出现；同一次启动里 `EhDB` 的其它日志正常，建议渔夫查 `cleared` 是否真是 0 |
-| 下载页多选长按进不去选择态 | 这轮 `input motionevent` 与 `input swipe` 都试过，长按被判成点击（直接进详情）；上轮能进（有截图）。目前按「adb 注入手势 Compose 不认」记着，渔夫说他改了选择态接线、他在查；等他用日志证明 |
+| 下载页多选长按进不去选择态 | **已修**（渔夫 `72de946`）：根因不是注入，是卡片「外层 CrystalCard + 内层封面 Card」两个可点区域，长按落在封面时被内层消费。现在封面也接 `combinedClickable`，这轮三条日志链都干净 |
 | 下载页删话后卡片 P 自动纠正 | ✅ | 质检·5554·`docs/QA-580D021-20261208.md`（详情页删第 2 话 → `syncPageTotal … action=WriteBack`、`deleteChapter …/2: left=1`，盘上只剩 `01-`，卡片随刷新变） |
-| 下载页多选态（网格长按 → 已选 N → 全选 → 删除/导出） | 🟡 | 质检·5554：长按→`已选 1`、点第二张→`已选 2`、选择态点缩略图是切换不进详情、退出恢复、FAB 展开动作全在（截图）；**全选与列表视图那一遍下轮补** |
+| 下载页多选态（封面长按 → 已选 N → 全选 → 退出 → FAB 动作） | ✅ | 质检·5554·`docs/QA-72DE946-20261208.md`：`DownloadSelection` 日志三条链 —— 列表 `select … how=longPress mode=list count=0->1`、网格 `mode=grid`、`toggle … count=1->2`、`exit reason=topBarExit count=8`；全选 `state count=8`（界面「已选 8」）；FAB 展开六个动作（截图 `qa-evidence/dl-sel1.png`）。渔夫诊断成立：封面内层 Card 吃了长按 |
+| 同步向导（填地址 → 测试连接 → 首次同步 → 完成页） | ✅ | 质检·5554·同上：`连接正常，根目录可写（3197 ms）` → `第 3/3 步 · 完成` / `推 1 条、拉 132 条、合并 113 条`；之后 `deviceId=262d865a…`、`lastSyncAt=2026-12-08 14:13`、`maxSeq=24305`（`SyncHarnessTest#dumpLog`）。「未测试时下一步禁用」由 `SyncWizardStateTest` 覆盖，设备只验正向 |
+| 预览包节流（一天最多一个 + 只留最近 5 个） | ✅ | 质检·`run 48001931060`·`docs/QA-72DE946-20261208.md`：`今天（UTC 2026-12-08）已有的预览包：4 个总量，当天首个=v1.15.528-preview` → `::notice::今天已经发过…跳过`，Release 列表没多出 `v1.15.544-preview`；修剪 `现有 preview 发布 4 个，保留最近 5 个 / 没有需要清理的` |
 | 下载开始后返回列表：主线程卡 1–1.5 秒、整屏空白（顶栏都没了），抽屉打不开 | **已修**（渔夫 `afe795d`：`store()`/`DownloadDirs.warm` 挪进 IO，一次读完各话页数）。本轮复验：同一步操作抽屉 1.2s 就能打开，卡顿消失 |
 | 徽标「N 下载中」验不出来 | 假数据下载 <1s，比「点下载→返回→开抽屉」还快。需要一行 `DRAWER-BADGE: text=… active=… total=…` 日志，或用联网慢源验 |
 | Release 缺签名 | **已闭环**：`580d021` 上自动跑出 `v1.15.499-preview`（README 首行写明不能覆盖原版、四个 ABI 附件、versionName `1.15.499-SNAPSHOT` 与本地一致、正式链 skipped）。已改成 `--prerelease`，不再抢 Latest。正式包仍等原版 keystore |
