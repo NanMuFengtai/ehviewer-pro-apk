@@ -584,3 +584,83 @@ fabExpandChanged / fabStart / fabStop / fabDelete / fabExport / fabMoveLabel / l
 ```bash
 adb logcat -s DownloadSelection
 ```
+
+---
+
+## 15. 多话本的暂停/继续与部分完成（2026-12-08，`feat/picacg-download`）
+
+### 一、问题：分母被「剔除已下完的话」带跑了
+
+计划层为了「整本重复点不重下一遍」，会把**已经整话下完的话**从计划里剔除。
+于是续传时计划只剩剩下那几话，而 runner 的进度分母用的是 `plan.totalPages`——
+两话各 12 页的书，下完第 1 话暂停再继续，进度会从 **18/24 变成 6/12**；全部下完再点一次，
+计划为空、总页数 0，直接按「没有页」**失败**结算。
+
+### 二、修法：计划带「整本口径」，页号分「计划内 / 显示用」
+
+`DownloadPlan` 多了两个字段（core，iOS 共用，默认值保持旧行为）：
+
+```kotlin
+val bookTotalPages: Int = 0   // 整本页数（含不在 chapters 里、已经下完的话）；0 = 各话之和
+val bookDonePages: Int = 0    // chapters 之外、盘上已经下完的页数（续传起点）
+val totalPages: Int get() = if (bookTotalPages > 0) bookTotalPages else chapters.sumOf { it.pages.size }
+val planPages: Int get() = chapters.sumOf { it.pages.size }
+```
+
+- `PicacgDownloader.plan` 在**整本下载**时填这两个值（单话请求不填，分母就该是那一话）；
+- runner 里**待下页用计划内页号**（`pendingPages(plan.planPages, …)`、`ChapterLayout.locate(plan, planIndex)`），
+  **显示页号加偏移**（`bookDonePages + planIndex`）——混用就是「定位不到页」或「进度乱跳」；
+- 断点账统一走 core 的纯函数 `resumeProgress(planPages, donePages, bookTotal, existing)`：
+  完成数 = 已下完的话 + 计划内已有页（去重、夹在 [0, total]），待下 = 计划内缺的页。
+
+### 三、暂停的状态：重启后是「已暂停」不是「未启动」
+
+`EhDB.settleTransientState()` 在重建 `DownloadInfo` 时把 `STATE_WAIT`/`STATE_DOWNLOAD` 落回 `STATE_NONE`
+（进程被杀不可能继续下，这个方向是对的），但卡片原来对 `STATE_NONE` 一律显示「未启动」，
+用户会以为这本书从来没下过。现在：
+
+```kotlin
+DownloadInfo.STATE_NONE -> if (info.finished > 0 && info.finished < info.pages) {
+    stringResource(R.string.download_state_paused)   // 已暂停
+} else {
+    stringResource(R.string.download_state_none)     // 未启动
+}
+```
+
+新文案 `download_state_paused`（base `Paused` / zh-rCN `已暂停`）。
+
+### 四、设备验法（内测假数据，两话各 12 页）
+
+```
+1. 整本下载 → 下到第 2 话中途暂停：
+   卡片「已暂停 · 18/24」；下载页 18/24；详情页第 1 话「已下载 12/12 页」、第 2 话「6/12 页」
+2. 杀进程冷启动：
+   卡片仍是「已暂停」（不是「下载中」、也不是「未启动」）
+3. 继续：
+   第 1 话不重下（目录 mtime 不变），第 2 话从 7/12 接上，分母仍是 24
+4. 只下第 2 话、故意让它失败 → 重试：
+   第 1 话文件数不变，第 2 话重新拉页表后补下
+```
+
+目录口径：
+
+```bash
+adb shell run-as moe.tarsin.ehviewer.pro.debug ls files/download/picacg/<目录>/
+# 01-…: 00000001..00000012 = 12 个；02-…: 暂停时有 6 个，继续后 12 个
+```
+
+### 五、单测
+
+- core `ResumeProgressTest` 9 条：第一次下整本、整话下完续传（分母仍 24）、半话中断
+  （18/24、只补 6..11）、整本已下完（24/24 不是 0）、页数变多（38 页重算）、源没给整本页数、
+  盘上页号越界/重复、脏账超出整本、单话源行为不变；
+- `PicacgDownloaderTest` 两条断言跟着改成整本口径：跳过第 1 话时 `totalPages=24`、
+  `planPages=12`、`bookDonePages=12`；全下完时 `totalPages=24`、计划为空。
+
+### 六、已知限制
+
+- 「已暂停」是**推导**出来的（`STATE_NONE` + 有进度），没有真的加 `STATE_PAUSED`：
+  以后要区分「暂停」和「用户手动停止」得加状态位。
+- 已下完的话不进计划，所以它们的页不会被重新校验（文件被外部删了要等 `syncPageTotal` 或
+  详情页对账才会发现）；继续下载时只保证计划内的话完整。
+- 断点账里的字节数只统计本次计划内的已有页（已下完的话大小不计），速度显示会偏低。

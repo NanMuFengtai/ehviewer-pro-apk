@@ -199,7 +199,10 @@ class PicacgDownloaderTest {
         ).plan(galleryId, null)
 
         assertEquals(listOf("2"), plan.chapters.map { it.id })
-        assertEquals(12, plan.totalPages)
+        // 分母仍是整本 24：暂停/继续后进度不能从 12/24 掉成 0/12
+        assertEquals(24, plan.totalPages)
+        assertEquals(12, plan.planPages)
+        assertEquals("第 1 话已下完，进度起点是 12", 12, plan.bookDonePages)
     }
 
     @Test
@@ -211,7 +214,10 @@ class PicacgDownloaderTest {
         ).plan(galleryId, null)
 
         assertTrue(plan.chapters.isEmpty())
-        assertEquals(0, plan.totalPages)
+        // 计划为空但整本页数还在：runner 据此结算成「已完成」，而不是当成 0 页失败
+        assertEquals(24, plan.totalPages)
+        assertEquals(24, plan.bookDonePages)
+        assertEquals(0, plan.planPages)
     }
 
     @Test

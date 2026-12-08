@@ -125,7 +125,13 @@ fun DownloadCard(
             Spacer(modifier = Modifier.weight(1f))
             if (downloadState != DownloadInfo.STATE_DOWNLOAD) {
                 val stateText = when (downloadState) {
-                    DownloadInfo.STATE_NONE -> stringResource(R.string.download_state_none)
+                    // 停下来但有进度 = 已暂停：抽空/杀进程后不能显示成「未启动」，
+                    // 那样用户会以为这本书从来没下过
+                    DownloadInfo.STATE_NONE -> if (info.finished > 0 && info.finished < info.pages) {
+                        stringResource(R.string.download_state_paused)
+                    } else {
+                        stringResource(R.string.download_state_none)
+                    }
                     DownloadInfo.STATE_WAIT -> stringResource(R.string.download_state_wait)
                     DownloadInfo.STATE_FAILED -> when {
                         info.archiveFailed -> stringResource(R.string.download_state_archive_failed)

@@ -106,6 +106,11 @@ class PicacgDownloader(
         // 已经整话下完的直接跳过：整本重复点不会重下一遍，单话重复点就是空计划（runner 会当完成结算）
         val done = completedChapters(galleryId)
         val selected = candidates.filterNot { it.id in done }
+        // 续传口径：整本下载时，被剔掉的话算「已完成页数」，分母也按整本给。
+        // 不给的话，暂停继续后计划只剩剩下那几话，进度会从 18/24 变成 6/12。
+        // 「只下某一话」那类请求不算整本（分母就是那一话，和以前一致）。
+        val wholeBook = requested == null
+        val donePages = if (wholeBook) candidates.filter { it.id in done }.sumOf { it.pages.size } else 0
         return DownloadPlan(
             chapters = selected.map { planned ->
                 ChapterPlan(
@@ -122,6 +127,8 @@ class PicacgDownloader(
                     },
                 )
             },
+            bookTotalPages = if (wholeBook) full.pageCount else 0,
+            bookDonePages = donePages,
         )
     }
 
