@@ -4,6 +4,10 @@ import android.database.sqlite.SQLiteDatabase
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.ehviewer.core.database.model.DownloadEntity
+import com.ehviewer.core.database.model.DownloadInfo
+import com.ehviewer.core.database.model.GalleryEntity
+import com.ehviewer.core.model.SiteKey
 import com.hippo.ehviewer.EhDB
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -130,5 +134,66 @@ class DatabaseHarnessTest {
             }
             Log.i(tag, "FUTURE ok path=${target.absolutePath} size=${target.length()} userVersion=${readUserVersion(target)}")
         }
+    }
+
+    /**
+     * 往库里灌 [count] 本下载记录（只写库，不落真文件），给下载页的规模测试用。
+     *
+     * ```
+     * adb shell am instrument -w -e class com.hippo.ehviewer.db.DatabaseHarnessTest#seedDownloads \
+     *   -e count 100 -e label 默认 -e site eh $R
+     * ```
+     *
+     * 灌完要重启 App：`DownloadManager` 的 `allInfoList` 是进程启动时读一次的。
+     */
+    @Test
+    fun seedDownloads() = runBlocking<Unit> {
+        val count = arg("count")?.toIntOrNull() ?: 100
+        val site = arg("site") ?: SiteKey.EH
+        val label = arg("label") ?: "默认"
+        repeat(count) { i ->
+            val gid = 990_000L + i
+            val gallery = GalleryEntity(
+                gid = gid,
+                token = "seed$i",
+                title = "规模测试 ${i + 1}",
+                titleJpn = null,
+                thumbKey = null,
+                category = 1,
+                posted = null,
+                uploader = "画师${i % 7}",
+                rating = 4.5f,
+                simpleTags = listOf("标签${i % 5}", "标签${i % 3}"),
+                pages = 20 + (i % 10),
+                simpleLanguage = "CHINESE",
+                favoriteSlot = -1,
+                site = site,
+            )
+            EhDB.putGalleryInfo(gallery)
+            EhDB.putDownloadInfo(
+                DownloadInfo(
+                    galleryInfo = gallery,
+                    dirname = "seed-$gid",
+                    downloadInfo = DownloadEntity(
+                        gid = gid,
+                        state = DownloadInfo.STATE_FINISH,
+                        time = 1_796_600_000_000L + i * 1_000L,
+                        label = label,
+                        site = site,
+                    ),
+                ),
+            )
+        }
+        Log.i("DB-HARNESS", "SEED downloads=$count site=$site label=$label")
+    }
+
+    /** 清掉 [seedDownloads] 灌的数据（同一段 gid 区间）。 */
+    @Test
+    fun clearSeeded() = runBlocking<Unit> {
+        val count = arg("count")?.toIntOrNull() ?: 100
+        val range = 990_000L until (990_000L + count)
+        val seeded = EhDB.getAllDownloadInfo().filter { it.gid in range }
+        EhDB.removeDownloadInfo(seeded)
+        Log.i("DB-HARNESS", "CLEAR seeded=${seeded.size}")
     }
 }
