@@ -17,12 +17,13 @@
 | 6 | 点按区域预设 | `reader.tapPreset`（0–5） | 有 |
 | 7 | 点按区域反转 | `reader.tapInvert`（0–3） | 有 |
 | 8 | 封面独占（第 1 页单独一屏） | `reader.twoPageCoverAlone`（缺省 true） | **2026-12-08 补上**：原来写死 `coverAlone = true`，见 [IOS-READER-COVER-ALONE.md](IOS-READER-COVER-ALONE.md) |
-| — | 贴中线（两页合并中线） | — | **没有**：iOS 的 `TwoPagePagerView` 是 `Row` + 各占一半，没有贴中线这套 |
-| — | 自动衔接（读完进下一话） | — | **没有**：Android 独有；iOS 是底栏「下一話」按钮手动切 |
+| 9 | 读完自动进下一话 | `reader.autoNextChapter`（缺省关） | **2026-12-08 补上**：判据在 core，见 [IOS-AUTO-NEXT.md](IOS-AUTO-NEXT.md) |
+| — | 贴中线（两页合并中线） | 不是设置项 | **2026-12-08 已做**：iOS 改成 core 的 `TwoPageGlue`，按两页比例自动贴/回退，见 [IOS-READER-GLUE.md](IOS-READER-GLUE.md) |
 | — | 双击缩放 | — | **不是设置项**，是手势（上一轮做的） |
 | — | 音量键翻页 | — | iOS 没有（音量键被系统占用，Android 独有） |
 
-所以「九项」在 iOS 上现在落成 **8 项**（本轮补了封面独占），剩下两项贴中线 / 自动衔接是 Android 独有；
+所以「九项」在 iOS 上现在**全部落齐**（封面独占、自动衔接都在 2026-12-08 补上），贴中线不是设置项、
+由 core 按两页比例自动判断；
 双击缩放在 iOS 是手势不是设置。
 
 ## 2. 判据与结论
