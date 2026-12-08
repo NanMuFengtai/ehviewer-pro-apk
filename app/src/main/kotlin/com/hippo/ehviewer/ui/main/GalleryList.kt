@@ -201,7 +201,9 @@ fun GalleryList(
                 Surface {
                     ErrorTip(
                         modifier = Modifier.widthIn(max = 228.dp).clip(ShapeDefaults.Small).clickable { data.retry() },
-                        text = state.error.displayString(),
+                        // 别把整段 Cronet/IOException 显示给用户（断网时那是一屏乱码）
+                        text = friendlyErrorText(state.error.displayString()),
+                        showRetryHint = true,
                     )
                 }
             }
@@ -221,7 +223,7 @@ fun GalleryList(
 }
 
 @Composable
-fun ErrorTip(modifier: Modifier = Modifier, text: String) {
+fun ErrorTip(modifier: Modifier = Modifier, text: String, showRetryHint: Boolean = false) {
     Box(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center,
@@ -241,6 +243,15 @@ fun ErrorTip(modifier: Modifier = Modifier, text: String) {
                 style = MaterialTheme.typography.bodyLarge,
                 textAlign = TextAlign.Center,
             )
+            // 可点击的整块区域没有视觉提示，加一句告诉用户点一下能重新加载
+            if (showRetryHint) {
+                Text(
+                    text = stringResource(id = R.string.action_retry),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
         }
     }
 }
