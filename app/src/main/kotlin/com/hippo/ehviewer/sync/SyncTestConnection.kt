@@ -20,6 +20,16 @@ object SyncTestConnection {
         val message: String,
         val serverKind: String = "",
         val writable: Boolean = false,
+        /**
+         * 根目录探测那一刻是否已经存在。
+         *
+         * 单独一个字段而不是拼进 [message]/[serverKind]：首次配置时根目录本来就不在，
+         * 这是**正常状态**，不该和「不可写」混成一句话。之前 `probe()` 把
+         * 「（根目录还不存在，同步时会建）」塞进 `serverKind`，而显示用的 `message`
+         * 末尾又重拼成「根目录不可写（检查目录权限）」——用户照着去改权限，
+         * 其实只是目录还没建。
+         */
+        val rootExists: Boolean = true,
         val latencyMs: Long = 0,
     )
 
@@ -43,42 +53,74 @@ object SyncTestConnection {
         )
 
         val started = System.currentTimeMillis()
-        val serverKind = probe(client, root, url)
-        if (serverKind is Failure) {
-            return@withContext Result(false, serverKind.reason, latencyMs = System.currentTimeMillis() - started)
+        val probe = probe(client, root, url)
+        if (probe is Failure) {
+            return@withContext Result(false, probe.reason, latencyMs = System.currentTimeMillis() - started)
         }
-        val kind = (serverKind as Success).value
+        val success = probe as Success
+        val rootExists = success.rootExists
 
-        // 根目录存在就先试着在里面建探针；不存在就直接建根目录（顺便验证可写）
+        // 根目录存在就先试着在里面建探针；不存在就直接建根目录（顺便验证可写）。
+        // 失败时把原因留下来——「不可写」和「这一级目录根本不存在」是两码事，
+        // 前者去改权限，后者要去服务端把目录建出来或换个地址。
+        var writeFailure: String? = null
         val writable = runCatching {
             client.ensureCollection("$root/$PROBE_DIR")
             client.delete("$root/$PROBE_DIR")
             true
-        }.getOrElse { false }
+        }.getOrElse { e ->
+            writeFailure = (e as? DavException)?.message?.takeIf { it.isNotBlank() }
+                ?: e.message?.takeIf { it.isNotBlank() }
+                ?: e.javaClass.simpleName
+            false
+        }
 
         Result(
             ok = true,
-            message = if (writable) "连接正常，根目录可写" else "连接正常，但根目录不可写（检查目录权限）",
-            serverKind = kind,
+            // 四种组合分开说：根目录在不在、写不写得进，下一步完全不同。
+            message = messageFor(rootExists, writable, writeFailure),
+            serverKind = success.serverKind,
             writable = writable,
+            rootExists = rootExists,
             latencyMs = System.currentTimeMillis() - started,
         )
     }
 
+    /**
+     * 探测结果 → 给用户看的一句话。抽成纯函数是为了能单测四种组合，
+     * 不用真的连一个「根目录不存在且父目录也不存在」的服务器。
+     */
+    internal fun messageFor(rootExists: Boolean, writable: Boolean, writeFailure: String? = null): String = when {
+        rootExists && writable -> "连接正常，根目录可写"
+        !rootExists && writable -> "连接正常，根目录还不存在，首次同步会自动创建"
+        // 根目录在、但写不进去：这才是权限问题
+        rootExists && !writable -> "连接正常，但根目录不可写：${writeFailure ?: "未知原因"}。检查目录权限"
+        // 根目录不在、也建不出来：地址里那一级目录本身不存在，同步一定会失败
+        else ->
+            "连接正常，但地址里这一级目录不存在、也建不出来：${writeFailure ?: "未知原因"}。" +
+                "先在服务端把它建好，或者换一个已存在的路径——这个地址直接同步会失败"
+    }
+
     private sealed interface Probe
-    private data class Success(val value: String) : Probe
+    private data class Success(val serverKind: String, val rootExists: Boolean) : Probe
     private data class Failure(val reason: String) : Probe
 
-    /** PROPFIND depth=0 探测；返回服务器标识，失败返回给人看的文案。 */
+    /** PROPFIND depth=0 探测；返回服务器标识与根目录是否存在，失败返回给人看的文案。 */
     private suspend fun probe(client: WebDavClient, root: String, url: String): Probe = try {
         client.list(root, depth = 0)
-        Success(describe(url))
+        Success(describe(url), rootExists = true)
     } catch (e: DavException) {
         when (e.kind) {
             // 根目录不存在**不是**连接失败：首次配置时它本来就不在，同步会自动建。
             // 以前这里返回 Failure，结果「设置同步」向导第 2 步永远过不去——
             // 地址对、认证过、就是目录还没建，用户卡在这一步走不到首次同步。
-            DavException.Kind.NOT_FOUND -> Success(describe(url) + "（根目录还不存在，同步时会建）")
+            //
+            // 但「能自动建」**只在这条地址的上一级存在时成立**：
+            // `ensureCollection` 只从 root 的第一段开始建，baseUrl 自己的路径部分
+            // （比如 `http://host/qa-root-xyz` 里的 `qa-root-xyz`）它不管。
+            // 那一级不存在的话 MKCOL 会 409「父目录不存在」——这条由调用方的
+            // `writable` 探测兜住，文案会区分开，别在这里假装一定能建。
+            DavException.Kind.NOT_FOUND -> Success(describe(url), rootExists = false)
             else -> Failure(
                 when (e.kind) {
                     DavException.Kind.UNAUTHORIZED -> "认证失败（HTTP ${e.status}）：检查用户名密码"
