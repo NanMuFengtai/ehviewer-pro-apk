@@ -82,7 +82,7 @@ object PicacgImages {
     }
 
     /** `…/media/static/p2-3.jpg?token=fresh` → `p2-3`（和普通假图的 path 一致）。 */
-    private fun fakePathOf(url: String): String = url.substringAfter("/static/", url).substringBefore('?').substringBeforeLast('.')
+    internal fun fakePathOf(url: String): String = url.substringAfter("/static/", url).substringBefore('?').substringBeforeLast('.')
 
     /** 先写 `.part` 再 rename：中途被杀不会留半张图给阅读器。 */
     private fun writeAtomically(target: Path, bytes: ByteArray) {

@@ -76,7 +76,8 @@ internal object DownloadTransfer {
         var done = 0L
         try {
             client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+                // 带状态码抛：上层要区分「令牌过期可换直链」和「500 换什么都没用」
+                if (!response.isSuccessful) throw DownloadHttpException(response.code, url)
                 val body = response.body
                 val total = body.contentLength()
                 // Android 的 SystemFileSystem 没实现 sink()（TODO），用 core 的 openOutputStream

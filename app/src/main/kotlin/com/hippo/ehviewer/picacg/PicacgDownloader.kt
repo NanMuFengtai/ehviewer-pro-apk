@@ -9,7 +9,9 @@ import com.ehviewer.core.model.SiteKey
 import com.ehviewer.core.source.SourceException
 import com.ehviewer.core.source.SourceImage
 import com.ehviewer.core.source.picacg.PicacgSource
+import com.hippo.ehviewer.download.source.DownloadHttpException
 import com.hippo.ehviewer.download.source.SourceDownloaders
+import com.hippo.ehviewer.util.AppLog
 
 /**
  * 一章要下的页 + 落盘用目录名。
@@ -131,6 +133,32 @@ class PicacgDownloader(
             bookDonePages = donePages,
         )
     }
+
+    /**
+     * 直链过期（401/403）的判据：复用阅读器那套 `PicacgImagePolicy.isTokenExpired`。
+     *
+     * 不在这里再写一遍「只认 401/403」：两边岔开就会出现「阅读器能自愈、下载不能」。
+     */
+    override fun isExpiredLink(failure: Throwable): Boolean = failure is DownloadHttpException && PicacgImagePolicy.isTokenExpired(failure.status)
+
+    /**
+     * 回详情重取**这一话**的页表（只重取这一话，不是整本）。
+     *
+     * 下载一本 24 页要几分钟，中间令牌过期几乎必然发生；每页都重新拉一次详情太贵，
+     * 所以 runner 按「话」缓存：同一话第一页过期时刷新，后面几页直接用新直链。
+     */
+    override suspend fun refreshChapter(galleryId: String, chapterId: String?): List<DownloadPage>? = runCatching {
+        val detail = source().detail(galleryId, chapterId ?: "1", includeRelated = false)
+        detail.pages.map { image ->
+            DownloadPage(
+                url = image.primaryUrl,
+                headers = image.headers,
+                ext = extensionFromUrl(image.primaryUrl),
+            )
+        }.takeIf { it.isNotEmpty() }
+    }.onFailure {
+        AppLog.w("PicacgDownload", "refresh chapter $galleryId/${chapterId ?: "1"} failed", it)
+    }.getOrNull()
 
     /** 放进注册表；`EhApplication.onCreate` 调一次。 */
     fun install() {

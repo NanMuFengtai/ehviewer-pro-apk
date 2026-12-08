@@ -825,3 +825,66 @@ adb logcat -s PicacgPageLoader PicacgHttp
 - 只对**阅读器的在线取图**做了刷新；下载队列（`PicacgDownloader`）里取页失败仍按原有重试逻辑走，
   没有单独做令牌刷新——下载有整本重试，暂不重复实现。
 - 并发上限是每话 3；两话同时读（预取 + 当前）仍是各 3，没有全局总量限制。
+
+---
+
+## 下载队列里的直链过期刷新（2026-12-08，`feat/picacg-download`）
+
+阅读器那条链路上一轮已经有「401/403 → 回详情刷新直链 → 重放一次」，**下载队列没有**：
+一本 24 页要下几分钟，中间令牌过期几乎必然发生，原来的表现是整本重试（重拉全部页表），
+代价大、而且新页表里的直链马上又会过期。
+
+### 一、修法：只刷这一话，只重试这一页
+
+- `DownloadTransfer` 不再抛 `IOException("HTTP 401")`，改抛 `DownloadHttpException(status, url)`；
+  否则上层没法把「换直链能救」和「500 换什么都没用」分开，只能整本重试。
+- `SourceDownloader` 加两个带默认实现的钩子（其它源不用动）：
+  ```kotlin
+  fun isExpiredLink(failure: Throwable): Boolean = false
+  suspend fun refreshChapter(galleryId: String, chapterId: String?): List<DownloadPage>? = null
+  ```
+- `PicacgDownloader` 实现它们：判据**直接复用** `PicacgImagePolicy.isTokenExpired`（只认 401/403），
+  不在下载器里再写一份——两边岔开就会出现「阅读器能自愈、下载不能」。
+- runner 里一页失败后走 `retryExpiredPage(...)`：过期且这一话还没刷新过 → 重取**这一话**页表
+  （一次详情，不是整本）→ 用新直链重试**一次**。同一话只刷新一次，后面几页直接用新直链。
+
+### 二、整本重试的门槛
+
+`shouldRefetchPlan(failedPages, attemptedPages)`：
+
+| 情况 | 处置 |
+|---|---|
+| 1–2 页失败（本轮 12 页） | 只算这几页失败，任务收尾为失败；已下的留着下次续 |
+| 连续 ≥3 页失败 | 整本重拉一次页表（gg.js 轮换、签名整体失效这类） |
+| 一轮全挂（只有 1–2 页可下时） | 同上，整本重拉 |
+
+页表本身取不到（`downloader.plan` 抛异常）仍然是任务失败，由用户重试——那是另一个量级的问题。
+
+### 三、设备验法（内测假数据，不用真账号）
+
+账号页 → 内测假数据 → 打开「模拟直链过期」→ 下载一本两话本：
+
+1. 第一次 `/pages` 给 `token=stale`，第 1 话的直链取图回 401；
+2. 下载第 1 话第一页时触发「刷新这一话」→ 第二次 `/pages` 给 `token=fresh`；
+3. 之后 11 页直接用新直链，**不会再打详情**（日志里只有一次 `chapter 1 link expired, refreshed 12 pages`）；
+4. 整个过程不出现整本重试：`adb logcat -s SourceDownload` 里没有 `refetch plan ...`。
+
+```bash
+adb logcat -s SourceDownload PicacgDownload
+```
+
+### 四、单测
+
+- `PageRetryPolicyTest` 10 条：单页 401 刷新后重试成功、403 同样算、刷新失败则该页失败且不再撞一次、
+  同一话只刷新一次、500/网络异常不刷新、刷新成功但重试仍失败、1–2 页失败不整本重拉、
+  ≥3 页才整本重拉、一轮全挂也算；
+- `PicacgDownloaderTest` +2：`isExpiredLink` 复用阅读器判据（401/403 true，500/IOException false）、
+  `refreshChapter` 返回这一话 12 页、取不到时返回 null。
+
+### 五、已知限制
+
+- 刷新只覆盖「已经拿到页表、但直链过期」；**页表本身**拿不到还是要等整本/用户重试。
+- 页数在刷新后变多/变少时只重算分母与清单，已下的页按页号继续对——页号语义变了（源改了排序）
+  这种情况不在保护范围。
+- 假数据的 `expiredToken` 是全局计数（第一次 `/pages` 旧令牌，之后新令牌），所以只有第一话会过期；
+  这足够验「一页 401 → 刷新 → 重试」，但不能验「每话都过期」。

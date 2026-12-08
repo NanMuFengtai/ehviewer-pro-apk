@@ -92,6 +92,22 @@ interface SourceDownloader {
      * @param chapter 多话本的一话（picacg）；单话本传 null。
      */
     suspend fun plan(galleryId: String, chapter: String? = null): DownloadPlan
+
+    /**
+     * 这次取页失败是不是「直链过期」，值得换新直链再试一次。
+     *
+     * 默认 false：只有带时效令牌的源（picacg）才需要。判据由源自己给，
+     * runner 不认识具体状态码。
+     */
+    fun isExpiredLink(failure: Throwable): Boolean = false
+
+    /**
+     * 回站点重取**这一话**的页表（直链过期时用）。
+     *
+     * @param chapterId 多话本的话 id；单话源传 null
+     * @return 新的页表；拿不到返回 null（runner 就把这一页算失败）
+     */
+    suspend fun refreshChapter(galleryId: String, chapterId: String?): List<DownloadPage>? = null
 }
 
 /** 从 URL 或 mime 后缀里抠扩展名；抠不出来返回 null。 */
