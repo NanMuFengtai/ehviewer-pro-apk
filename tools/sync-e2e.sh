@@ -209,6 +209,10 @@ scenario_s03_two_devices() {
   local pulled
   pulled="$(sync_end "$DEVICE_B" pulled)"
   expect_true "S03 B 拉到数据" "[ ${pulled:-0} -gt 0 ]"
+  # B 可能带着本地没同步过的修改（脚本外面手动改过、或上一次跑残留），那它推上去之后
+  # A 得再同步一次才会收敛。这里让 A 再拉一次，"两边同值"才是在比合并结果，
+  # 而不是在比"谁的本地改动更新"。
+  if ! do_sync "$DEVICE_A"; then fail "S03 双设备合并" "A 二次 syncOnce 失败"; return 1; fi
   harness_ok "$DEVICE_A" dumpGallery -e gid "$GID" >/dev/null
   harness_ok "$DEVICE_B" dumpGallery -e gid "$GID" >/dev/null
   local va vb
@@ -231,6 +235,13 @@ scenario_s04_conflict() {
   local win_a win_b
   win_a="$(log_lines "$DEVICE_A" | grep "CONFLICT slot=gallery|eh:$GID" | sed -n 's/.*winner=\([^ ]*\).*/\1/p' | tail -1)"
   win_b="$(log_lines "$DEVICE_B" | grep "CONFLICT slot=gallery|eh:$GID" | sed -n 's/.*winner=\([^ ]*\).*/\1/p' | tail -1)"
+  if [ -z "$win_b" ]; then
+    # 模拟器并行跑时偶发 `Process crashed`（这轮在 5554 上碰到一次，单跑又正常）。
+    # 串行补一次：设备不稳不能算成「冲突判定失败」。
+    printf '    S04 B 并行那次没出结果，串行补一次\n'
+    do_sync "$DEVICE_B" >/dev/null
+    win_b="$(log_lines "$DEVICE_B" | grep "CONFLICT slot=gallery|eh:$GID" | sed -n 's/.*winner=\([^ ]*\).*/\1/p' | tail -1)"
+  fi
   if [ -n "$win_a" ] && [ "$win_a" = "$win_b" ]; then
     pass "S04 并发冲突" "winner 一致 $win_a"
   else
@@ -248,6 +259,9 @@ scenario_s05_resolve() {
     return 0
   fi
   harness_ok "$DEVICE_B" resolveConflict -e keep local >/dev/null
+  # 收口只是往「已收口」表里记一条，`webDavConflicts` 要等**下一次同步**重算时才会
+  # 按这张表过滤掉。少跑这一次同步，就会看到「点了收口、数量没变」，把正常行为误判成 bug。
+  if ! do_sync "$DEVICE_B"; then fail "S05 冲突收口" "收口后同步失败"; return 1; fi
   harness_ok "$DEVICE_B" listConflicts >/dev/null
   after="$(log_lines "$DEVICE_B" | grep 'CONFLICTS ' | tail -1 | sed -n 's/.*count=\([0-9]*\).*/\1/p')"
   expect_eq "S05 收口后少一条" "$((before - 1))" "$after"
@@ -347,7 +361,20 @@ scenario_s12_encoding() {
 scenario_s13_local_consistency() {
   # 同步完自洽：库里那本的值，应该等于本机日志里这个 slot 的最后一条 op。
   # 这条能抓到「拉回来合并了、但写库没跟上」这类半截状态——它不报错，只是两边不一样。
-  local lib last
+  local lib last conflicts
+  # 双机时「本机日志末条 op」可能是对方写的（拉回来的），而本机库按合并结果保留自己的值，
+  # 两边不同是正常的。这条判据只在单机成立（那时本机是唯一写者）。
+  if [ -n "$DEVICE_B" ]; then
+    skip "S13 本机自洽" "双机时末条 op 可能是对方的；这条只在单机跑"
+    return 0
+  fi
+  # 有未处理的冲突时，本地就该保留自己的值、等用户选——那时库和远端末条 op 不同是**正确**的。
+  harness_ok "$DEVICE_A" listConflicts >/dev/null
+  conflicts="$(log_lines "$DEVICE_A" | grep 'CONFLICTS ' | tail -1 | sed -n 's/.*count=\([0-9]*\).*/\1/p')"
+  if [ "${conflicts:-0}" -gt 0 ]; then
+    skip "S13 本机自洽" "还有 $conflicts 条未收口冲突，本地保留自己的值是预期的"
+    return 0
+  fi
   harness_ok "$DEVICE_A" dumpGallery -e gid "$GID" >/dev/null
   # testReadGallery 给的是「title|rating|pages|slot|favorited」这种复合值，只取第一段。
   lib="$(log_lines "$DEVICE_A" | grep 'GALLERY ' | tail -1 | sed 's/^.*value=//' | cut -d'|' -f1)"

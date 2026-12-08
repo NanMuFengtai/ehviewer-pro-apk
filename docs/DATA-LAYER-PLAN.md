@@ -661,9 +661,9 @@ tools/sync-e2e.sh --no-install --only S12  # 包已装、只跑一个场景，�
 |---|---|
 | S01 首同步 | `pushed>0`；远端 `ops.jsonl` 200 且非空 |
 | S02 二次无变化 | `pushed=0`、`conflicts=0`、`tombstones=0` |
-| S03 双设备合并 | B 拉到数据；两台 `GALLERY` 值相同 |
+| S03 双设备合并 | B 拉到数据；A 再同步一次后两台 `GALLERY` 值相同（B 可能带着本地没推过的改动，不收敛一次比的是「谁本地更新」，不是合并结果） |
 | S04 并发冲突 | 两台并行同步，`CONFLICT` 行里 winner 一致 |
-| S05 冲突收口 | B 上收口后冲突数 -1 |
+| S05 冲突收口 | B 上收口 → **再同步一次** → 冲突数 -1（`markResolved` 只写「已收口」表，`webDavConflicts` 要下次同步重算才过滤） |
 | S06 远端日志补传 | 删掉远端日志后同步 `restored=true` 且远端被补回 |
 | S07 日志压实 | SKIP：阈值 2000 ops，脚本造不出（由 `SyncLogCompactorTest` 覆盖） |
 | S08 中断恢复 | 远端塞半份 JSONL，同步不崩、远端被修复 |
@@ -671,14 +671,32 @@ tools/sync-e2e.sh --no-install --only S12  # 包已装、只跑一个场景，�
 | S10 子路径 | 地址带 `/dav-sub` 时日志落在 `/dav-sub/ehviewer-pro/...` |
 | S11 重定向 | 注入 302 的 PUT，客户端跟随后文件落在新位置 |
 | S12 URL 编码 | `编 码#1.txt` 用编码后的 URL 取到 200；不编码取不到 |
-| S13 本机自洽 | 库里那本的值 == 本机日志里该 slot 末条 op 的 title（抓「合并了但写库没跟上」） |
+| S13 本机自洽 | 库里那本的值 == 本机日志里该 slot 末条 op 的 title（抓「合并了但写库没跟上」）。**只在单机跑**：双机时末条 op 可能是对方的 |
 
 **怎么加场景**：写一个 `scenario_sXX_xxx()` 函数，内部用 `expect_eq` / `expect_true` / `do_sync`
 断言（失败会自动计数），然后把它加进 `SCENARIOS` 数组。函数返回非 0 就是 FAIL，不用自己计数。
 
-**跑出来的结果（5558 单机，2026-12-08 02:0x）**：`PASS 17 / FAIL 0 / SKIP 5`，exit 0。
-实跑 8 个场景（S01/S02/S06/S08/S10/S11/S12/S13），SKIP 的 5 个是 S03/S04/S05/S09（需要第二台设备）
-和 S07（压实阈值造不出，由单测覆盖）。双机那四个等第二台空出来，一条 `--device-b <serial>` 就能补。
+**单机（5558）**：`PASS 17 / FAIL 0 / SKIP 5`，exit 0。实跑 8 个场景。
+**双机（5558 + 5554）**：`PASS 22 / FAIL 0 / SKIP 2`，exit 0。实跑 11 个场景，
+只 SKIP S07（压实阈值 2000 ops，由 `SyncLogCompactorTest` 覆盖）和 S13（双机语义不成立）。
+
+两条判据是这轮双机跑出来的、原先写错的：
+
+- **S03 要收敛一次再比**：B 可能带着本地没推过的改动，只同步一次时它推上去会赢，
+  「两边同值」比的就是「谁本地更新」而不是合并结果。改成 A 再同步一次再比。
+- **S05 收口后要再同步一次**：`markResolved` 只往「已收口」表里记一条，
+  `webDavConflicts` 要等下次同步重算时才按表过滤。少跑这次同步会看到
+  「点了收口、数量没变」，很容易误判成 bug。
+- **S04 的 B 偶发 `Process crashed`**（并行跑时）：串行补一次再取 winner，设备不稳不算判定失败。
+
+### 2.14.2 挂进 CI（观察期，不阻断）
+
+`.github/workflows/sync-e2e.yml`：只在 `core/data/**`、`app/**/sync/**`、`tools/sync-e2e.sh`、
+`tools/webdav-test-server/**` 变动时触发，`timeout-minutes: 20`，起一台模拟器跑单机那 8 个场景
+（双机四个会自己 SKIP）。
+
+`continue-on-error: true` —— **失败只报警不阻断合并**，跑两三周稳定后再改成阻断（码匠 2026-12-08 定的）。
+失败时把 `/tmp/e2e-*.log` 和测试服务日志传成 artifact，方便对着看是哪一条断言红。
 
 ### 2.14.1 这个脚本抓到的两个真 bug
 
