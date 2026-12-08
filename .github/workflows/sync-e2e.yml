@@ -116,8 +116,14 @@ jobs:
             started=$(date +%s)
             # 脚本默认的 ADB 是 Windows 路径；CI 上走 PATH 里的 adb。
             # 不用 set -e：要拿到退出码写进 summary，再决定这一步成不成。
-            ADB=adb bash tools/sync-e2e.sh --device-a emulator-5554 2>&1 | tee /tmp/e2e.log
-            code=${PIPESTATUS[0]}
+            #
+            # 不用 `... | tee log` + `${PIPESTATUS[0]}`：这个 action 用 /usr/bin/sh 跑 script，
+            # PIPESTATUS 是 bash 专有，Linux 上 /bin/sh 是 dash，会报
+            # `Bad substitution` 并把真实退出码变成 2（跑了 17 PASS / 4 FAIL，summary 却写 2）。
+            # 改成先落文件、再从 `$?` 取退出码，最后 cat 出来，两条通道都还在。
+            ADB=adb bash tools/sync-e2e.sh --device-a emulator-5554 > /tmp/e2e.log 2>&1
+            code=$?
+            cat /tmp/e2e.log
             elapsed=$(( $(date +%s) - started ))
 
             # 观察期要看的是「哪些场景在红、跑多久」，两样都写到 job summary，

@@ -757,6 +757,44 @@ Process 'command 'git'' finished with non-zero exit value 128
 用固定的版本号/commit sha；iOS 那三个 workflow 用的就是它）。e2e 不关心版本号，
 比拉全历史省事，也比改成 `fetch-depth: 0` 少花 checkout 时间。
 
+**观察期第三批（`-PciBuild` 之后，`48018837724`）**：**构建第一次 `success`**——观察期以来
+头一回走完「构建 debug 与 androidTest 包」。红点又往后挪一格，到「起模拟器跑端到端」：
+
+```
+You're running a Linux VM where hardware acceleration is not available.
+Disabling Linux hardware acceleration.
+$ emulator -port 5554 -avd test ... -accel off
+...
+error: could not connect to TCP port 5554: Connection refused
+```
+
+ubuntu-latest 上 KVM 设备是有的，但**默认没有权限**。`android-emulator-runner` 检测不到就退回
+`-accel off` 纯软件模拟，x86_64 镜像 600 秒 boot 不起来，最后只剩一句连不上 5554。
+修法是 action README 要求的那条 udev 规则：
+
+```yaml
+- name: Enable KVM group perms
+  run: |
+    echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+      | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+    sudo udevadm control --reload-rules
+    sudo udevadm trigger --name-match=kvm
+```
+
+`timeout-minutes` 同时从 20 提到 35：KVM 没开时 boot 就吃掉 10 分钟，场景一个都没跑就超时。
+
+**这三层要连起来看**：`continue-on-error` 掩盖的不是一个 bug，是一串。每修掉一层，
+红点往后挪一格，才能看见下一层：
+
+| 层 | 现象 | 根因 | 是不是同步逻辑的问题 |
+|---|---|---|---|
+| 1 | job 红在「构建」，5~8 分钟 | 缺 native 前置（autoconf/libwebp/rust targets） | 不是 |
+| 2 | job 红在「构建」，4 分钟 | 浅克隆，`git rev-list` exit 128 | 不是 |
+| 3 | job 红在「起模拟器」，10 分钟 | 没开 KVM，退化成 `-accel off` | 不是 |
+
+**所以观察期前半段「job 全红」这件事，一次都没测到同步回归**——红的全是 CI 环境。
+这也是为什么不能拿 workflow 结论当通过：它连「代码能不能跑」都还没验证到。
+
 ### 2.14.3 怎么判「workflow 绿」和「job 绿」
 
 `continue-on-error: true` 挂在 job 上时，job 失败 → **workflow 结论仍是 `success`**。

@@ -259,6 +259,46 @@ object EhDB {
         return "${e.title}|${e.category}|${e.pages}|${e.favoriteSlot}|${e.localFavorited}"
     }
 
+    /**
+     * 仅 androidTest：灌 N 本「确定存在」的书，各带一条本地收藏。
+     *
+     * 为什么需要：S01「首同步有推送」断言 `pushed > 0`。这件事**依赖设备上刚好有数据**——
+     * 本地模拟器上有 113 条历史/收藏所以过，CI 上是全新安装的空库，推出来是 0 条，
+     * 于是 S01 连带 S06 一起红（`pushed=0 / maxSeq=0 / 远端日志 0 字节`）。
+     * 那是环境依赖，不是断言写错了；补一个确定性的前置，让脚本在任何干净设备上都能跑。
+     *
+     * 写两张表：`GALLERIES`（书本身）+ `LOCAL_FAVORITES`（收藏，同步真正要推的东西）。
+     *
+     * @return 实际写入的条数
+     */
+    @androidx.annotation.VisibleForTesting
+    internal suspend fun testSeedGalleries(count: Int, site: String, gidBase: Long): Int {
+        val dao = db.galleryDao()
+        repeat(count) { i ->
+            val gid = gidBase + i
+            dao.upsert(
+                GalleryEntity(
+                    gid = gid,
+                    token = "seed-$gid",
+                    title = "e2e-$gid",
+                    titleJpn = null,
+                    thumbKey = "seed-thumb-$gid",
+                    category = 1,
+                    posted = "2026-01-01",
+                    uploader = "seed",
+                    rating = 4f,
+                    simpleTags = listOf("language:chinese"),
+                    pages = 10 + i,
+                    simpleLanguage = "ZH",
+                    favoriteSlot = -2,
+                    site = site,
+                ),
+            )
+            db.localFavoritesDao().upsert(LocalFavoriteInfo(site = site, gid = gid, time = 1_000L + i))
+        }
+        return count
+    }
+
     suspend fun updateGalleryInfo(galleryInfoList: List<GalleryEntity>) {
         val dao = db.galleryDao()
         galleryInfoList.forEach { galleryInfo ->

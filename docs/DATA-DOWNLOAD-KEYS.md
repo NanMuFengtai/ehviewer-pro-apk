@@ -71,6 +71,18 @@ adb shell am instrument -w -e class com.hippo.ehviewer.SiteIsolationTest \
   moe.tarsin.ehviewer.pro.debug.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
+2026-12-08 在 emulator-5558 上实跑（分支 `feat/fav-webdav-ui`，主包与 test 包都是当前提交）：
+
+```
+com.hippo.ehviewer.SiteIsolationTest:....
+
+Time: 0.851
+
+OK (4 tests)
+```
+
+四条全过，包括 `downloadsResolveGalleryBySite`。
+
 ## 四、老库升级路径
 
 `24aa594` 的 `Migration(23, 24)` 是手写的：

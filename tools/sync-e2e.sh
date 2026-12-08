@@ -458,6 +458,18 @@ fi
 echo "  A=$DEV_A"
 if [ -n "$DEVICE_B" ]; then echo "  B=$DEV_B"; fi
 
+# S01 的前提是「本机有东西可推」。CI 的模拟器是全新空库，不灌的话 pushed=0，
+# S01 那三条断言连带 S06 一起红（`[ 0 -gt 0 ]`）——那不是断言写错，是前置没做，
+# 本地能过只因为那台设备碰巧有历史数据。灌 5 本确定存在的书（各带一条本地收藏）。
+if [ -z "$ONLY" ] || [[ "S01 首同步" == *"$ONLY"* ]]; then
+  printf '\n== 前置 灌数据\n'
+  if harness_ok "$DEVICE_A" seedGalleries -e count 5 -e site eh -e gidBase 990001; then
+    log_lines "$DEVICE_A" | grep -E "SEED " | tail -1 | sed 's/^/  /'
+  else
+    printf '  灌数据失败，S01／S06 会跟着红\n'
+  fi
+fi
+
 SCENARIOS=(
   "S01 首同步:scenario_s01_first_sync"
   "S02 二次无变化:scenario_s02_idempotent"
