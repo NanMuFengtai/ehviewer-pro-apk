@@ -1,5 +1,8 @@
 package com.hippo.ehviewer.ios.download
 
+import com.ehviewer.core.download.DEFAULT_DOWNLOAD_EXT
+import com.ehviewer.core.download.extensionFromUrl
+import com.ehviewer.core.download.normalizeExtension
 import com.ehviewer.core.source.SourceId
 import com.hippo.ehviewer.ios.net.IosLog
 import com.hippo.ehviewer.ios.source.CoreSources
@@ -64,10 +67,11 @@ object CbzExporter {
 
             val inputs = ArrayList<StoredZip.Input>(pages.size + 1)
             for ((index, page) in pages.withIndex()) {
-                val file = chapter.dir / DownloadLayout.pageName(index, page.ext)
+                val ext = normalizeExtension(page.ext) ?: extensionFromUrl(page.url) ?: DEFAULT_DOWNLOAD_EXT
+                val file = chapter.dir / DownloadLayout.pageName(index, ext)
                 val bytes = FileSystem.SYSTEM.read(file) { readByteArray() }
                 require(bytes.isNotEmpty()) { "空页文件：$file" }
-                inputs += StoredZip.Input(DownloadLayout.pageName(index, page.ext), bytes)
+                inputs += StoredZip.Input(DownloadLayout.pageName(index, ext), bytes)
             }
             inputs += StoredZip.Input(
                 CBZ_COMIC_INFO,
@@ -93,7 +97,10 @@ object CbzExporter {
             check(entries.last().name == CBZ_COMIC_INFO) { "CBZ 最后一条不是 $CBZ_COMIC_INFO（$name）" }
             check(entries.all { it.method == 0 && it.size > 0 }) { "CBZ 里有非 STORED 或空条目（$name）" }
             pages.indices.forEach { index ->
-                check(entries[index].name == DownloadLayout.pageName(index, pages[index].ext)) {
+                val ext = normalizeExtension(pages[index].ext)
+                    ?: extensionFromUrl(pages[index].url)
+                    ?: DEFAULT_DOWNLOAD_EXT
+                check(entries[index].name == DownloadLayout.pageName(index, ext)) {
                     "CBZ 第 ${index + 1} 条名字不对（$name）"
                 }
             }

@@ -1,6 +1,10 @@
 package com.hippo.ehviewer.ios.download
 
+import com.ehviewer.core.download.DownloadManifest
 import com.ehviewer.core.download.PageIntegrity
+import com.ehviewer.core.download.DEFAULT_DOWNLOAD_EXT
+import com.ehviewer.core.download.extensionFromUrl
+import com.ehviewer.core.download.normalizeExtension
 import com.hippo.ehviewer.ios.net.AppJson
 import com.hippo.ehviewer.ios.net.IosLog
 import com.hippo.ehviewer.ios.source.Site
@@ -194,7 +198,7 @@ object DownloadStore {
     }
 
     /** 一话的落盘目录 + 它的清单（CBZ 导出与阅读器共用）。 */
-    data class ChapterFiles(val dir: Path, val manifest: PagesManifest.Manifest)
+    data class ChapterFiles(val dir: Path, val manifest: DownloadManifest)
 
     /**
      * 这本的章节（按阅读顺序）。
@@ -300,12 +304,14 @@ object DownloadStore {
      * 老清单没记就只要求文件存在且非空。截断的图交给 Coil 会解出灰图/1×1，看着像「加载成功」，
      * 所以必须在进阅读器之前拦掉。
      */
-    private fun pathsOf(dir: Path, manifest: PagesManifest.Manifest): List<String>? {
+    private fun pathsOf(dir: Path, manifest: DownloadManifest): List<String>? {
         if (manifest.pages.isEmpty()) return null
         val fs = FileSystem.SYSTEM
         val out = ArrayList<String>(manifest.pages.size)
         for ((index, page) in manifest.pages.withIndex()) {
-            val path = dir / DownloadLayout.pageName(index, page.ext)
+            // core 的 ext 可空：按 URL 后缀兜底，再不行用默认扩展名（和 core 的 isComplete 同口径）
+            val ext = normalizeExtension(page.ext) ?: extensionFromUrl(page.url) ?: DEFAULT_DOWNLOAD_EXT
+            val path = dir / DownloadLayout.pageName(index, ext)
             if (!fs.exists(path)) {
                 IosLog.append("[download] missing page ${index + 1} ${dir.name} -> 回网络")
                 return null
