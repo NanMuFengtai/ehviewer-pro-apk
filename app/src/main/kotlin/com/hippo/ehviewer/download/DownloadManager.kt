@@ -544,6 +544,29 @@ object DownloadManager : CoroutineScope {
     }
 
     /**
+     * 重启后按磁盘重算「已下几页」，写回内存里的 `DownloadInfo.finished` 并通知界面。
+     *
+     * `DOWNLOADS` 表没有 finished 列（只活内存），重启组装时恒为 0，于是盘上明明 18/24 页、
+     * 卡片却显示「未启动」——「已暂停」那条文案永远走不到。不加列，启动时按目录重算。
+     */
+    suspend fun setDownloadedPages(site: String, gid: Long, finished: Int) = command {
+        val info = mAllInfoMap[downloadKey(site, gid)] ?: return@command
+        if (finished < 0 || finished == info.finished) return@command
+        info.finished = finished
+        mutableNotifyFlow.emit(info)
+    }
+
+    /**
+     * 批量开始：服务跨进程只能传「站点 + gid」句柄，这里再解析成条目。
+     *
+     * 老的 `LongArray` 重载写死 E 站，多站点的 gid 拿去 E 站查是 null，被滤成空表——
+     * 点了「开始」什么都不发生。
+     */
+    suspend fun startRangeDownloadByKeys(keys: List<Pair<String, Long>>) = startRangeDownload(
+        keys.distinct().mapNotNull { (site, gid) -> getDownloadInfo(site, gid) },
+    )
+
+    /**
      * 调用方**已经算出**整本实际页数时用它写回。
      *
      * 和 [refreshPageTotal] 的区别：不再让源算一遍。源没注册或算出 0 时那条路会静默
