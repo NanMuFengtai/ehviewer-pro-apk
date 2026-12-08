@@ -155,6 +155,11 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
 fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = Screen(navigator) {
     // 规模测试的基线打点：从导航到本页第一次组合花了多久（100 本时离线/在线都不该超过几百毫秒）
     LaunchedEffect(Unit) { com.hippo.ehviewer.util.AppLog.i("DOWNLOAD-PAGE", "first composition") }
+    // 帧打点（debug only）：软件渲染的模拟器静止就 80%+ janky，换 GPU/真机后直接看这行
+    LaunchedEffect(Unit) {
+        com.hippo.ehviewer.util.FrameJankProbe.enabled = com.hippo.ehviewer.BuildConfig.DEBUG
+        com.hippo.ehviewer.util.FrameJankProbe.run()
+    }
     var gridView by Settings.gridView.asMutableState()
     var sortMode by Settings.downloadSortMode.asMutableState()
     val filterMode by Settings.downloadFilterMode.collectAsState { DownloadsFilterMode.from(it) }

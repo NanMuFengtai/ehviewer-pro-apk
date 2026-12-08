@@ -154,9 +154,78 @@ adb shell am instrument -w \
 
 **没验成的**：排序（TITLE 两种）、搜索、画师筛选、多选态。「继续阅读」FAB 挡住排序入口，点右下角直接进了阅读器；搜索栏要下拉露出，这轮没摸到。这些只有单测，设备上没有逐项点。
 
-## 六、下一步
+## 六、第二轮补充：换一台空闲模拟器，结论完全反转
 
-1. **要真帧数据，先换环境**：一台 GPU 加速的模拟器或真机。现在这台的所有帧数字都不能当判据。
-2. **验章节缓存**：给 `seedDownloads` 造真目录（两话 × pages.json），再量滚动三屏的读盘次数。
-3. **多站点夹具**：按站点分配不同 gid 区间；顺便查 `DownloadEntity` GID 单列主键在「两个站点同 gid」时会不会互相覆盖。
-4. 排序 / 搜索 / 画师的设备验证。
+上一节说「软件渲染下静止也 87% janky，不能当判据」。这个说法**只对四开模拟器的宿主机成立**。换一台空闲的模拟器，同一份代码、同样 `ro.hardware.egl=emulation`，数字是：
+
+| 状态 | frames | janky | jankyPct | p50 | p90 | max |
+|---|---|---|---|---|---|---|
+| 静止 10 秒 | 1756 | 4 | **0.2%** | 16ms | **16ms** | 466ms |
+| 滚动三屏 | 2000 | 37 | **1.8%** | 16ms | **16ms** | 99ms |
+
+滚动三屏的卡片组合是 25 次，和上一台测到的 22–23 次同量级。
+
+**所以：下载页滚动本来就没有卡顿问题**。之前那台的 87% 是 5554/5556/5558/5560 四个模拟器同时抢 CPU 的结果，`p90` 从 16ms 涨到 33ms 正是排队等不到下一个 vsync 的表现。
+
+对码匠给的验收目标：**janky < 20% → 实测 1.8%，达标**；**进入 < 1.5s → 实测 0.75s / 1.39s（两次，含 adb 注入），达标**（上一轮四开环境下是 3.15s）。
+
+### 进入耗时
+
+```
+tap 1796718713322 → DOWNLOAD-PAGE: first composition 16:31:54.709   = 1387ms
+tap 1796718734801 → DOWNLOAD-PAGE: first composition 16:32:15.547   =  746ms
+```
+
+含 `adb shell input tap` 的注入开销，取两次的较小值 **0.75s** 当基线。
+
+### GPU 加速这条路走不通（六种都试了）
+
+宿主有两块卡（NVIDIA RTX 2050 / Intel Iris Xe），emulator 自检 `hasSufficientHwGpu: Ok`，但 Guest 侧始终是软件渲染：
+
+| 尝试 | 结果 |
+|---|---|
+| `-gpu host`（`qa-20261206`） | 同 AVD 已被占用，起不来 |
+| `-gpu host -read-only` | 同上，「Another emulator instance is running」 |
+| `-gpu host`（`shubook`） | `Unknown AVD name`——那个 AVD 在别的 `ANDROID_AVD_HOME` 下 |
+| `-gpu host -feature -Vulkan`（复制出的 `gputest`） | 起来了，但 `ro.hardware.egl` 仍是 `emulation` |
+| 去掉 `-no-window` 再试 | 一样是 `emulation` |
+| `-gpu angle_indirect` | 版本不支持，回落 `auto` |
+
+`gputest` 是我用 `cp -r m3export.avd gputest.avd` + 改 ini 造出来的独立 AVD，免得和别人的机位抢同一个 AVD。
+
+结论：**这台机器 / 这个 emulator 版本（37.3.10）在这个环境下拿不到宿主 GPU**。要 GPU 数据只能换机器或真机。
+
+但上面那张表说明：**软件渲染本身不是瓶颈**，只要不给它四个模拟器的负载，它就能跑满 60fps。所以 GPU 拿不到也不影响下载页的结论。
+
+### 打点代码留在了产品里
+
+`com.hippo.ehviewer.util.FrameJankProbe`：
+
+- 在 `DownloadsScreen` 挂一次 `LaunchedEffect { FrameJankProbe.enabled = BuildConfig.DEBUG; FrameJankProbe.run() }`，离开页面自动停；
+- 用 `Choreographer.postFrameCallback` 记相邻回调间隔，每 2 秒打一行 `FRAME-PROBE: tick cardComp=N chapterRead=N | frames=… jankyPct=… p50=… p90=…`；
+- 只在 debug 包跑（`enabled` 默认 false）。
+
+**一个坑**：`enabled` 用普通 `var` 时，主线程写、IO 线程读会看到旧值 false，导致 `chapterRead` 恒为 0——看起来像「章节缓存全部命中」，其实是根本没计数。已加 `@Volatile`。
+
+### 这轮设备验证的边界
+
+验到：
+
+- 搜索：点顶栏标题展开搜索栏 → 输入 `99` → 列表只剩「规模测试 99」1 本，命中正确。
+- 标签筛选与计数（上一轮）：全部 101 / 默认 35 / 标签A 33 / 标签B 33；点标签A 后列表步长 3。
+
+没验到（如实记）：
+
+- 搜索清空后恢复 100 本：点清空按钮时列表已收起搜索栏，点到了顶栏「下载标签」菜单。
+- 多选态下切筛选的 `retain`：长按没进选择态（这台新 AVD 上中文标题区的长按没触发，`DownloadSelection` 日志也没出来），没继续硬试。
+- 四种排序切换：FAB 那个位置是「继续阅读」，直接进了阅读器；排序入口在展开的 FAB 列里，没摸到。
+
+这三条都有单测覆盖逻辑层（`DownloadsFilterMatrixTest`、`DownloadSelectionState`），缺的是「界面操作真的走到那条逻辑」的证据。
+
+## 七、下一步
+
+1. **验章节缓存**：给 `seedDownloads` 造真目录（两话 × pages.json），再量滚动三屏的读盘次数（现在的夹具没有目录，`read()` 秒返回，测不出缓存收益）。
+2. **多站点夹具**：按站点分配不同 gid 区间；`DownloadEntity` GID 单列主键在「两个站点同 gid」时会不会互相覆盖，已把证据转给仓库。
+3. 搜索清空恢复、多选态 `retain`、四种排序的设备验证（这三条只有单测）。
+4. 要 GPU 真数据，换机器或真机；本机软件渲染 + 四开时任何页面静止都 ≥80%，那种数字不能当回归判据。
+

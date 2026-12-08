@@ -63,6 +63,7 @@ object DownloadChapters {
         val now = SystemClock.elapsedRealtime()
         cache[dir]?.let { if (now - it.at < TTL_MS) return it.summary }
         return withContext(Dispatchers.IO) {
+            com.hippo.ehviewer.util.FrameJankProbe.chapterRead()
             val summary = read(dir)
             cache[dir] = Cached(summary, SystemClock.elapsedRealtime())
             summary
