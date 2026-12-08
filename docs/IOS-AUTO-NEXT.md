@@ -104,8 +104,18 @@ val autoNextAppBar = settingsOpen || (barsVisible && barsToggledByUser)
 
 ## 5. 实拍与四条判据
 
-冒烟 [run 48020148838](https://github.com/NanMuFengtai/ehviewer-pro-apk/actions/runs/48020148838)：**SUCCESS**，
+冒烟 [run 48035872030](https://github.com/NanMuFengtai/ehviewer-pro-apk/actions/runs/48035872030)：**SUCCESS，81 分 16 秒**，
 **`ALIVE=80 / GONE=0`**（原来 76 条，本轮 +4）。夹具是两话各 3 页，四条都从第 3 页（末页）开始。
+
+`auto-next` 那条是**连拍**：倒计时窗口只有 2.1 秒，「等 45 秒再截」必然错过浮层。每 0.6 秒一张、
+打满 6 秒，最后一张是切完话的稳定态。
+
+### 5.0 倒计时浮层（连拍第 1 张抓到）
+
+![第 1 话 3/3，顶部浮「下一話 · 1」，底栏「下一話」还在](D:/dev/EhViewerPro-ios/out/an2/auto-next-burst-1.png)
+
+浮层在内容区顶部 24dp、黑底 65% 圆角，N 是剩余档数（这里已经走到最后一档）。
+它和顶栏不重叠——顶栏在 Scaffold 的 topBar 区，浮层在内容区里，中间隔着一条边。
 
 ### 5.1 正常触发：2.1 秒 → 切到第 2 话第 1 页
 
