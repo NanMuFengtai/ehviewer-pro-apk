@@ -235,10 +235,10 @@ jobs:
           sleep 1
           COVER_PID=$(launch_route reader-cover-live)
           echo "pid=$COVER_PID"
-          sleep 6
+          sleep 7
           xcrun simctl io "$UDID" screenshot "artifacts/reader-cover-on.png" || true
           echo "shot reader-cover-on $(stat -f%z artifacts/reader-cover-on.png 2>/dev/null || echo 0) bytes"
-          sleep 8
+          sleep 15
           xcrun simctl io "$UDID" screenshot "artifacts/reader-cover-off.png" || true
           echo "shot reader-cover-off $(stat -f%z artifacts/reader-cover-off.png 2>/dev/null || echo 0) bytes"
           report_alive reader-cover-live "$COVER_PID"

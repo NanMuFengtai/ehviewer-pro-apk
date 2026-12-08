@@ -1350,7 +1350,7 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                 smokeZoom = route != null && route.startsWith("reader-zoom"),
                 smokePrefs = route == "reader-prefs",
                 // 封面独占：同一个进程里切一次，前后各截一张（证明「立刻生效」而不是重启才变）
-                smokeCoverToggleMs = if (route == "reader-cover-live") 8_000L else null,
+                smokeCoverToggleMs = if (route == "reader-cover-live") 12_000L else null,
                 onSelectChapter = { index ->
                     val refs = chapterReaderPages(s.site, readerKey, index)
                     if (refs != null) {
