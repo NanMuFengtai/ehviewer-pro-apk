@@ -85,7 +85,35 @@ Android 那边就是白字落在浅底。所以这里写死 `0xFFDDDDDD` 配 `0x
 截图里占满了整页——所以补了 core 的 `ErrorText.short`：Apple 错误取 `NSLocalizedDescription`、
 其余取首行、80 字封顶，`ErrorTextTest` 5 条。
 
-## 6. 已知限制
+## 7. 清单换成 core 的类型（e7038be 之后）
+
+书虫那笔把 `DownloadManifest` / `ManifestPage` / `DownloadManifests` 挪进了 `core/common`，
+iOS 这轮把手写 JSON 删掉，改成一层薄适配（`PagesManifest` 只剩）：
+
+```kotlin
+fun read(dir): DownloadManifest?                    = DownloadManifests.read(dir)
+fun write(..., pageBytes: List<Long?> = emptyList()) = DownloadManifests.write(dir, DownloadManifest(...))
+```
+
+三个连带改动：
+
+1. **`ManifestPage.ext` 现在是 `String?`**：`pathsOf` / `CbzExporter` 用 core 的
+   `normalizeExtension(ext) ?: extensionFromUrl(url) ?: DEFAULT_DOWNLOAD_EXT` 兜底，
+   和 core 的 `isComplete` 同口径；
+2. **夹具也写 `bytes`**：`ChapterFixture` 造多话目录时按磁盘实际大小写进清单，
+   这样多话本的完整性校验也走真实路径（不是靠「没有 bytes 就跳过」蒙混过去）；
+3. **断点续传补字节数**：`writeManifests` 在计划时读已落盘页的大小、下载收尾再写一次，
+   已下的页先填、没下的留 null 下次补（这就是书虫要求的「续传时先填已有页」）。
+
+**一处和旧文件不完全一样的地方**：core 的 Json 没关 `explicitNulls`，所以会写出
+`"chapterId":null` / `"bytes":null`，而旧的手写实现是**省略**这两个键。读端两种都吃
+（`ignoreUnknownKeys` + 可空字段），内容等价、字节数略大。要字节级一致的话，core 的
+`DownloadManifests.json` 加一行 `explicitNulls = false` 即可——那是 core 的改动，等码匠批。
+
+`DownloadManifestsTest`（core，本机可跑）5 条钉兼容性：旧格式单话（无 chapterId/bytes）、
+旧格式多话（有 bytes、也有缺 bytes 的页）、未知版本拒绝、round-trip 字段不丢、`version`/`savedAt` 必写。
+
+## 8. 已知限制
 
 - **超大图没有真造 10000×10000 的文件**：编码一张 400MB 的位图本身就是我们要避免的 OOM，
   这条路只有 core 单测（`DecodedImage.isUsable`）+ 预取解码前的尺寸闸。真机要验可以丢一张进去。
