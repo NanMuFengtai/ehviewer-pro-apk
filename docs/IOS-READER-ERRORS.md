@@ -52,7 +52,40 @@ Android 那边就是白字落在浅底。所以这里写死 `0xFFDDDDDD` 配 `0x
 | `reader-errors-broken` | 第 2 页同尺寸垃圾字节（大小对得上） | 完整性通过 → 本地页解码失败 → 「解码失败」+ 重试 |
 | `reader-errors-manifest` | `pages.json` 写成非法 JSON | 清单读不出来 → 回网络 → 网络错误页 |
 
-## 5. 已知限制
+## 5. 实测（[run 47947710655](https://github.com/NanMuFengtai/ehviewer-pro-apk/actions/runs/47947710655)，71 条路由 `ALIVE=71 / GONE=0 / UNKNOWN=0`）
+
+```
+# 缺页
+[download] missing page 2 err-missing -> 回网络
+[smoke] errors kind=missing localPages=null
+[reader] net page 0 failed: 未能找到使用指定主机名的服务器。      ← ErrorText 截成一句
+
+# 截断
+[download] corrupt page 2 err-corrupt size=3884 expected=9712 -> 回网络
+[smoke] errors kind=corrupt localPages=null
+
+# 同尺寸坏图（完整性放行 → 解码失败）
+[smoke] errors kind=broken localPages=3
+[reader] local page 1 decode failed 00000002.webp: Failed to Image::makeFromEncoded
+
+# 清单损坏
+[smoke] errors kind=manifest localPages=null
+```
+
+截图（`out/err2/`）：
+
+| 文件 | 内容 |
+| --- | --- |
+| `reader-errors-broken.png` | 第 2/3 页：「第 2 页解码失败（Failed to Image::makeFromEncoded）」+ 提示 + 重试；其余页正常 |
+| `reader-errors-missing.png` | 第 1/3 页：「第 1 页加载失败：未能找到使用指定主机名的服务器。」+ 重试 |
+| `reader-errors-corrupt.png` | 同上（整本回网络） |
+| `reader-errors-manifest.png` | 同上（清单读不出来） |
+
+**第一版的错误文案是整屏 NSError 转储**（`Error Domain=NSURLErrorDomain Code=-1003 …UserInfo={…}`），
+截图里占满了整页——所以补了 core 的 `ErrorText.short`：Apple 错误取 `NSLocalizedDescription`、
+其余取首行、80 字封顶，`ErrorTextTest` 5 条。
+
+## 6. 已知限制
 
 - **超大图没有真造 10000×10000 的文件**：编码一张 400MB 的位图本身就是我们要避免的 OOM，
   这条路只有 core 单测（`DecodedImage.isUsable`）+ 预取解码前的尺寸闸。真机要验可以丢一张进去。
