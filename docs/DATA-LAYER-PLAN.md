@@ -791,9 +791,49 @@ ubuntu-latest 上 KVM 设备是有的，但**默认没有权限**。`android-emu
 | 1 | job 红在「构建」，5~8 分钟 | 缺 native 前置（autoconf/libwebp/rust targets） | 不是 |
 | 2 | job 红在「构建」，4 分钟 | 浅克隆，`git rev-list` exit 128 | 不是 |
 | 3 | job 红在「起模拟器」，10 分钟 | 没开 KVM，退化成 `-accel off` | 不是 |
+| 4 | 场景真的跑了，`PASS 17 / FAIL 4` | S01 假设「本机有数据」，CI 是空库 | **是（脚本前置）** |
 
-**所以观察期前半段「job 全红」这件事，一次都没测到同步回归**——红的全是 CI 环境。
-这也是为什么不能拿 workflow 结论当通过：它连「代码能不能跑」都还没验证到。
+**观察期第四批（`48022234189`，KVM 之后）**：模拟器终于起来了，12 场景真的跑了：
+
+```
+  PASS 17 / FAIL 4 / SKIP 5
+  有失败，退出码 1
+```
+
+4 个 FAIL 是同一件事：
+
+```
+FAIL  S01 首同步有推送   不成立（[ 0 -gt 0 ]）
+FAIL  S01 maxSeq>0             不成立（[ 0 -gt 0 ]）
+FAIL  S01 远端日志非空   不成立（[ 0 -gt 0 ]）
+FAIL  S06 远端补回来了   不成立（[ 0 -gt 0 ]）
+```
+
+**根因是脚本的环境依赖，不是同步逻辑**：S01 测「本机有数据 → 首同步推上去」，但它
+**没有任何前置数据**。本地 5558 上碰巧有 113 条历史/收藏所以过；CI 的模拟器是全新安装的
+空库，`pushed` 自然是 0。
+
+修法（`bab5ed8`）：给 harness 加 `seedGalleries`（写 `GALLERIES` + `LOCAL_FAVORITES`，
+收藏才是同步真正要推的），S01 之前灌 5 本，并打一行带 `probe` 的日志确认真的写进去了：
+
+```
+== 前置 灌数据
+  SYNC-HARNESS: SEED count=5 site=eh gidBase=990001 written=5 probe=(e2e-990001|1|10|-2|false)
+== S01 首同步
+  PASS  S01 首同步有推送   成立
+  PASS  S01 maxSeq>0             成立
+  PASS  S01 远端日志 HTTP    = 200
+  PASS  S01 远端日志非空   成立
+```
+
+顺带修了一个把信息吃掉的小问题：workflow 里 `... | tee log` 之后取 `${PIPESTATUS[0]}`，
+但 `android-emulator-runner` 用 `/usr/bin/sh` 跑 script，Linux 上那是 dash，
+报 `Bad substitution` 并把**真实退出码变成 2**——明明跑了 17 PASS / 4 FAIL，summary 里
+退出码写的是 2。改成先落文件、再从 `$?` 取退出码，最后 cat。
+
+**这条也值得单独记**：`PIPESTATUS`、`[[ ]]`、`${var//x/y}` 这类 bash 专有语法，
+在 `script:` 块里全部不能用（action 用 `sh` 执行），而且失败方式很隐蔽——
+它不报「语法错」，它报 `Bad substitution` 然后继续往下跑，把真实的退出码和后续命令都带偏。
 
 ### 2.14.3 怎么判「workflow 绿」和「job 绿」
 

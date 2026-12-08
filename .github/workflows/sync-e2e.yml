@@ -110,38 +110,10 @@ jobs:
           emulator-options: >-
             -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
             -camera-back none -camera-front none
-          script: |
-            set -uo pipefail
-            chmod +x tools/sync-e2e.sh
-            started=$(date +%s)
-            # 脚本默认的 ADB 是 Windows 路径；CI 上走 PATH 里的 adb。
-            # 不用 set -e：要拿到退出码写进 summary，再决定这一步成不成。
-            #
-            # 不用 `... | tee log` + `${PIPESTATUS[0]}`：这个 action 用 /usr/bin/sh 跑 script，
-            # PIPESTATUS 是 bash 专有，Linux 上 /bin/sh 是 dash，会报
-            # `Bad substitution` 并把真实退出码变成 2（跑了 17 PASS / 4 FAIL，summary 却写 2）。
-            # 改成先落文件、再从 `$?` 取退出码，最后 cat 出来，两条通道都还在。
-            ADB=adb bash tools/sync-e2e.sh --device-a emulator-5554 > /tmp/e2e.log 2>&1
-            code=$?
-            cat /tmp/e2e.log
-            elapsed=$(( $(date +%s) - started ))
-
-            # 观察期要看的是「哪些场景在红、跑多久」，两样都写到 job summary，
-            # 两三周后拿这张表决定能不能改成阻断。
-            {
-              echo "## 同步端到端（观察期）"
-              echo ""
-              echo "| 项 | 值 |"
-              echo "| --- | --- |"
-              echo "| 退出码 | $code |"
-              echo "| 耗时 | ${elapsed}s |"
-              echo ""
-              echo "```"
-              grep -E '^(== |  PASS|  FAIL|  SKIP|  PASS [0-9])' /tmp/e2e.log || tail -20 /tmp/e2e.log
-              echo "```"
-            } >> "$GITHUB_STEP_SUMMARY"
-
-            exit "$code"
+          # 整段逻辑在 tools/ci-e2e-step.sh 里：这个 action 的 script 是逐行交给
+          # /usr/bin/sh 执行的，多行 `{ ... } >> file` 块会被拆开报语法错，
+          # 让 21 PASS / 0 FAIL 也判成失败。做成文件后一行调用，还能用 bash 语法。
+          script: bash tools/ci-e2e-step.sh
 
       - name: 失败时留下日志
         if: failure()
