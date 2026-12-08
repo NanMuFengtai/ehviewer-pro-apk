@@ -45,6 +45,9 @@ DO_INSTALL=1
 KEEP=0
 ONLY=""
 GID="900001"
+# seed 灌的书从这一段开始。S13 要查的就是这里的第一本——它必须是「确定存在且被同步推过」的，
+# 所以两者共用一个变量，别再各写一个数字（CI 上就是这么对不上、S13 恒 SKIP 的）。
+SEED_GID_BASE="990001"
 ROOT_DIR="ehviewer-pro"
 
 PASS_N=0
@@ -409,14 +412,14 @@ scenario_s13_local_consistency() {
     skip "S13 本机自洽" "还有 $conflicts 条未收口冲突，本地保留自己的值是预期的"
     return 0
   fi
-  harness_ok "$DEVICE_A" dumpGallery -e gid "$GID" >/dev/null
+  harness_ok "$DEVICE_A" dumpGallery -e gid "$SEED_GID_BASE" >/dev/null
   # testReadGallery 给的是「title|rating|pages|slot|favorited」这种复合值，只取第一段。
   lib="$(log_lines "$DEVICE_A" | grep 'GALLERY ' | tail -1 | sed 's/^.*value=//' | cut -d'|' -f1)"
-  harness_ok "$DEVICE_A" dumpSlot -e slot "gallery|eh:$GID" >/dev/null
+  harness_ok "$DEVICE_A" dumpSlot -e slot "gallery|eh:$SEED_GID_BASE" >/dev/null
   # dumpSlot 打的是 JSON 里的字符串，带双引号。
   last="$(log_lines "$DEVICE_A" | grep 'SLOT-LAST' | tail -1 | sed -n 's/.*title=//p' | tr -d '"')"
   if [ "$lib" = "NOT_FOUND" ] || [ -z "$lib" ]; then
-    skip "S13 库与末条 op 一致" "库里没有这本书（$lib）"
+    skip "S13 库与末条 op 一致" "库里没有 eh:$SEED_GID_BASE（$lib）——前置灌数据没生效？"
     return 0
   fi
   expect_eq "S13 库与末条 op 一致" "$lib" "$last"
@@ -463,7 +466,7 @@ if [ -n "$DEVICE_B" ]; then echo "  B=$DEV_B"; fi
 # 本地能过只因为那台设备碰巧有历史数据。灌 5 本确定存在的书（各带一条本地收藏）。
 if [ -z "$ONLY" ] || [[ "S01 首同步" == *"$ONLY"* ]]; then
   printf '\n== 前置 灌数据\n'
-  if harness_ok "$DEVICE_A" seedGalleries -e count 5 -e site eh -e gidBase 990001; then
+  if harness_ok "$DEVICE_A" seedGalleries -e count 5 -e site eh -e gidBase "$SEED_GID_BASE"; then
     log_lines "$DEVICE_A" | grep -E "SEED " | tail -1 | sed 's/^/  /'
   else
     printf '  灌数据失败，S01／S06 会跟着红\n'

@@ -123,7 +123,44 @@ OK (4 tests)
 - **`downloadArtistDao().deleteByGid(site, gid)` 名字带 `deleteByGid` 但实际按 `(site, gid)`**：
   历史命名，行为是对的，改名字要动调用点，先留着。
 
-## 七、给书虫的回复口径
+## 七、`FOREIGN KEY constraint failed` 到底指哪条外键
+
+`DOWNLOADS` 上有两条外键，**SQLite 对它们报的是同一句话**，所以光看报错分不出是哪条：
+
+| 外键 | 触发条件 | 报错 |
+| --- | --- | --- |
+| `LABEL → DOWNLOAD_LABELS(LABEL)` | 标签还没写进 `DOWNLOAD_LABELS` | `FOREIGN KEY constraint failed` |
+| `(SITE, GID) → GALLERIES(SITE, GID)` | 书不在 `GALLERIES` 里 | `FOREIGN KEY constraint failed`（同句） |
+
+用 v27 的真实 DDL 在内存 SQLite 里逐条试（`PRAGMA foreign_keys=ON`，注意 UNIQUE 索引是
+`indices` 里单独的 `createSql`，只执行 `createSql` 会得到一条误导性的
+`foreign key mismatch - "DOWNLOADS" referencing "DOWNLOAD_LABELS"`）：
+
+```
+[1] 两站同 gid 各插一条 DOWNLOADS（LABEL=NULL）    → OK，两行都在 [('eh',990001),('hitomi',990001)]
+[2] 同站同 gid 再插一次                            → UNIQUE constraint failed: DOWNLOADS.SITE, DOWNLOADS.GID
+[3] 标签不在 DOWNLOAD_LABELS 里                    → FOREIGN KEY constraint failed
+[4] 先把标签写进 DOWNLOAD_LABELS 再插同一行        → OK
+[5] 书不在 GALLERIES 里                            → FOREIGN KEY constraint failed
+```
+
+**结论**：
+- 主键确实是复合的（`[2]` 报的是 `UNIQUE ... SITE, GID`，`[1]` 两站同 gid 并存成功）；
+- 书虫那条 `FOREIGN KEY constraint failed` 是 **`LABEL` 外键**——他的 seed 给下载行写了
+  `标签A/标签B`，但没先把标签插进 `DOWNLOAD_LABELS`。他自己那个提交里也写了这句，
+  并且已经修好（`seedDownloads` 现在先 `addDownloadLabel` 再灌下载行）。
+
+**产品代码里补了一条诊断**（`EhDB.putDownloadInfo`）：写下载行失败时，先查标签在不在
+`DOWNLOAD_LABELS`，在就报「下载记录的标签「X」不在标签列表里（写下载行之前先建标签）」，
+否则报「所属画廊 (site:gid) 不在库中」。
+
+**为什么不自动补标签**：悄悄建一个没人点过的标签会污染用户的标签列表，而且真出问题时
+反而看不出是哪条数据坏了。写一句能定位的错，比猜着修好更有用。
+
+真实用户路径上这条外键很难踩到（正常下载流程里书和标签都已在库），主要出现在
+灌测试数据、导入他人数据库这类场景。
+
+## 八、给书虫的回复口径
 
 他 branch 上那次 `FOREIGN KEY constraint failed` 与他自己的判断一致：`LABEL` 外键，与主键无关。
 他担心的「两站同 gid 互相覆盖」在当前 schema 下不会发生，`SiteIsolationTest` 有实证。

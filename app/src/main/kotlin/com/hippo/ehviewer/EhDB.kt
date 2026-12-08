@@ -330,7 +330,24 @@ object EhDB {
 
     suspend fun putDownloadInfo(downloadInfo: DownloadInfo) {
         putGalleryInfo(downloadInfo.galleryInfo)
-        db.downloadsDao().upsert(downloadInfo.downloadInfo)
+        try {
+            db.downloadsDao().upsert(downloadInfo.downloadInfo)
+        } catch (e: Exception) {
+            // `DOWNLOADS` 有两条外键，但 SQLite 对两条报的是**同一句话**
+            // `FOREIGN KEY constraint failed`，看不出是哪条：
+            //   LABEL        → DOWNLOAD_LABELS  标签不在标签列表里
+            //   (SITE, GID)  → GALLERIES        书不在库里
+            // 书虫灌多站点 + 多标签数据时就踩在这里，第一反应怀疑成了主键。
+            // 只做诊断、不自动补标签：悄悄建一个没人点过的标签会污染标签列表，
+            // 而且真出问题时反而看不出是哪条数据坏了。给一句能定位的错更好。
+            val label = downloadInfo.label
+            val hint = if (!label.isNullOrEmpty() && getAllDownloadLabelList().none { it.label == label }) {
+                "下载记录的标签「$label」不在标签列表里（写下载行之前先建标签）"
+            } else {
+                "下载记录的所属画廊 (${downloadInfo.site}:${downloadInfo.gid}) 不在库中"
+            }
+            throw IllegalStateException("$hint。原始错误：${e.message}", e)
+        }
     }
 
     suspend fun importDownloadWithArtists(info: DownloadInfo) = db.importDownloadWithArtists(info)
