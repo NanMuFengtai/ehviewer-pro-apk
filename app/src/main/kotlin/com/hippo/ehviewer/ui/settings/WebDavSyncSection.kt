@@ -57,6 +57,7 @@ fun WebDavSyncSection(modifier: Modifier = Modifier) {
     var lastSyncAt by remember { mutableStateOf(0L) }
     var deviceId by remember { mutableStateOf("") }
     var conflicts by remember { mutableStateOf<List<SyncConflict>>(emptyList()) }
+    var showWizard by remember { mutableStateOf(false) }
 
     /** 正在处理的那条冲突（`实体|主键`）；非空时整列不可点，也用来显示「正在处理…」 */
     var handlingSlot by remember { mutableStateOf<String?>(null) }
@@ -139,6 +140,20 @@ fun WebDavSyncSection(modifier: Modifier = Modifier) {
             title = "WebDAV 同步",
             summary = "手动同步：收藏、画廊、阅读进度、历史（最近 ${Settings.webDavHistoryLimit.value} 条）",
         )
+        // 第一次配置的人不知道「根目录」「历史上限」该怎么填，也不知道地址该填网页还是端点。
+        // 向导只问必填的三样，跑完一次同步把 deviceId / maxSeq / 上次同步时间都初始化掉。
+        Preference(
+            title = "设置同步向导",
+            summary = "三步走完就能用：填地址 → 测试连接 → 首次同步",
+        ) { showWizard = true }
+        if (showWizard) {
+            SyncWizardDialog(
+                onDismiss = {
+                    showWizard = false
+                    reloadSummary()
+                },
+            )
+        }
 
         OutlinedTextField(
             value = url,
