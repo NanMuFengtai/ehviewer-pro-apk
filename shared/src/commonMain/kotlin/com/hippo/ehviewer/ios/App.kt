@@ -596,6 +596,27 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
         screen = Screen.Reader(Site.HITOMI, gid.hashCode().toLong(), "异常路径·$kind", pages, token = gid)
     }
 
+    // DSH_SMOKE_ROUTE=downloads-select / -export / -delete：下载页多选与批量操作的确定性入口。
+    // 列表里放 4 本：真实下载（4383139，已下完）+ 两话本 + 两本只登记、不落文件的假条目，
+    // 「全选」才有东西可选；假条目没有清单，导出会自己跳过，删除也只影响这几本。
+    LaunchedEffect(route) {
+        if (route !in setOf("downloads-select", "downloads-select-export", "downloads-select-delete")) {
+            return@LaunchedEffect
+        }
+        ensureSmokeDownload()
+        ensureTwoChapterFixture()
+        runCatching {
+            DownloadStore.register(Site.HITOMI, "999003", "选择夹具 A", "hitomi/999003-选择夹具A")
+            DownloadStore.setState(Site.HITOMI, "999003", DownloadState.NONE)
+            DownloadStore.setProgress(Site.HITOMI, "999003", 0, 12)
+            DownloadStore.register(Site.HITOMI, "999004", "选择夹具 B", "hitomi/999004-选择夹具B")
+            DownloadStore.setState(Site.HITOMI, "999004", DownloadState.NONE)
+            DownloadStore.setProgress(Site.HITOMI, "999004", 0, 12)
+        }.onFailure { IosLog.append("[smoke] downloads-select fixture failed: ${it.message}") }
+        IosLog.append("[smoke] downloads-select route=$route entries=${DownloadStore.all(Site.HITOMI).size}")
+        screen = Screen.Downloads(Site.HITOMI)
+    }
+
     // DSH_SMOKE_ROUTE=auto-next / -touch / -last / -off：读完自动进下一话的四条判据。
     // 夹具是两话各 3 页（`ensureTwoChapterFixture`），四条都停在第 3 页：
     //   auto-next        开 → 2.1 秒后切到下一话第 1 页
@@ -1510,6 +1531,17 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                 // 从下载页进详情：返回回下载页（和收藏页同一套 detailParent）
                 detailParent = s
                 screen = Screen.Detail(si, id, token, title)
+            },
+            // 冒烟：下载页多选的脚本入口（正式包恒 false/null）
+            smokeSelect = route in setOf(
+                "downloads-select",
+                "downloads-select-delete",
+                "downloads-select-export",
+            ),
+            smokeBatch = when (route) {
+                "downloads-select-delete" -> "delete"
+                "downloads-select-export" -> "export"
+                else -> null
             },
             modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
         )
