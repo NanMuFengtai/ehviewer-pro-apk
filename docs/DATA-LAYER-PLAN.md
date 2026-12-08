@@ -665,7 +665,7 @@ tools/sync-e2e.sh --no-install --only S12  # 包已装、只跑一个场景，�
 | S04 并发冲突 | 两台并行同步，`CONFLICT` 行里 winner 一致 |
 | S05 冲突收口 | B 上收口 → **再同步一次** → 冲突数 -1（`markResolved` 只写「已收口」表，`webDavConflicts` 要下次同步重算才过滤） |
 | S06 远端日志补传 | 删掉远端日志后同步 `restored=true` 且远端被补回 |
-| S07 日志压实 | SKIP：阈值 2000 ops，脚本造不出（由 `SyncLogCompactorTest` 覆盖） |
+| S07 日志压实 | `injectOps` 注入 2500 条 → 同步触发压实 → 条数下降、最新 seq 不丢、`.bak` 在、压实后再同步不推新 op |
 | S08 中断恢复 | 远端塞半份 JSONL，同步不崩、远端被修复 |
 | S09 设备管理 | `dumpDevices` 看到两台；删掉一台后少一台 |
 | S10 子路径 | 地址带 `/dav-sub` 时日志落在 `/dav-sub/ehviewer-pro/...` |
@@ -676,9 +676,9 @@ tools/sync-e2e.sh --no-install --only S12  # 包已装、只跑一个场景，�
 **怎么加场景**：写一个 `scenario_sXX_xxx()` 函数，内部用 `expect_eq` / `expect_true` / `do_sync`
 断言（失败会自动计数），然后把它加进 `SCENARIOS` 数组。函数返回非 0 就是 FAIL，不用自己计数。
 
-**单机（5558）**：`PASS 17 / FAIL 0 / SKIP 5`，exit 0。实跑 8 个场景。
-**双机（5558 + 5554）**：`PASS 22 / FAIL 0 / SKIP 2`，exit 0。实跑 11 个场景，
-只 SKIP S07（压实阈值 2000 ops，由 `SyncLogCompactorTest` 覆盖）和 S13（双机语义不成立）。
+**单机（5558）**：`PASS 22 / FAIL 0 / SKIP 4`，exit 0，实跑 9 个场景（S07 已从 SKIP 变 PASS）。
+**双机（5558 + 5554）**：`PASS 22 / FAIL 0 / SKIP 2`，exit 0，实跑 11 个场景
+（S13 双机语义不成立，其余都跑）。
 
 两条判据是这轮双机跑出来的、原先写错的：
 
@@ -689,6 +689,24 @@ tools/sync-e2e.sh --no-install --only S12  # 包已装、只跑一个场景，�
   「点了收口、数量没变」，很容易误判成 bug。
 - **S04 的 B 偶发 `Process crashed`**（并行跑时）：串行补一次再取 winner，设备不稳不算判定失败。
 
+### 2.14.1.1 压实场景（S07）和它顺出来的一处真问题
+
+压实阈值是 2000 条 / 4 MB / 7 天冷却，真机攒不到。`SyncHarnessTest.injectOps` 按
+`SyncOp` 的形状直接往同一份 `ops.jsonl` 写 N 条（和正常同步同一格式），
+`resetCompactClock` 把 7 天冷却清零，然后跑真实同步触发压实。
+
+**顺出来一个真问题**：`syncGalleryRows` 原来是「先试 `GalleryDao.list()`，抛了再兜底截断」。
+但 CursorWindow 的大小**不一定**是 2 MB——这台设备上 `SELECT *` 没抛，把那 6 行
+2.3 MB / 917 KB / 786 KB 的脏 `SIMPLE_TAGS` 原样读了出来，序列化进 op 和状态快照，
+**一次同步写出 22 MB 的 ops.jsonl**，PUT 直接 60 秒超时；连带 S06/S08/S10 一起红。
+
+所以改成**总是**走 `listForSync()`（`SIMPLE_TAGS` 截 8 KB）。「靠异常兜底」这一层
+本来就不可靠：不抛的时候它什么都不做。
+
+同一轮还修了测试服务的 `/__reset` 不读 body——带 `Content-Length` 的 POST 不读，
+keep-alive 上残留的 `{}` 会被当成下一个请求行，服务端直接 400 并挂掉。
+这和 2.13 那个「302 不读 body」是同一个坑，第二次了。
+
 ### 2.14.2 挂进 CI（观察期，不阻断）
 
 `.github/workflows/sync-e2e.yml`：只在 `core/data/**`、`app/**/sync/**`、`tools/sync-e2e.sh`、
@@ -697,6 +715,9 @@ tools/sync-e2e.sh --no-install --only S12  # 包已装、只跑一个场景，�
 
 `continue-on-error: true` —— **失败只报警不阻断合并**，跑两三周稳定后再改成阻断（码匠 2026-12-08 定的）。
 失败时把 `/tmp/e2e-*.log` 和测试服务日志传成 artifact，方便对着看是哪一条断言红。
+
+每次跑都会把**退出码、耗时、各场景 PASS/FAIL** 写进 job summary（`$GITHUB_STEP_SUMMARY`）——
+观察期要拿的就是这张表，两三周后用它决定能不能改成阻断。
 
 ### 2.14.1 这个脚本抓到的两个真 bug
 

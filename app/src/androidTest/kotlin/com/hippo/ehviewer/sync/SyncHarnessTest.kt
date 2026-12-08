@@ -5,10 +5,14 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ehviewer.core.sync.SyncConflict
 import com.ehviewer.core.sync.SyncDeviceList
+import com.ehviewer.core.sync.SyncOp
 import com.ehviewer.core.sync.SyncOpOrder
+import com.ehviewer.core.sync.SyncOpType
 import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.Settings
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -135,6 +139,51 @@ class SyncHarnessTest {
             "LOG device=${deviceId()} ops=${ops.size} maxSeq=${ops.maxOfOrNull { it.seq } ?: 0L} " +
                 "maxDev=${ops.maxByOrNull { it.seq }?.dev}",
         )
+    }
+
+    /**
+     * 往本机日志里注入 N 条 op，把条数顶到压实阈值以上。
+     *
+     * 压实触发条件是 2000 条 / 4 MB，真机上要攒很久。这里按 [SyncOp] 的形状直接写进
+     * 同一份文件——和正常同步写的是同一个格式，所以后面跑 syncOnce 走的是真实压实路径，
+     * 不是在测一个替身。
+     *
+     * `-e count 2500 -e slots 30`
+     */
+    @Test
+    fun injectOps() = runBlocking<Unit> {
+        val count = argValue("count")?.toIntOrNull() ?: 2500
+        val slots = argValue("slots")?.toIntOrNull() ?: 30
+        val deviceId = deviceId()
+        val store = FileSyncLogStore()
+        val existing = store.loadOps(deviceId)
+        var seq = existing.maxOfOrNull { it.seq } ?: 0L
+        val now = System.currentTimeMillis()
+        val added = buildList {
+            repeat(count) { i ->
+                seq += 1
+                add(
+                    SyncOp(
+                        seq = seq,
+                        dev = deviceId,
+                        ts = now,
+                        e = "gallery",
+                        k = "eh:${100000 + i % slots}",
+                        op = SyncOpType.SET,
+                        d = buildJsonObject { put("title", "注入$i") },
+                    ),
+                )
+            }
+        }
+        store.saveOps(deviceId, existing + added)
+        Log.i(tag, "INJECT added=$count total=${existing.size + added.size} maxSeq=$seq slots=$slots")
+    }
+
+    /** 把压实冷却清零，让下一次同步真的会压（否则 7 天内直接跳过）。 */
+    @Test
+    fun resetCompactClock() = runBlocking<Unit> {
+        Settings.withMutableSnapshot { it[Settings.webDavLastCompactAt] = 0L }
+        Log.i(tag, "COMPACT-CLOCK reset")
     }
 
     /** 设置页此刻会给用户看的冲突列表（slot + winner）。两台比对这一行。 */

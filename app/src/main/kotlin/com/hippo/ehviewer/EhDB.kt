@@ -479,16 +479,16 @@ object EhDB {
     // ---------- WebDAV 同步用：按站点隔离的批量读写 ----------
     // 只给 sync 包用：它需要「整表快照」和「按 (site, gid) 精确写回」，不是给 UI 用的通用接口。
 
-    suspend fun syncGalleryRows(): List<GalleryEntity> = runCatching { db.galleryDao().list() }
-        .getOrElse { cause ->
-            // 一行超过 CursorWindow（2 MB）会让整表读取抛 SQLiteBlobTooBigException。
-            // 正常标签几 KB，超到这个量级的 SIMPLE_TAGS 一定是脏数据；截断读出来，
-            // 至少让同步能继续，别为一行坏数据让整个同步崩死。
-            logcat(TAG) {
-                "syncGalleryRows 整表读取失败（${cause.javaClass.simpleName}），改用截断 SIMPLE_TAGS 的查询"
-            }
-            db.galleryDao().listForSync()
-        }
+    /**
+     * 同步用的整表快照。
+     *
+     * **总是**走 [GalleryDao.listForSync]，不再「先试 `list()`、抛了再兜底」：
+     * 这里的 CursorWindow 不一定是 2 MB（设备的 SQLite 配置不同），一行 2.3 MB 的
+     * `SIMPLE_TAGS` 有时不抛异常，而是原样读出来——于是那几 MB 会被序列化进 op 和
+     * 状态快照，一次同步就能写出 20 MB 的 ops.jsonl，PUT 直接 60 秒超时。
+     * 截断 8 KB 对正常标签（几百字节）无损，对脏数据是止损。
+     */
+    suspend fun syncGalleryRows(): List<GalleryEntity> = db.galleryDao().listForSync()
 
     suspend fun syncFavoriteRows() = db.localFavoritesDao().list()
 
