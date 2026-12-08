@@ -210,6 +210,7 @@
     <string name="scene_download_title">下载 - %s</string>
     <string name="no_download_info">这里是下载项目</string>
     <string name="download_state_none">未启动</string>
+    <string name="download_state_paused">已暂停</string>
     <string name="download_state_wait">等待中</string>
     <string name="download_state_downloading">下载中</string>
     <string name="download_state_downloaded">已下载</string>

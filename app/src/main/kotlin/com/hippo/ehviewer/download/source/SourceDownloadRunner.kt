@@ -14,6 +14,7 @@ import com.ehviewer.core.download.extension
 import com.ehviewer.core.download.extensionFromUrl
 import com.ehviewer.core.download.normalizeExtension
 import com.ehviewer.core.download.pendingPages
+import com.ehviewer.core.download.resumeProgress
 import com.ehviewer.core.files.delete
 import com.ehviewer.core.files.exists
 import com.ehviewer.core.files.list
@@ -107,7 +108,9 @@ class SourceDownloadRunner(
         root.mkdirs()
 
         var plan = downloader.plan(galleryId, null)
-        if (plan.chapters.isEmpty() || plan.totalPages == 0) {
+        // 页数为 0 = 真的没有页可下（不是「已经下完」：整本下完时 totalPages 仍大于 0，
+        // chapters 为空但 bookDonePages 是整本页数，走下面正常结算）
+        if (plan.totalPages == 0) {
             AppLog.w(TAG, "no pages for ${info.site}:$galleryId")
             listener.onFinish(0, 0, 0, failed = true)
             return
@@ -116,36 +119,41 @@ class SourceDownloadRunner(
         listener.onGetPages(total)
         writeManifests(root, plan)
 
-        var finished = 0
         var downloaded = 0L
         var failed = false
 
-        // 断点：各话目录里已有的页直接算完成，并把已下的字节先记进进度
+        // 断点：各话目录里已有的页直接算完成，并把已下的字节先记进进度。
+        // 进度按「整本」算：计划里可能只剩没下完的那几话，已完成的话由 bookDonePages 补上。
         var existing = scanExisting(root, plan)
-        existing.forEach { (index, size) ->
-            finished++
+        var finished = resumeProgress(plan.planPages, plan.bookDonePages, plan.totalPages, existing.keys).finished
+        var shown = plan.bookDonePages
+        existing.entries.sortedBy { it.key }.forEach { (index, size) ->
+            shown++
             downloaded += size
-            listener.onPageSuccess(index, finished, downloaded.toInt(), total)
+            // 显示页号加偏移：计划内第 0 页在整本里是第 bookDonePages 页
+            listener.onPageSuccess(plan.bookDonePages + index, shown, downloaded.toInt(), total)
         }
 
         var refreshes = 0
         while (true) {
-            val todo = pendingPages(total, existing.keys)
+            // 待下页用**计划内**页号：计划可能只含剩下那几话，用整本页号会定位不到
+            val todo = pendingPages(plan.planPages, existing.keys)
             if (todo.isEmpty()) break
             val failedNow = mutableListOf<Int>()
-            todo.forEach { globalIndex ->
+            todo.forEach { planIndex ->
                 coroutineContext.ensureActive()
-                val located = ChapterLayout.locate(plan, globalIndex) ?: return@forEach
+                val located = ChapterLayout.locate(plan, planIndex) ?: return@forEach
                 val (chapterIndex, localIndex) = located
                 val chapter = plan.chapters[chapterIndex]
                 val page = chapter.pages[localIndex]
                 val dir = chapterDir(root, plan, chapterIndex)
-                val ok = downloadPage(dir, localIndex, page, globalIndex, total) { size ->
+                val displayIndex = plan.bookDonePages + planIndex
+                val ok = downloadPage(dir, localIndex, page, displayIndex, total) { size ->
                     finished++
                     downloaded += size
-                    listener.onPageSuccess(globalIndex, finished, downloaded.toInt(), total)
+                    listener.onPageSuccess(displayIndex, finished, downloaded.toInt(), total)
                 }
-                if (!ok) failedNow += globalIndex
+                if (!ok) failedNow += planIndex
             }
             if (failedNow.isEmpty()) break
             if (refreshes >= PLAN_REFRESH) {
@@ -156,17 +164,18 @@ class SourceDownloadRunner(
             refreshes++
             AppLog.i(TAG, "refetch plan for ${info.site}:$galleryId after ${failedNow.size} failures")
             val fresh = runCatching { downloader.plan(galleryId, null) }.getOrNull()
-            if (fresh != null && fresh.chapters.isNotEmpty()) {
+            // 重拉的计划也可能「已经全下完」（chapters 为空但整本页数还在），那种要照常结算
+            if (fresh != null && fresh.totalPages > 0) {
                 plan = fresh
                 total = plan.totalPages
                 listener.onGetPages(total)
                 writeManifests(root, plan)
                 existing = scanExisting(root, plan)
-                finished = existing.size
+                finished = resumeProgress(plan.planPages, plan.bookDonePages, plan.totalPages, existing.keys).finished
             }
         }
 
-        val allDone = pendingPages(total, scanExisting(root, plan).keys).isEmpty()
+        val allDone = pendingPages(plan.planPages, scanExisting(root, plan).keys).isEmpty()
         // 全下完：清单里补上每页字节数（下载前那一次写的时候文件还不全）
         if (allDone) writeManifests(root, plan)
         if (allDone && Settings.saveAsCbz.value) {

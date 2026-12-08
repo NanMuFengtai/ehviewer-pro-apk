@@ -27,12 +27,31 @@ data class DownloadPage(
  *
  * 单话源（hitomi、绅士漫画、E 站）返回一个 `id = null` 的 [ChapterPlan]；
  * 多话源（picacg）按阅读顺序返回多话，runner 依次下、每话落一个子目录。
+ *
+ * [chapters] 只放**本次真的要去取**的话：多话本续传时，已经整话下完的话不会出现在这里
+ * （取页计划由源自己剔除）。所以进度不能只看 [chapters] 求和，否则「两话下完一话再继续」
+ * 的分母会从 24 变 12——用 [bookTotalPages] / [bookDonePages] 把整本口径补回来。
  */
 data class DownloadPlan(
     val chapters: List<ChapterPlan>,
+    /**
+     * 整本页数（含 [chapters] 之外、已经下完的话）。0 表示「就是各话之和」。
+     *
+     * 进度的分母用它：暂停后继续只下剩下的话，分母仍然是整本，进度不会突然从 18/24 变成 6/12。
+     */
+    val bookTotalPages: Int = 0,
+    /**
+     * [chapters] 之外、盘上已经下完的页数（续传起点）。
+     *
+     * 用作显示页号的偏移：计划内第 0 页在整本里其实是第 [bookDonePages] 页。
+     */
+    val bookDonePages: Int = 0,
 ) {
-    /** 整本的页数（各话之和），进度的分母用它。 */
-    val totalPages: Int get() = chapters.sumOf { it.pages.size }
+    /** 整本页数：优先用源给的整本口径，没给就按各话求和。 */
+    val totalPages: Int get() = if (bookTotalPages > 0) bookTotalPages else chapters.sumOf { it.pages.size }
+
+    /** 本次计划里要下的页数（分话时只是剩下那几话）。 */
+    val planPages: Int get() = chapters.sumOf { it.pages.size }
 }
 
 /**
