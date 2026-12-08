@@ -85,6 +85,19 @@ jobs:
       - name: 构建 debug 与 androidTest 包
         run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --console=plain --no-daemon
 
+      # ubuntu-latest 的 /dev/kvm 默认只有 root 能开，emulator-runner 探测到不可用就把
+      # 硬加速关掉（-accel off），而新版 emulator 直接拒绝启动：
+      #   ERROR | Software CPU emulation (-accel off) is not supported.
+      # 结果模拟器 600 秒起不来（Timeout waiting for emulator to boot），同步回归一步没跑。
+      # 必须先把这个 udev 规则装上，再显式 disable-linux-hw-accel: false。
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+
       - name: 起模拟器跑端到端
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -93,6 +106,8 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
+          disable-linux-hw-accel: false
+          emulator-boot-timeout: 900
           emulator-options: >-
             -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
             -camera-back none -camera-front none
