@@ -121,6 +121,8 @@ class SourceDownloadRunner(
 
         var downloaded = 0L
         var failed = false
+        // 已经为「直链过期」刷新过页表的话（同一话只刷一次，别每页都打一次详情）
+        val refreshedChapters = mutableSetOf<Int>()
 
         // 断点：各话目录里已有的页直接算完成，并把已下的字节先记进进度。
         // 进度按「整本」算：计划里可能只剩没下完的那几话，已完成的话由 bookDonePages 补上。
@@ -145,19 +147,53 @@ class SourceDownloadRunner(
                 val located = ChapterLayout.locate(plan, planIndex) ?: return@forEach
                 val (chapterIndex, localIndex) = located
                 val chapter = plan.chapters[chapterIndex]
-                val page = chapter.pages[localIndex]
                 val dir = chapterDir(root, plan, chapterIndex)
                 val displayIndex = plan.bookDonePages + planIndex
-                val ok = downloadPage(dir, localIndex, page, displayIndex, total) { size ->
+                val onPageDone: (Long) -> Unit = { size ->
                     finished++
                     downloaded += size
                     listener.onPageSuccess(displayIndex, finished, downloaded.toInt(), total)
                 }
-                if (!ok) failedNow += planIndex
+                var failure = downloadPage(dir, localIndex, chapter.pages[localIndex], displayIndex, total, onPageDone)
+                if (failure != null) {
+                    // 直链过期（401/403）：回详情**只刷新这一话**的页表，再重试这一页一次。
+                    // 不整本重拉：一本要下几分钟，令牌几乎必然过期，整本重拉的代价太大。
+                    failure = retryExpiredPage(
+                        failure = failure,
+                        alreadyRefreshed = chapterIndex in refreshedChapters,
+                        isExpired = downloader::isExpiredLink,
+                        refresh = {
+                            val fresh = runCatching { downloader.refreshChapter(galleryId, chapter.id) }.getOrNull()
+                            if (fresh != null && localIndex in fresh.indices) {
+                                refreshedChapters += chapterIndex
+                                plan = plan.copy(
+                                    chapters = plan.chapters.toMutableList().also { it[chapterIndex] = chapter.copy(pages = fresh) },
+                                )
+                                AppLog.i(TAG, "chapter ${chapter.id} link expired, refreshed ${fresh.size} pages")
+                                true
+                            } else {
+                                false
+                            }
+                        },
+                        retry = {
+                            if (plan.chapters[chapterIndex].pages.size != chapter.pages.size) {
+                                // 页数变了：分母跟着改，清单也重写，别让续传对不上
+                                total = plan.totalPages
+                                listener.onGetPages(total)
+                                writeManifests(root, plan)
+                            }
+                            downloadPage(dir, localIndex, plan.chapters[chapterIndex].pages[localIndex], displayIndex, total, onPageDone)
+                        },
+                    ).let { ok -> if (ok) null else failure }
+                }
+                if (failure != null) {
+                    listener.onPageFailure(displayIndex, failure.message, 0, 0, total)
+                    failedNow += planIndex
+                }
             }
             if (failedNow.isEmpty()) break
-            if (refreshes >= PLAN_REFRESH) {
-                // 计划也重拉过了，还是失败：按失败收尾，已下的页留着给下次续
+            // 1-2 页失败按「这几页失败」结算（已下的留着下次续）；连续多页失败或整轮全挂才整本重拉
+            if (refreshes >= PLAN_REFRESH || !shouldRefetchPlan(failedNow.size, todo.size)) {
                 failed = true
                 break
             }
@@ -258,12 +294,12 @@ class SourceDownloadRunner(
         globalIndex: Int,
         total: Int,
         onDone: (Long) -> Unit,
-    ): Boolean {
+    ): Throwable? {
         dir.mkdirs()
         val target = dir / perFilename(localIndex, page.extension())
         if (target.exists()) {
             onDone(target.metadataOrNull()?.size ?: 0L)
-            return true
+            return null
         }
         val startedAt = NetStats.begin()
         NetStats.request(kind, page.url)
@@ -274,7 +310,7 @@ class SourceDownloadRunner(
                 }
                 NetStats.success(kind, page.url, size, startedAt)
                 onDone(size)
-                return true
+                return null
             } catch (e: CancellationException) {
                 NetStats.interrupted(kind, page.url, startedAt)
                 target.delete()
@@ -284,13 +320,13 @@ class SourceDownloadRunner(
                 AppLog.w(TAG, "page ${globalIndex + 1}/$total attempt ${attempt + 1} failed: ${e.message}")
                 if (last) {
                     NetStats.failure(kind, page.url, e.message ?: e.javaClass.simpleName, startedAt)
-                    listener.onPageFailure(globalIndex, e.message, 0, 0, total)
-                    return false
+                    // 失败回调交给调用方：它可能先换新直链再试一次，先报失败会闪一下
+                    return e
                 }
                 delay(500L * (attempt + 1))
             }
         }
-        return false
+        return null
     }
 
     /** 全局页号 → 字节数；各话目录分别扫，页号加上该话的起始偏移。 */

@@ -9,6 +9,7 @@ import com.ehviewer.core.source.SourceSession
 import com.ehviewer.core.source.picacg.PicacgFake
 import com.ehviewer.core.source.picacg.PicacgId
 import com.ehviewer.core.source.picacg.PicacgSource
+import com.hippo.ehviewer.download.source.DownloadHttpException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -175,6 +176,32 @@ class PicacgDownloaderTest {
 
         val full = downloader.loadPlan(galleryId)
         assertEquals(listOf(2), full.skipped.map { it.order })
+    }
+
+    @Test
+    fun expiredLinkClassificationReusesReaderPolicy() {
+        // 判据只有一份：阅读器那条链路的 isTokenExpired 只认 401/403，
+        // 下载这边复用它，不另写一套（否则两边会岔成「阅读器能自愈、下载不能」）
+        val downloader = PicacgDownloader { source(FakeHttp()) }
+        assertTrue(downloader.isExpiredLink(DownloadHttpException(401, "https://img.example/p1.jpg")))
+        assertTrue(downloader.isExpiredLink(DownloadHttpException(403, "https://img.example/p1.jpg")))
+        assertFalse(downloader.isExpiredLink(DownloadHttpException(500, "https://img.example/p1.jpg")))
+        assertFalse(downloader.isExpiredLink(java.io.IOException("timeout")))
+    }
+
+    @Test
+    fun refreshChapterReturnsThatChaptersPages() = runBlocking {
+        // 过期时只重取这一话，不是整本
+        val downloader = PicacgDownloader { source(FakeHttp()) }
+        val pages = downloader.refreshChapter(galleryId, "1")
+        assertEquals(12, pages?.size)
+        assertTrue(pages!!.all { it.url.isNotBlank() })
+
+        // 不存在的页表拿不到：返回 null，让 runner 把这一页算失败
+        val bad = PicacgDownloader(
+            source = { source(FakeHttp(fail = { path -> if (path.contains("/order/2/pages")) "boom" else null })) },
+        )
+        assertEquals(null, bad.refreshChapter(galleryId, "2"))
     }
 
     @Test
