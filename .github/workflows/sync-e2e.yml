@@ -129,18 +129,9 @@ jobs:
 
             # 观察期要看的是「哪些场景在红、跑多久」，两样都写到 job summary，
             # 两三周后拿这张表决定能不能改成阻断。
-            {
-              echo "## 同步端到端（观察期）"
-              echo ""
-              echo "| 项 | 值 |"
-              echo "| --- | --- |"
-              echo "| 退出码 | $code |"
-              echo "| 耗时 | ${elapsed}s |"
-              echo ""
-              echo "```"
-              grep -E '^(== |  PASS|  FAIL|  SKIP|  PASS [0-9])' /tmp/e2e.log || tail -20 /tmp/e2e.log
-              echo "```"
-            } >> "$GITHUB_STEP_SUMMARY"
+            # 必须写成**单行**：runner 对 script 是逐行 sh -c 执行，多行 `{ … }` 块
+            # 会被拆散，报 `Syntax error: end of file unexpected (expecting "}")`。
+            printf '%s\n' "## 同步端到端（观察期）" "" "| 项 | 值 |" "| --- | --- |" "| 退出码 | $code |" "| 耗时 | ${elapsed}s |" "" '```' "$(grep -E '^(== |  PASS|  FAIL|  SKIP|  PASS [0-9])' /tmp/e2e.log || tail -20 /tmp/e2e.log)" '```' >> "$GITHUB_STEP_SUMMARY"
 
             exit "$code"
 
