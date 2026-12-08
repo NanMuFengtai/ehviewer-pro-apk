@@ -16,6 +16,7 @@ object ReaderPrefs {
     private const val KEY_AUTO_PAGE = "reader.autoPage"
     private const val KEY_AUTO_INTERVAL = "reader.autoPageInterval"
     private const val KEY_AUTO_LOOP = "reader.autoPageLoop"
+    private const val KEY_AUTO_NEXT_CHAPTER = "reader.autoNextChapter"
     private const val KEY_BRIGHTNESS = "reader.brightness"
     private const val KEY_BRIGHTNESS_VALUE = "reader.brightnessValue"
     private const val KEY_TAP_PRESET = "reader.tapPreset"
@@ -61,6 +62,16 @@ object ReaderPrefs {
     var autoPageLoop: Boolean
         get() = bool(KEY_AUTO_LOOP)
         set(value) = Prefs.putString(KEY_AUTO_LOOP, if (value) "1" else "0")
+
+    /**
+     * 读完自动进下一话（默认**关**，和 Android 的 `reader_auto_next_chapter` 同缺省）。
+     *
+     * 语义：多话本停在末屏两秒 → 自动载入下一话第 1 页；中途碰一下屏幕就不跳。
+     * 判据在 core 的 `AutoNextChapter`（两端共用），这里只管存。
+     */
+    var autoNextChapter: Boolean
+        get() = bool(KEY_AUTO_NEXT_CHAPTER)
+        set(value) = Prefs.putString(KEY_AUTO_NEXT_CHAPTER, if (value) "1" else "0")
 
     /** 自定义亮度开关。 */
     var brightness: Boolean

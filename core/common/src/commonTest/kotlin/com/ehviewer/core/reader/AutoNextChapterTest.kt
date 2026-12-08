@@ -1,17 +1,21 @@
-package com.hippo.ehviewer.ui.reader
+package com.ehviewer.core.reader
 
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
- * 「读完自动进下一话」的倒计时状态机。
+ * 「读完自动进下一话」的倒计时状态机（两端共用这一份）。
  *
  * 这组测试的价值不在覆盖率，而在**以后别再靠 `input tap` 判这条功能**：
  * 质检连着两轮拿不到干净结论（点三下左缘，2 秒后自动跳走，分不清是点了还是跳了），
  * 所以把判据全压到这里——状态机说得清「为什么没跳」，设备上只要读日志。
+ *
+ * 2026-12-08 从 app 模块整体搬进 core：iOS 阅读器也要这套判据，不许再写第二份。
+ * Android 那个 `shouldAutoAdvanceChapter` 的一致性那条留在 app 侧（`AutoNextChapterConsistencyTest`），
+ * 因为那个函数是 app 独有的旧判据。
  */
 class AutoNextChapterTest {
     private val idle = AutoNextChapterState()
@@ -120,33 +124,13 @@ class AutoNextChapterTest {
     }
 
     @Test
-    fun `与 shouldAutoAdvanceChapter 结论一致`() {
-        // 两处判据是同一套语义，改一个忘了另一个的代价是「浮层出现但永远不跳」
-        val cases = listOf(
-            listOf(true, false, true, true, false),
-            listOf(true, true, true, true, false),
-            listOf(true, false, false, true, false),
-            listOf(false, false, true, true, false),
-            listOf(true, false, true, false, false),
-            listOf(true, false, true, true, true),
-        )
-        cases.forEach { (enabled, webtoon, hasNext, atEnd, appBar) ->
-            val state = evaluate(
-                enabled = enabled,
-                webtoon = webtoon,
-                hasNextChapter = hasNext,
-                atEnd = atEnd,
-                appBarVisible = appBar,
-            )
-            val legacy = !appBar && shouldAutoAdvanceChapter(
-                enabled = enabled,
-                webtoon = webtoon,
-                hasNextChapter = hasNext,
-                currentPage = if (atEnd) 2 else 1,
-                pageCount = 3,
-                twoPage = null,
-            )
-            assertEquals("参数=$enabled/$webtoon/$hasNext/$atEnd/$appBar", legacy, state.running)
-        }
+    fun `浮层秒数跟着档位走`() {
+        // iOS 的「下一話 · N」浮层直接读 displaySecond；没在倒计时必须是 null（别显示 0）
+        var state = evaluate()
+        assertEquals(AUTO_NEXT_CHAPTER_STEP_COUNT, state.displaySecond)
+        state = autoNextChapterTick(state)
+        assertEquals(AUTO_NEXT_CHAPTER_STEP_COUNT - 1, state.displaySecond)
+        state = autoNextChapterTick(autoNextChapterTick(state))
+        assertNull(state.displaySecond)
     }
 }

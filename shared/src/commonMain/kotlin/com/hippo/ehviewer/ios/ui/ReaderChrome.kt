@@ -161,6 +161,9 @@ fun ReaderSettingsDialog(
     /** 双页时第 1 页单独一屏（和 Android 的 `twoPageCoverAlone` 同一个语义）。 */
     coverAlone: Boolean,
     onCoverAlone: (Boolean) -> Unit,
+    /** 读完自动进下一话（和 Android 的 `autoNextChapter` 同一个语义，缺省关）。 */
+    autoNextChapter: Boolean,
+    onAutoNextChapter: (Boolean) -> Unit,
     autoPage: Boolean,
     onAutoPage: (Boolean) -> Unit,
     autoInterval: Int,
@@ -192,6 +195,7 @@ fun ReaderSettingsDialog(
                     SwitchRow("双页反向（从右往左）", twoPageReversed, onToggle = onTwoPageReversed)
                     SwitchRow("封面独占（第 1 页单独一屏）", coverAlone, onToggle = onCoverAlone)
                 }
+                SwitchRow("读完自动进入下一话（末屏等 2 秒）", autoNextChapter, onToggle = onAutoNextChapter)
                 SwitchRow("自动翻页", autoPage, onToggle = onAutoPage)
                 if (autoPage) {
                     Text(

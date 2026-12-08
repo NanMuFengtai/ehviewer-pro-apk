@@ -294,6 +294,28 @@ jobs:
           glue_shoot reader-glue-off reader-glue-off
           glue_shoot reader-glue reader-glue
           glue_shoot reader-glue-fallback reader-glue-fallback
+
+          # 读完自动进下一话：四条判据，判据看 [auto-next] 日志行 + 截图页码
+          #   正常触发（切到第 2 话第 1 页）/ 碰屏取消 / 最后一话不跳 / 开关关不跳
+          #
+          # auto-next 这条要连拍：倒计时窗口只有 2.1 秒，「等 45 秒再截」必然错过浮层。
+          # 每 0.6 秒一张，打满 6 秒；最后那张是切完话的稳定态（第 2 话第 1 页）。
+          echo "--- launch route=auto-next (burst) ---"
+          xcrun simctl terminate "$UDID" moe.tarsin.ehviewer 2>/dev/null || true
+          sleep 1
+          AN_PID=$(launch_route auto-next)
+          echo "pid=$AN_PID"
+          for i in 1 2 3 4 5 6 7 8 9 10; do
+            sleep 0.6
+            xcrun simctl io "$UDID" screenshot "artifacts/auto-next-burst-$i.png" || true
+          done
+          sleep 6
+          xcrun simctl io "$UDID" screenshot "artifacts/auto-next-fired.png" || true
+          echo "shot auto-next-fired $(stat -f%z artifacts/auto-next-fired.png 2>/dev/null || echo 0) bytes"
+          report_alive auto-next "$AN_PID"
+          shoot auto-next-touch auto-next-touch 45
+          shoot auto-next-last auto-next-last 45
+          shoot auto-next-off auto-next-off 45
           zoom_seq reader-zoom-2page reader-zoom-2page-in 5 reader-zoom-2page-reset
           zoom_seq reader-zoom-vertical reader-zoom-vertical-in 5 reader-zoom-vertical-scroll
 

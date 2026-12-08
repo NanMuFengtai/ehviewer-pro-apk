@@ -83,8 +83,14 @@ import arrow.core.raise.ensure
 import arrow.core.right
 import com.ehviewer.core.i18n.R
 import com.ehviewer.core.model.BaseGalleryInfo
+import com.ehviewer.core.reader.AUTO_NEXT_CHAPTER_STEP_MS
+import com.ehviewer.core.reader.AutoNextCancelReason
+import com.ehviewer.core.reader.AutoNextChapterState
 import com.ehviewer.core.reader.AutoPageController
 import com.ehviewer.core.reader.TwoPagePager
+import com.ehviewer.core.reader.autoNextChapterCancel
+import com.ehviewer.core.reader.autoNextChapterEvaluate
+import com.ehviewer.core.reader.autoNextChapterTick
 import com.ehviewer.core.ui.util.Await
 import com.ehviewer.core.ui.util.asyncInVM
 import com.ehviewer.core.ui.util.rememberSystemUiController
