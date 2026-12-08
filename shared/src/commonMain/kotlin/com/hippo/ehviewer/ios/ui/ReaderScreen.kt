@@ -367,7 +367,10 @@ fun ReaderScreen(
         val before = coverAlone
         val pageBefore = shownPage
         applyCoverAlone(!before)
-        IosLog.append("[cover] smoke toggle coverAlone $before -> $coverAlone page=$pageBefore")
+        // 等一帧让 SideEffect 刷新派生值，把**切换后**的 screenCount / screen0Pages 记下来：
+        // 判据是 1 → 2（第一屏页数），不用只看截图
+        delay(800)
+        IosLog.append("[cover] smoke toggle coverAlone $before -> $coverAlone page=$pageBefore | ${liveState.value}")
     }
 
 

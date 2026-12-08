@@ -14,7 +14,7 @@
 | 双页 | `ui/TwoPageReader.kt` + core 的 `TwoPagePager` | pager 单位换成「屏」；封面单独、末屏单张；进度存逻辑页号（`screenToFirstPage` / `pageToScreen` 换算） |
 | 自动翻页 | core 的 `AutoPageController` + `ui/ReaderScreen.kt` | `playing` 是普通 var，UI 自己持 Compose state；手动翻页立即暂停、不自动恢复（和 Android 一致）；纵向模式禁用并提示 |
 | 点按区域 | `ui/TapZone.kt` | 归一化坐标 → `PREV/NEXT/MENU/NONE` 纯函数，5 个预设（自动/L 形/Kindlish/边缘/左右/关闭）对齐 Android |
-| 设置项 | `ui/ReaderPrefs.kt` | 横向、双页、自动翻页（开关/间隔/循环）、亮度、点按预设；沿用了原有的 `reader.horizontal` 键 |
+| 设置项 | `ui/ReaderPrefs.kt` | 横向、双页、双页反向、封面独占（`reader.twoPageCoverAlone`，缺省 true）、自动翻页（开关/间隔/循环）、亮度、点按预设/反转；沿用了原有的 `reader.horizontal` 键 |
 
 **决策 A/B 的答案**（码匠 2026-12-06 拍板）：两个类都挪到 `core/common` 的 `com.ehviewer.core.reader`，
 `AutoPageController.playing` 改成普通 `var`，Android/iOS 各自持 Compose state。已合入 main 的 `cd55664`。

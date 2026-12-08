@@ -114,9 +114,62 @@ iOS 是同一个 Composable 里换表，所以必须自己做这一步对齐。*
 
 ---
 
-## 4. 实拍与冒烟（待回填）
+## 4. 实拍与冒烟
 
-> 本节在 CI 跑完后回填：run id、`ALIVE/GONE` 计数、`[cover]` 日志、两张截图。
+- 冒烟 [run 47986792182](https://github.com/NanMuFengtai/ehviewer-pro-apk/actions/runs/47986792182)：**SUCCESS，73 分钟**，
+  **`ALIVE=73 / GONE=0`**（原来 71 条，本轮 +2：`reader-cover-live`、`multi-chapter-2page-nocover`）。
+- 编译门禁 `47985085210` / `47985270184`：**success**（shared/core 改动都过了一次 iOS framework 编译）。
+
+### 4.1 同一进程里切开关：第一屏 1 页 → 2 页
+
+路由 `reader-cover-live`：6 页本、双页、从第 1 页开始，第 12 秒切一次开关；
+工作流在第 7 秒和第 22 秒各截一张，**中间没有重启 App**。
+
+```
+[smoke] cover route=reader-cover-live pages=6 start=0 coverAlone=true
+[cover] smoke toggle coverAlone true -> false page=0
+[cover] realign page=0 -> screen=0 coverAlone=false
+```
+
+![开（默认）：1/6，封面单独一屏，整屏宽](D:/dev/EhViewerPro-ios/out/cover/reader-cover-on.png)
+![切开关后同一进程：仍是 1/6，但第一屏变成两页并排](D:/dev/EhViewerPro-ios/out/cover/reader-cover-off.png)
+
+两张图底部页码都是 `1/6`、状态栏时间都是同一分钟：**位置没跳、进程没换**，
+只是分屏规则变了。`realign page=0 -> screen=0` 就是 §2.1 那一步在生效的证据——
+用户停在第 1 页，换成两页一屏之后仍然停在第 1 页。
+
+### 4.2 末屏「下一話」：开/关两种配置都要出现
+
+测试夹具是 3 页的一话（`multi-chapter` 那条拆出来的第 1 話），两种配置的末屏都不一样：
+
+| 配置 | 屏数 | 末屏 | 实拍 |
+| --- | --- | --- | --- |
+| 封面独占 **开**（`multi-chapter-2page`） | 2 屏（`[0]` / `[1,2]`） | 第 2、3 页并排 | 下图左，`2/3` + 「下一話」 |
+| 封面独占 **关**（`multi-chapter-2page-nocover`） | 2 屏（`[0,1]` / `[2]`） | 只有第 3 页 | 下图右，`3/3` + 「下一話」 |
+
+![开：2/3 两页并排，末屏出下一話](D:/dev/EhViewerPro-ios/out/cover/multi-chapter-2page.png)
+![关：3/3 单页，末屏同样出下一話](D:/dev/EhViewerPro-ios/out/cover/multi-chapter-2page-nocover.png)
+
+判边界用的是 `screenCount - 1` 而不是「页数 - 1」（`lastScreenIndex`），所以两种分屏规则下都对。
+这条正是 Android `ReaderPagerBoundary` 那个坑的 iOS 对应物。
+
+### 4.3 审计日志多了两个字段
+
+`[prefs]` 行现在带 `coverAlone` / `screen0Pages`（同一个 run 的 `reader-prefs` 路由）：
+
+```
+[prefs] twoPage=true -> ... twoPageActive=true reversed=false coverAlone=true screenCount=4 screen0Pages=1 page=1 ...
+```
+
+`screenCount=4` 是 6 页 + 封面独占的结果；关掉时是 `3` / `screen0Pages=2`（见 §2.2）。
+`reader-cover-live` 那条路由的切换后派生值这轮还没打（`[cover]` 只记了切换和对齐），
+已补上 `| ${liveState}`，下一次冒烟会带上。
+
+### 4.4 回归面
+
+同一个 run 里这些跟双页有关的旧路由全绿：`hitomi-2page`、`hitomi-2page-again`（第二次启动应停在同一屏）、
+`hitomi-2page-rtl`、`reader-zoom-2page`（一屏两页共用缩放）、`reader-prefs`。
+`reader-zoom-2page` 那条现在显式把 `coverAlone` 置 true，不会被前一条路由的持久化状态带偏。
 
 ---
 
