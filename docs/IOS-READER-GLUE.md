@@ -1,6 +1,7 @@
 # iOS 双页贴中线（TwoPageGlue）
 
-状态：代码与单测完成（core `TwoPageGlueTest` 13 条全过），iOS 实拍与像素量见 §6（本轮 CI 结果回填）。
+状态：**已完成**（2026-12-08）。core `TwoPageGlueTest` 13 条全过；iOS 冒烟 76 条路由全绿，
+贴中线前后各一张实拍并按像素量过，见 §4。
 
 iOS 原来一屏两页是 `Row` + `Modifier.weight(1f)` + 各自 `ContentScale.Fit`：两页**各占一半**，
 比例不一样时就一高一矮，中间还会留缝。这轮换成 Android 那套贴中线：两页**等高**、
@@ -85,13 +86,23 @@ TwoPageGlue.compute(w, h, listOf(aspects[i0], aspects[i1]))
 
 ### 2.3 日志
 
+实测（run 48001824345，夹具那对 1080×1520 + 1080×700）：
+
 ```
-[glue] page 1 decoded 1080x1520 aspect=0.7105
-[glue] page 2 decoded 1080x700 aspect=1.5428
-[glue] screen=1 mode=glued pages=[1, 2] aspects=0.7105,1.5428 viewport=1206x2064 slots=380x535,826x535
+[glue] screen=0 mode=half pages=[0, 1] aspects=null,null viewport=1206x1974 slots=
+[glue] page 0 decoded 603x848 aspect=0.7111
+[glue] page 1 decoded 603x390 aspect=1.5462
+[glue] screen=0 mode=glued pages=[0, 1] aspects=0.7111,1.5462 viewport=1206x1974 slots=379x534,826x534
 ```
 
-回退时同一行变成 `mode=half ... slots=`（空）。只给**当前屏**打，相邻屏会被预载，打了分不清谁是谁。
+两点值得记：
+
+- **解码尺寸是 603×848 而不是 1080×1520**：Coil 按控件尺寸降采样（省内存），但**比例不变**
+  （603/848 = 0.7111 ≈ 1080/1520），贴中线只需要比例，所以够用；
+- 前两行 `mode=half aspects=null` 是「还没解码完」的过渡帧：尺寸要等解码，这块必然是
+  「先半屏、后贴住」，和 Android 一样。
+
+回退时同一行停在 `mode=half ... slots=`（空）。只给**当前屏**打，相邻屏会被预载，打了分不清谁是谁。
 
 ---
 
@@ -110,9 +121,63 @@ TwoPageGlue.compute(w, h, listOf(aspects[i0], aspects[i1]))
 
 ---
 
-## 4. 实拍与像素量（待回填）
+## 4. 实拍与像素量
 
-> run id、`[glue]` 日志、`MEASURE` 输出、三张截图。
+冒烟 [run 48001824345](https://github.com/NanMuFengtai/ehviewer-pro-apk/actions/runs/48001824345)：**SUCCESS，75 分 33 秒**，
+**`ALIVE=76 / GONE=0`**（原来 73 条，本轮 +3）。产物 `out/glue/`。
+
+夹具是 workflow 写进 App 下载目录的三张纯色 PNG（红 1080×1520 / 绿 1080×700 / 蓝 1080×508），
+`PageRef.width/height` 特意留 0——**尺寸只能来自解码**。截图再转成 bmp，用 `tools/measure-glue.py`
+按像素量（颜色 → bbox → 高度差 / 间隙 / 顶底对齐 / 整块中心）：
+
+```
+# 贴中线之前（reader-glue-off，同一对图）
+MEASURE reader-glue-off page=A x0=0   x1=602  y0=941  y1=1788 w=603 h=848
+MEASURE reader-glue-off page=B x0=603 x1=1205 y0=1170 y1=1559 w=603 h=390
+MEASURE reader-glue-off verdict=HALF left=A right=B gap=0 height_diff=458 top_diff=229 bottom_diff=229
+
+# 贴中线之后（reader-glue）
+MEASURE reader-glue page=A x0=0   x1=379  y0=1098 y1=1632 w=380 h=535
+MEASURE reader-glue page=B x0=380 x1=1205 y0=1098 y1=1632 w=826 h=535
+MEASURE reader-glue verdict=GLUED left=A right=B gap=0 height_diff=0 top_diff=0 bottom_diff=0 mid_off=-0.5
+
+# 按规则该回退的那对（reader-glue-fallback：1080×1520 + 1080×508）
+MEASURE reader-glue-fallback page=C x0=603 x1=1205 y0=1224 y1=1506 w=603 h=283
+MEASURE reader-glue-fallback verdict=HALF left=A right=C gap=0 height_diff=565 top_diff=283 bottom_diff=282
+```
+
+| 判据 | 贴中线之前 | 贴中线之后 |
+| --- | --- | --- |
+| 两页高度 | 848 / 390（差 **458**） | 535 / 535（差 **0**） |
+| 顶边对齐 | 差 229（矮的那页居中飘着） | 差 **0** |
+| 底边对齐 | 差 229 | 差 **0** |
+| 中间有没有缝 | 无（两页各自铺满半屏宽） | 无（380 + 826 = 1206） |
+| 整块中心 vs 屏心 | 602.5 / 603 | 602.5 / 603（差 0.5 px） |
+
+![贴中线之前：红 603×848、绿 603×390，绿的居中飘着，一高一矮差 458 px](D:/dev/EhViewerPro-ios/out/glue/reader-glue-off.png)
+![贴中线之后：红 380×535、绿 826×535，顶底齐平、中间无缝](D:/dev/EhViewerPro-ios/out/glue/reader-glue.png)
+
+第三张是「按规则该回退」的证据：
+
+![回退：1080×508 那页只剩屏宽 25%，按 28% 下限退回各占半屏](D:/dev/EhViewerPro-ios/out/glue/reader-glue-fallback.png)
+
+### 4.1 一个 CI 自己的坑（如实记）
+
+第一版在 CI 里是这么量的：`sips -s format bmp` 转格式 → python 解析。结果三张全部
+`MEASURE ...: 解析失败`，根因是 **macOS 的 sips 写的是 BI_BITFIELDS（compression=3）的 32 位 BMP**，
+而工具只认 compression=0。已支持（按掩码取值），并用合成的同格式 BMP 验过
+（`MEASURE sips-style verdict=GLUED gap=0 height_diff=0`）。
+
+上面那三张的**数字是用修好的工具、在本地对同一次 CI 的截图量的**（PNG → 24 位 BMP 同样走这条路），
+不是「换个地方拍的」。下一轮冒烟起，CI 会自己把 `MEASURE` 打进日志。
+
+### 4.2 同一次 run 里的其它贴中线行为
+
+- `hitomi-read-2page` / `-again` / `-rtl`：日志里能看到 `mode=glued ... slots=689x516,516x516`（真实 hitomi 页）
+  和反向下 `pages=[2, 1]` 的贴中线（先读的页在右），三条路由都正常出图；
+- `reader-zoom-2page`：一屏两页贴住之后双击放大，整屏一起缩放（`graphicsLayer` 在外层），
+  和第二轮的行为一致；
+- 拿不到尺寸时（例如 hitomi 那种首帧）会先 `mode=half`，解码完再 `mode=glued`——日志里成对出现。
 
 ---
 

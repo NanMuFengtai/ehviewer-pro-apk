@@ -41,15 +41,22 @@ def read_bmp(path):
     width, height = struct.unpack_from("<ii", data, 18)
     bpp = struct.unpack_from("<H", data, 28)[0]
     compression = struct.unpack_from("<I", data, 30)[0]
-    if compression != 0:
-        raise SystemExit("compressed bmp not supported (compression=%d)" % compression)
+    # macOS 的 `sips -s format bmp` 写的是 BI_BITFIELDS（=3）的 32 位 BMP：
+    # 数据没压缩，只是颜色通道用掩码描述，按掩码取就行（上一轮就是卡在这个 3 上）。
+    if compression not in (0, 3):
+        raise SystemExit("unsupported bmp compression=%d" % compression)
     if bpp not in (8, 24, 32):
         raise SystemExit("unsupported bpp=%d" % bpp)
+    masks = None
+    if compression == 3:
+        if bpp != 32:
+            raise SystemExit("bitfields bmp with bpp=%d not supported" % bpp)
+        masks = struct.unpack_from("<III", data, 54)
     bottom_up = height > 0
     height = abs(height)
     palette = read_palette(data, bpp)
     stride = ((width * bpp // 8) + 3) // 4 * 4
-    return data, offset, width, height, bpp, stride, bottom_up, palette
+    return data, offset, width, height, bpp, stride, bottom_up, palette, masks
 
 
 def read_palette(data, bpp):
@@ -67,9 +74,23 @@ def read_palette(data, bpp):
     return colors
 
 
-def scan(data, offset, width, height, bpp, stride, bottom_up, palette=None):
+def mask_shift(mask):
+    shift = 0
+    while shift < 32 and not (mask >> shift) & 1:
+        shift += 1
+    return shift, (mask >> shift) or 0
+
+
+def scan(data, offset, width, height, bpp, stride, bottom_up, palette=None, masks=None):
     """一遍扫完，返回每个颜色的 bbox：name -> (x0, x1, y0, y1, count)。"""
     step = max(bpp // 8, 1)
+    if masks:
+        r_shift, r_max = mask_shift(masks[0])
+        g_shift, g_max = mask_shift(masks[1])
+        b_shift, b_max = mask_shift(masks[2])
+        r_scale = 255.0 / r_max if r_max else 0.0
+        g_scale = 255.0 / g_max if g_max else 0.0
+        b_scale = 255.0 / b_max if b_max else 0.0
     bounds = {name: [1 << 30, -1, 1 << 30, -1, 0] for name in COLORS}
     targets = list(COLORS.items())
     for y in range(height):
@@ -83,6 +104,11 @@ def scan(data, offset, width, height, bpp, stride, bottom_up, palette=None):
                     r, g, b = palette[idx]
                 else:
                     r = g = b = 0
+            elif masks:
+                value = data[i] | (data[i + 1] << 8) | (data[i + 2] << 16) | (data[i + 3] << 24)
+                r = int(((value & masks[0]) >> r_shift) * r_scale)
+                g = int(((value & masks[1]) >> g_shift) * g_scale)
+                b = int(((value & masks[2]) >> b_shift) * b_scale)
             else:
                 r = data[i + 2]
                 g = data[i + 1]
@@ -109,8 +135,8 @@ def main():
     path = sys.argv[1]
     label = sys.argv[2] if len(sys.argv) > 2 else "shot"
 
-    data, offset, width, height, bpp, stride, bottom_up, palette = read_bmp(path)
-    bounds = scan(data, offset, width, height, bpp, stride, bottom_up, palette)
+    data, offset, width, height, bpp, stride, bottom_up, palette, masks = read_bmp(path)
+    bounds = scan(data, offset, width, height, bpp, stride, bottom_up, palette, masks)
 
     boxes = {}
     for name, (x0, x1, y0, y1, count) in bounds.items():
