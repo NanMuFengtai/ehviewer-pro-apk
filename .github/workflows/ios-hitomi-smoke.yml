@@ -170,6 +170,8 @@ jobs:
           shoot multi-chapter-end multi-chapter-end 55
           shoot multi-chapter-2 multi-chapter-2 55
           shoot multi-chapter-2page multi-chapter-2page 55
+          # 封面独占关掉时末屏也要出「下一話」（3 页 = [1,2] / [3]，第 3 页在末屏）
+          shoot multi-chapter-2page-nocover multi-chapter-2page-nocover 55
           # picacg（哔咔）：走 core 的 PicacgFake，不需要账号。
           # gate=未登录的登录闸门，list=列表 6 本，detail=2 話章节行，
           # read/chapter=按话阅读（不串话），download=多话下载 + 本地章节行
@@ -225,6 +227,21 @@ jobs:
           sleep 8
           xcrun simctl io "$UDID" screenshot "artifacts/reader-prefs-vertical.png" || true
           report_alive reader-prefs "$PREFS_PID"
+
+          # 封面独占：同一个进程里第 8 秒切开关，切前切后各截一张。
+          # 判据：第 1 屏从 1 页（封面单独）变成 2 页，且两次是同一个 PID
+          echo "--- launch route=reader-cover-live (coverAlone sequence) ---"
+          xcrun simctl terminate "$UDID" moe.tarsin.ehviewer 2>/dev/null || true
+          sleep 1
+          COVER_PID=$(launch_route reader-cover-live)
+          echo "pid=$COVER_PID"
+          sleep 7
+          xcrun simctl io "$UDID" screenshot "artifacts/reader-cover-on.png" || true
+          echo "shot reader-cover-on $(stat -f%z artifacts/reader-cover-on.png 2>/dev/null || echo 0) bytes"
+          sleep 15
+          xcrun simctl io "$UDID" screenshot "artifacts/reader-cover-off.png" || true
+          echo "shot reader-cover-off $(stat -f%z artifacts/reader-cover-off.png 2>/dev/null || echo 0) bytes"
+          report_alive reader-cover-live "$COVER_PID"
           zoom_seq reader-zoom-2page reader-zoom-2page-in 5 reader-zoom-2page-reset
           zoom_seq reader-zoom-vertical reader-zoom-vertical-in 5 reader-zoom-vertical-scroll
 

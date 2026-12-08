@@ -2,6 +2,7 @@ package com.ehviewer.core.download
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -69,8 +70,7 @@ class DownloadManifestsTest {
             ),
             savedAt = 42L,
         )
-        val text = kotlinx.serialization.json.Json { encodeDefaults = true }
-            .encodeToString(DownloadManifest.serializer(), original)
+        val text = DownloadManifests.encodeToString(original)
         val parsed = assertNotNull(DownloadManifests.parse(text))
         assertEquals(original, parsed)
     }
@@ -84,9 +84,45 @@ class DownloadManifestsTest {
             title = "t",
             pages = emptyList(),
         )
-        val text = kotlinx.serialization.json.Json { encodeDefaults = true }
-            .encodeToString(DownloadManifest.serializer(), manifest)
+        val text = DownloadManifests.encodeToString(manifest)
         assertTrue(text.contains("\"version\":1"))
         assertTrue(text.contains("\"savedAt\":0"))
+    }
+
+    @Test
+    fun nullFieldsAreOmittedInsteadOfWrittenAsNull() {
+        // 空 chapterId / 没有 bytes / 没有 ext 时**不写键**：老文件就是没有这些键
+        val manifest = DownloadManifest(
+            site = "hitomi",
+            galleryId = "1",
+            title = "t",
+            chapterId = null,
+            pages = listOf(ManifestPage("https://x.invalid/1.webp")),
+        )
+        val text = DownloadManifests.encodeToString(manifest)
+        assertFalse(text.contains("\"chapterId\""), "空 chapterId 不该写成 null：$text")
+        assertFalse(text.contains("\"bytes\""), "没有字节数就不该有这个键：$text")
+        assertFalse(text.contains("\"ext\""), "没有扩展名就不该有这个键：$text")
+        // 两种形状读端都吃：省略键和显式 null 都能读回 null
+        assertNull(assertNotNull(DownloadManifests.parse(text)).chapterId)
+        assertNull(
+            assertNotNull(
+                DownloadManifests.parse(
+                    """{"version":1,"site":"hitomi","galleryId":"1",""" +
+                        """"title":"t","chapterId":null,"pages":[],"savedAt":0}""",
+                ),
+            ).chapterId,
+        )
+    }
+
+    @Test
+    fun encodingMatchesLegacySingleChapterFileByteForByte() {
+        // 判据：老文件 parse 回来再序列化，必须和当初写出去的一模一样（不多一个键、不改字段顺序）
+        val legacyCompact =
+            """{"version":1,"site":"hitomi","galleryId":"4383139","title":"ISH BARBARIA",""" +
+                """"pages":[{"url":"https://x.invalid/1.webp","headers":{"referer":"https://hitomi.la/"},""" +
+                """"ext":"webp"}],"savedAt":1796551202000}"""
+        val manifest = assertNotNull(DownloadManifests.parse(legacySingle))
+        assertEquals(legacyCompact, DownloadManifests.encodeToString(manifest))
     }
 }

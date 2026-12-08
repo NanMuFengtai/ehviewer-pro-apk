@@ -2,6 +2,7 @@ package com.ehviewer.core.reader
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 class TwoPagePagerTest {
@@ -165,6 +166,69 @@ class TwoPagePagerTest {
         assertEquals(1, rtl.screenToFirstPage(1))
         assertEquals(1, rtl.pageToScreen(1))
         assertEquals(1, rtl.pageToScreen(2))
+    }
+}
+
+/**
+ * 封面独占开/关（iOS 这轮把写死的 `coverAlone = true` 换成了设置项，判据和 Android 同一份）。
+ *
+ * 一组 6 页的实测夹具正好覆盖「屏数 / 首屏页数 / 末屏边界」三件事。
+ */
+class TwoPageCoverAloneTest {
+    @Test
+    fun sixPagesCoverAlonePutsTheCoverAlone() {
+        val pager = TwoPagePager(pageCount = 6, coverAlone = true)
+        assertEquals(4, pager.screenCount)
+        assertEquals(listOf(0), pager.pagesAt(0))
+        assertEquals(listOf(1, 2), pager.pagesAt(1))
+        assertEquals(listOf(5), pager.pagesAt(3))
+        // 末屏的页码：章节浮层判「是否到末屏」靠它，不能按页数算
+        assertEquals(3, pager.screenCount - 1)
+        assertEquals(5, pager.screenToFirstPage(pager.screenCount - 1))
+    }
+
+    @Test
+    fun sixPagesNoCoverAloneStartsWithTwoPages() {
+        val pager = TwoPagePager(pageCount = 6, coverAlone = false)
+        assertEquals(3, pager.screenCount)
+        assertEquals(listOf(0, 1), pager.pagesAt(0))
+        assertEquals(listOf(4, 5), pager.pagesAt(2))
+        assertEquals(2, pager.screenCount - 1)
+        assertEquals(4, pager.screenToFirstPage(pager.screenCount - 1))
+    }
+
+    @Test
+    fun switchingCoverAloneMovesThePageToAnotherScreen() {
+        // 切开关时同一页会换屏号：阅读器要按新表滚回去，不能停在原地（否则会跳到别的页）
+        val on = TwoPagePager(pageCount = 6, coverAlone = true)
+        val off = TwoPagePager(pageCount = 6, coverAlone = false)
+        assertEquals(1, on.pageToScreen(1))
+        assertEquals(0, off.pageToScreen(1))
+        assertEquals(2, on.pageToScreen(3))
+        assertEquals(1, off.pageToScreen(3))
+        // 封面那一页两种配置都在第 0 屏
+        assertEquals(0, on.pageToScreen(0))
+        assertEquals(0, off.pageToScreen(0))
+    }
+
+    @Test
+    fun zoomOwnerFollowsCoverAlone() {
+        val on = TwoPagePager(pageCount = 6, coverAlone = true)
+        val off = TwoPagePager(pageCount = 6, coverAlone = false)
+        // 开着：第 1、2 页同屏，共用一份缩放
+        assertEquals(zoomOwnerOf(on, 1), zoomOwnerOf(on, 2))
+        // 关着：第 1、2 页分属两屏，各缩各的
+        assertNotEquals(zoomOwnerOf(off, 1), zoomOwnerOf(off, 2))
+        assertEquals(listOf(0, 1), zoomOwnerOf(off, 0).pages)
+        assertEquals(2, zoomOwnerOf(off, 0).pagesPerScreen)
+        assertEquals(1, zoomOwnerOf(on, 0).pagesPerScreen)
+    }
+
+    @Test
+    fun singlePageModeIgnoresCoverAlone() {
+        // 单页/条漫不走双页：一页一屏，这个开关根本不该被读到
+        assertEquals(listOf(3), zoomOwnerOf(null, 3).pages)
+        assertEquals(1, zoomOwnerOf(null, 3).pagesPerScreen)
     }
 }
 
