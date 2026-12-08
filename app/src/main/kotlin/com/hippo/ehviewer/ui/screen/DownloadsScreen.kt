@@ -153,6 +153,8 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
 @Destination<RootGraph>
 @Composable
 fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = Screen(navigator) {
+    // 规模测试的基线打点：从导航到本页第一次组合花了多久（100 本时离线/在线都不该超过几百毫秒）
+    LaunchedEffect(Unit) { com.hippo.ehviewer.util.AppLog.i("DOWNLOAD-PAGE", "first composition") }
     var gridView by Settings.gridView.asMutableState()
     var sortMode by Settings.downloadSortMode.asMutableState()
     val filterMode by Settings.downloadFilterMode.collectAsState { DownloadsFilterMode.from(it) }
