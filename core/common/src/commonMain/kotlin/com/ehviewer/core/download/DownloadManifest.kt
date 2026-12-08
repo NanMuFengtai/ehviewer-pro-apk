@@ -51,8 +51,13 @@ data class ManifestPage(
     val bytes: Long? = null,
 )
 
-/** 页文件名：`%08d.<ext>`，页号从 1 开始，和下载落盘、CBZ 条目名同一套规则。 */
-fun manifestPageFileName(index: Int, extension: String = ""): String = "%08d.%s".format(index + 1, extension)
+/**
+ * 页文件名：`%08d.<ext>`，页号从 1 开始，和下载落盘、CBZ 条目名同一套规则。
+ *
+ * 不用 `String.format`：那是 JVM 专有 API，commonMain 编到 K/N（iOS）时会直接
+ * `Unresolved reference 'format'`。`padStart` 是 stdlib，两端都能编。
+ */
+fun manifestPageFileName(index: Int, extension: String = ""): String = (index + 1).toString().padStart(8, '0') + "." + extension
 
 /**
  * 页表清单的读写。
