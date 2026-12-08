@@ -51,6 +51,11 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          # 必须完整历史：app/build.gradle.kts 用 `git rev-list --count <基准提交>..HEAD`
+          # 算版本号，浅克隆里找不到基准提交 → git 退出 128 → 配置缓存存盘失败 →
+          # 整个构建红（被 continue-on-error 盖成 green 的那一层假绿就是它）。
+          # ci.yml 一直是 fetch-depth: 0，这里漏了这一行。
+          fetch-depth: 0
 
       - uses: actions/setup-java@v5
         with:
