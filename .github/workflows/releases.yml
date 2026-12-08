@@ -341,7 +341,8 @@ jobs:
             gh release upload "$RELEASE_TAG" release/*.apk --clobber
           else
             gh release create "$RELEASE_TAG" release/*.apk \
-              --target "$SOURCE_SHA" --title "$RELEASE_TAG · preview" --notes "$notes"
+              --target "$SOURCE_SHA" --title "$RELEASE_TAG · preview" --notes "$notes" \
+              --prerelease
           fi
 
           gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' | sort > published-assets
