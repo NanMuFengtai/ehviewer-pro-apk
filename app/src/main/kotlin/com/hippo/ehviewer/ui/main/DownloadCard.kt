@@ -34,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
@@ -79,6 +80,8 @@ fun DownloadCard(
     modifier: Modifier = Modifier,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
 ) = CrystalCard(modifier = modifier, onClick = onClick, onLongClick = onLongClick, interactionSource = interactionSource) {
+    // 帧打点（debug only）：卡片组合次数是判断「重组风暴」的直接判据
+    SideEffect { com.hippo.ehviewer.util.FrameJankProbe.cardComposed() }
     Row {
         val thumb = remember {
             movableContentOf<DownloadInfo> {
