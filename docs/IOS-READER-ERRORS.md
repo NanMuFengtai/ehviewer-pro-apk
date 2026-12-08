@@ -113,6 +113,33 @@ fun write(..., pageBytes: List<Long?> = emptyList()) = DownloadManifests.write(d
 `DownloadManifestsTest`（core，本机可跑）5 条钉兼容性：旧格式单话（无 chapterId/bytes）、
 旧格式多话（有 bytes、也有缺 bytes 的页）、未知版本拒绝、round-trip 字段不丢、`version`/`savedAt` 必写。
 
+### 前后文件对比（同一本、同一话）
+
+旧（iOS 手写 JSON，`out/err2/`，上一轮）：
+
+```json
+{"version":1,"site":"hitomi","galleryId":"999001","title":"第1話 前編","chapterId":"1",
+ "pages":[{"url":"local://fixture/999001/0/0.webp","headers":{},"ext":"webp"}, …],
+ "savedAt":1796689920972}
+```
+
+新（core 的序列化，`out/manifest/`，本轮）：
+
+```json
+{"version":1,"site":"hitomi","galleryId":"999001","title":"第1話 前編","chapterId":"1",
+ "pages":[{"url":"local://fixture/999001/0/0.webp","headers":{},"ext":"webp","bytes":9712}, …],
+ "savedAt":1796698710042}
+```
+
+字段顺序、字段名、取值都一样；差别只有两处，都是有意为之：
+
+1. 每页多了 `bytes`（本轮要求，下载器/夹具都会写）；
+2. `chapterId` 为空时新格式写 `"chapterId":null`，旧格式**省略**这个键（见 `err-*` 那几份）。
+
+实测 [run 47968509946](https://github.com/NanMuFengtai/ehviewer-pro-apk/actions/runs/47968509946)
+SUCCESS，**71 条路由 `ALIVE=71 / GONE=0`**，产物 `out/manifest/`——单话（`4383139-ISH BARBARIA`，
+真实下载、`bytes=9712`）和多话（`999001` 两话各一份、`chapterId` 有值、三页字节数各不相同）都读得回。
+
 ## 8. 已知限制
 
 - **超大图没有真造 10000×10000 的文件**：编码一张 400MB 的位图本身就是我们要避免的 OOM，
