@@ -72,19 +72,23 @@ object SyncTestConnection {
     /** PROPFIND depth=0 探测；返回服务器标识，失败返回给人看的文案。 */
     private suspend fun probe(client: WebDavClient, root: String, url: String): Probe = try {
         client.list(root, depth = 0)
-        val kind = describe(url)
-        Success(kind)
+        Success(describe(url))
     } catch (e: DavException) {
-        Failure(
-            when (e.kind) {
-                DavException.Kind.UNAUTHORIZED -> "认证失败（HTTP ${e.status}）：检查用户名密码"
-                DavException.Kind.NOT_FOUND -> "地址能连上，但根目录「$root」不存在（同步时会自动建）"
-                DavException.Kind.RATE_LIMITED -> "服务端限流（HTTP ${e.status}），稍后再试"
-                DavException.Kind.SERVER -> "服务端错误（HTTP ${e.status}）"
-                DavException.Kind.NETWORK -> "网络不通：${e.message}"
-                else -> "连接失败：${e.message}"
-            },
-        )
+        when (e.kind) {
+            // 根目录不存在**不是**连接失败：首次配置时它本来就不在，同步会自动建。
+            // 以前这里返回 Failure，结果「设置同步」向导第 2 步永远过不去——
+            // 地址对、认证过、就是目录还没建，用户卡在这一步走不到首次同步。
+            DavException.Kind.NOT_FOUND -> Success(describe(url) + "（根目录还不存在，同步时会建）")
+            else -> Failure(
+                when (e.kind) {
+                    DavException.Kind.UNAUTHORIZED -> "认证失败（HTTP ${e.status}）：检查用户名密码"
+                    DavException.Kind.RATE_LIMITED -> "服务端限流（HTTP ${e.status}），稍后再试"
+                    DavException.Kind.SERVER -> "服务端错误（HTTP ${e.status}）"
+                    DavException.Kind.NETWORK -> "网络不通：${e.message}"
+                    else -> "连接失败：${e.message}"
+                },
+            )
+        }
     } catch (e: Throwable) {
         Failure("连接失败：${e.message ?: e.javaClass.simpleName}")
     }

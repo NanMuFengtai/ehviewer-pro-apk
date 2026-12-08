@@ -29,9 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.sync.DavAddress
-import com.hippo.ehviewer.sync.SyncRunner
-import com.hippo.ehviewer.sync.SyncSecretStore
-import com.hippo.ehviewer.sync.SyncTestConnection
+import com.hippo.ehviewer.sync.SyncWizardActions
 import com.hippo.ehviewer.sync.SyncWizardState
 import com.hippo.ehviewer.sync.SyncWizardState.Step
 import kotlinx.coroutines.launch
@@ -64,19 +62,15 @@ fun SyncWizardDialog(onDismiss: () -> Unit) {
     }
 
     suspend fun saveConnectionSettings() {
-        Settings.withMutableSnapshot {
-            it[Settings.webDavUrl] = DavAddress.normalize(state.address)
-            it[Settings.webDavUser] = state.user.trim()
-        }
+        SyncWizardActions.saveConnection(state.address, state.user, state.password)
     }
 
     fun testConnection() = scope.launch {
         state = state.testing()
-        saveConnectionSettings()
-        if (state.password.isNotEmpty()) {
-            runCatching { SyncSecretStore.save(state.password) }
+        val result = runCatching {
+            saveConnectionSettings()
+            SyncWizardActions.testConnection()
         }
-        val result = runCatching { SyncTestConnection.run() }
         state = if (result.isSuccess) {
             val r = result.getOrThrow()
             state.tested(r.ok, r.message + if (r.latencyMs > 0) "（${r.latencyMs} ms）" else "")
@@ -87,8 +81,10 @@ fun SyncWizardDialog(onDismiss: () -> Unit) {
 
     fun runFirstSync() = scope.launch {
         state = state.syncing()
-        saveConnectionSettings()
-        val result = runCatching { SyncRunner.run() }
+        val result = runCatching {
+            saveConnectionSettings()
+            SyncWizardActions.firstSync()
+        }
         state = if (result.isSuccess) {
             val report = result.getOrThrow()
             state.synced(

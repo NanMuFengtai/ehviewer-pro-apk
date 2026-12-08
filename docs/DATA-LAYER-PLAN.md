@@ -719,6 +719,22 @@ keep-alive 上残留的 `{}` 会被当成下一个请求行，服务端直接 40
 每次跑都会把**退出码、耗时、各场景 PASS/FAIL** 写进 job summary（`$GITHUB_STEP_SUMMARY`）——
 观察期要拿的就是这张表，两三周后用它决定能不能改成阻断。
 
+**观察期第一批数据（2026-12-07 21:14 ~ 12-08 06:02，10 次）**：
+
+| 项 | 结果 |
+|---|---|
+| workflow 结论 | 10 次全 `success` |
+| **job 结论** | **10 次全 `failure`** |
+| 失败步骤 | 全部卡在「构建 debug 与 androidTest 包」 |
+| 耗时 | 5m01s ~ 8m39s，中位约 5m45s |
+
+**这就是 `continue-on-error` 最容易骗人的地方**：workflow 显示绿，job 其实是红的，
+一次都没真正跑起来。原因是这个 job 少了 native 前置（autoconf / libwebp / rust android targets），
+`:app:assembleDebug` 直接编不出来。已补上并各加 `rust-cache`。
+
+**结论（给决定是否改成阻断用）**：在「能构建」之前，别把这行删掉——它现在挡住的不是
+同步回归，而是构建。等补完 native 前置、连续几次 job 级 success 之后，再谈改成阻断。
+
 ### 2.14.1 这个脚本抓到的两个真 bug
 
 **① 一行 2.3 MB 的 `SIMPLE_TAGS` 让整个同步崩死。**
