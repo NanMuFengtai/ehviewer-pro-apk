@@ -120,8 +120,10 @@ jobs:
             chmod +x tools/sync-e2e.sh
             started=$(date +%s)
             # 脚本默认的 ADB 是 Windows 路径；CI 上走 PATH 里的 adb。
-            ADB=adb bash tools/sync-e2e.sh --device-a emulator-5554 > /tmp/e2e.log 2>&1
-            code=$?
+            # 用 `|| code=$?` 接住退出码：runner 对每行 sh -c 都按 set -e 处理，
+            # 直接跑会在脚本红的那一刻中断，后面的 summary 和日志全丢。
+            code=0
+            ADB=adb bash tools/sync-e2e.sh --device-a emulator-5554 > /tmp/e2e.log 2>&1 || code=$?
             elapsed=$(( $(date +%s) - started ))
             cat /tmp/e2e.log
 
