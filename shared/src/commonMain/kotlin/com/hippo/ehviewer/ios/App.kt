@@ -596,6 +596,31 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
         screen = Screen.Reader(Site.HITOMI, gid.hashCode().toLong(), "异常路径·$kind", pages, token = gid)
     }
 
+    // DSH_SMOKE_ROUTE=reader-cover-live：封面独占的开/关两次实拍（**同一个进程**）。
+    // 6 页本、双页、从第 1 页开始：
+    //   开（默认）→ 第 1 屏只有封面：screenCount=4、screen0Pages=1
+    //   关        → 第 1 屏是前两页：screenCount=3、screen0Pages=2
+    // 中途切换靠 ReaderScreen 的 smokeCoverToggleMs 调 applyCoverAlone（和设置弹窗同一个入口），
+    // 所以两张图之间没重启进程 —— 这才证明「立刻生效」。
+    LaunchedEffect(route) {
+        if (route != "reader-cover-live") return@LaunchedEffect
+        ensureSmokeDownload()
+        ReaderPrefs.horizontal = true
+        ReaderPrefs.twoPage = true
+        ReaderPrefs.twoPageReversed = false
+        ReaderPrefs.twoPageCoverAlone = true
+        ReaderPrefs.autoPage = false
+        val pages = localReaderPages(Site.HITOMI, SMOKE_DOWNLOAD_ID) ?: return@LaunchedEffect
+        ReadProgress.write(Site.HITOMI, SMOKE_DOWNLOAD_ID.toLong(), 0, chapter = null)
+        IosLog.append("[smoke] cover route=$route pages=${pages.size} start=0 coverAlone=true")
+        screen = Screen.Reader(
+            site = Site.HITOMI,
+            id = SMOKE_DOWNLOAD_ID.toLong(),
+            title = "测试下载",
+            pages = pages,
+        )
+    }
+
     // DSH_SMOKE_ROUTE=reader-prefs：设置即时生效审计（和设弹窗同一批 apply 函数）。
     // 一个进程里逐项改：双页 → 反向 → 自动翻页 → 点按反转 → 亮度 → 回单页 → 条漫。
     LaunchedEffect(route) {
@@ -605,6 +630,8 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
         ReaderPrefs.horizontal = true
         ReaderPrefs.twoPage = false
         ReaderPrefs.twoPageReversed = false
+        // 每轮从同一组基线出发（Prefs 是持久化的，不清就受上一条路由影响）
+        ReaderPrefs.twoPageCoverAlone = true
         ReaderPrefs.autoPage = false
         ReaderPrefs.autoPageLoop = false
         ReaderPrefs.brightness = false
@@ -636,6 +663,8 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                 ReaderPrefs.horizontal = true
                 ReaderPrefs.twoPage = true
                 ReaderPrefs.twoPageReversed = false
+                // 双页缩放那条要一屏两页，封面独占开着（第 2 页起都是两页一屏）
+                ReaderPrefs.twoPageCoverAlone = true
             }
 
             "reader-zoom-vertical" -> {
@@ -665,20 +694,36 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
     // 多话章节跳转（M5）：iOS 没有 picacg 源，用构造目录验 —— 把已下载的 6 页拆成两话各 3 页。
     // 四条路由分别验：章节行 / 末页「下一話」/ 切到第二话 / 双页按屏判末屏。
     LaunchedEffect(route) {
-        if (route !in setOf("multi-chapter", "multi-chapter-end", "multi-chapter-2", "multi-chapter-2page")) {
+        if (route !in setOf(
+                "multi-chapter",
+                "multi-chapter-end",
+                "multi-chapter-2",
+                "multi-chapter-2page",
+                "multi-chapter-2page-nocover",
+            )
+        ) {
             return@LaunchedEffect
         }
         val chapters = ensureTwoChapterFixture() ?: return@LaunchedEffect
         val index = if (route == "multi-chapter-2") 1 else 0
         ReaderPrefs.horizontal = true
         ReaderPrefs.autoPage = false
-        if (route == "multi-chapter-2page") {
-            // 双页 + 首页单独一屏：3 页 = 两屏（[1] / [2,3]），第 2 页落在末屏
+        if (route == "multi-chapter-2page" || route == "multi-chapter-2page-nocover") {
             ReaderPrefs.twoPage = true
             ReaderPrefs.twoPageReversed = false
-            ReadProgress.write(Site.HITOMI, SMOKE_CHAPTER_ID.toLong(), 1, chapter = 0)
+            if (route == "multi-chapter-2page-nocover") {
+                // 关掉封面独占：3 页 = 两屏（[1,2] / [3]），第 3 页落在末屏 → 也该出「下一話」
+                ReaderPrefs.twoPageCoverAlone = false
+                ReadProgress.write(Site.HITOMI, SMOKE_CHAPTER_ID.toLong(), 2, chapter = 0)
+            } else {
+                // 双页 + 首页单独一屏：3 页 = 两屏（[1] / [2,3]），第 2 页落在末屏
+                ReaderPrefs.twoPageCoverAlone = true
+                ReadProgress.write(Site.HITOMI, SMOKE_CHAPTER_ID.toLong(), 1, chapter = 0)
+            }
         } else {
             ReaderPrefs.twoPage = false
+            // 这条路由不关心封面独占，显式回默认值，避免被上一条路由的持久化状态带偏
+            ReaderPrefs.twoPageCoverAlone = true
             val page = when (route) {
                 // 末页：3 页本的最后一页
                 "multi-chapter-end" -> 2
@@ -1159,6 +1204,8 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                 ReaderPrefs.horizontal = true
                 ReaderPrefs.twoPage = true
                 ReaderPrefs.twoPageReversed = route == "hitomi-read-2page-rtl"
+                // 这两条截的是「一屏两页」，封面独占开着（第 0 屏只有封面）
+                ReaderPrefs.twoPageCoverAlone = true
                 ReaderPrefs.autoPage = false
                 // 把进度预置到第 3 页（逻辑页 2）：双页模式下第 0 屏是封面单独一屏，
                 // 开局落在第 2 屏才能截到「一屏两页」。
@@ -1302,6 +1349,8 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                 smokeBackAfterMs = if (route == "multi-chapter-prefetch-exit") 4_000L else null,
                 smokeZoom = route != null && route.startsWith("reader-zoom"),
                 smokePrefs = route == "reader-prefs",
+                // 封面独占：同一个进程里切一次，前后各截一张（证明「立刻生效」而不是重启才变）
+                smokeCoverToggleMs = if (route == "reader-cover-live") 8_000L else null,
                 onSelectChapter = { index ->
                     val refs = chapterReaderPages(s.site, readerKey, index)
                     if (refs != null) {

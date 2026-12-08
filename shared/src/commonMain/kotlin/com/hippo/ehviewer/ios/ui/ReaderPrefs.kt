@@ -12,6 +12,7 @@ object ReaderPrefs {
     private const val KEY_HORIZONTAL = "reader.horizontal"
     private const val KEY_TWO_PAGE = "reader.twoPage"
     private const val KEY_TWO_PAGE_REVERSED = "reader.twoPageReversed"
+    private const val KEY_TWO_PAGE_COVER_ALONE = "reader.twoPageCoverAlone"
     private const val KEY_AUTO_PAGE = "reader.autoPage"
     private const val KEY_AUTO_INTERVAL = "reader.autoPageInterval"
     private const val KEY_AUTO_LOOP = "reader.autoPageLoop"
@@ -36,6 +37,17 @@ object ReaderPrefs {
     var twoPageReversed: Boolean
         get() = bool(KEY_TWO_PAGE_REVERSED)
         set(value) = Prefs.putString(KEY_TWO_PAGE_REVERSED, if (value) "1" else "0")
+
+    /**
+     * 双页时第 1 页（封面）单独占一屏。
+     *
+     * 语义和 Android 的 `Settings.twoPageCoverAlone` 一致，**默认 true**：
+     * 封面通常只有一张、且画幅和正文不一样，和正文拼一屏会两边都变形。
+     * 没存过这个键时按 true 处理（[bool] 对空键返回 false，所以这里单独写）。
+     */
+    var twoPageCoverAlone: Boolean
+        get() = Prefs.getString(KEY_TWO_PAGE_COVER_ALONE)?.let { it == "1" } ?: true
+        set(value) = Prefs.putString(KEY_TWO_PAGE_COVER_ALONE, if (value) "1" else "0")
 
     var autoPage: Boolean
         get() = bool(KEY_AUTO_PAGE)

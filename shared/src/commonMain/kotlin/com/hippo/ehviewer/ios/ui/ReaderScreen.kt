@@ -128,6 +128,13 @@ fun ReaderScreen(
      * 日志里的值取自 [liveState]（每次组合 `SideEffect` 刷新），**不是**启动时固化的快照。
      */
     smokePrefs: Boolean = false,
+    /**
+     * 冒烟专用：进阅读器 N 毫秒后把「封面独占」切一次（正式包恒 null）。
+     *
+     * 用来证明这项设置是**立刻生效**的：同一个进程里切前切后各截一张，
+     * 第一屏的页数应当从 1 变 2（或反过来），而不是退出重进才变。
+     */
+    smokeCoverToggleMs: Long? = null,
     modifier: Modifier = Modifier,
 ) {
     // 切话耗时观测：章节变了才重新起跑（判据见 NextChapterPrefetch.kt 的 ReaderPerf）
@@ -137,6 +144,8 @@ fun ReaderScreen(
     var horizontal by remember { mutableStateOf(ReaderPrefs.horizontal) }
     var twoPage by remember { mutableStateOf(ReaderPrefs.twoPage) }
     var twoPageReversed by remember { mutableStateOf(ReaderPrefs.twoPageReversed) }
+    // 封面独占：默认 true（和 Android 同一个语义，缺省也是 true）
+    var coverAlone by remember { mutableStateOf(ReaderPrefs.twoPageCoverAlone) }
     var autoEnabled by remember { mutableStateOf(ReaderPrefs.autoPage) }
     var autoInterval by remember { mutableIntStateOf(ReaderPrefs.autoPageInterval) }
     var autoLoop by remember { mutableStateOf(ReaderPrefs.autoPageLoop) }
@@ -164,9 +173,9 @@ fun ReaderScreen(
     }
     // 纵向连续滚动不支持双页（和 Android 一致：退回单页）
     val twoPageActive = twoPage && !vertical
-    val pager = remember(pages.size, twoPageActive, twoPageReversed) {
+    val pager = remember(pages.size, twoPageActive, twoPageReversed, coverAlone) {
         if (twoPageActive) {
-            TwoPagePager(pageCount = pages.size, coverAlone = true, reversed = twoPageReversed)
+            TwoPagePager(pageCount = pages.size, coverAlone = coverAlone, reversed = twoPageReversed)
         } else {
             null
         }
@@ -219,6 +228,20 @@ fun ReaderScreen(
         }
     }
 
+    // 封面独占开/关会换掉整张「屏号 ↔ 页号」表：同一个屏号在新规则下可能是另外两页。
+    // 所以关掉开关时不能原地不动（用户会从第 1 页跳到第 2 页），要按新规则滚回原来的逻辑页。
+    var pendingCoverRealign by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(coverAlone) {
+        val target = pendingCoverRealign ?: return@LaunchedEffect
+        pendingCoverRealign = null
+        if (twoPageActive) {
+            val screen = (pager?.pageToScreen(target) ?: target)
+                .coerceIn(0, (screenCount - 1).coerceAtLeast(0))
+            pagerState.scrollToPage(screen)
+            IosLog.append("[cover] realign page=$target -> screen=$screen coverAlone=$coverAlone")
+        }
+    }
+
     // ---------- 亮度：进阅读器设，退出还原 ----------
     val originalBrightness = remember { ScreenBrightness.current() }
     LaunchedEffect(brightnessOn, brightnessValue) {
@@ -244,8 +267,9 @@ fun ReaderScreen(
         val twoPageNow = twoPage && !verticalNow
         val next =
             "horizontal=$horizontal vertical=$verticalNow twoPage=$twoPage " +
-                "twoPageActive=$twoPageNow reversed=$twoPageReversed " +
+                "twoPageActive=$twoPageNow reversed=$twoPageReversed coverAlone=$coverAlone " +
                 "screenCount=${if (twoPageNow) (pager?.screenCount ?: -1) else pages.size} " +
+                "screen0Pages=${if (twoPageNow) (pager?.pagesAt(0)?.size ?: -1) else 1} " +
                 "page=${pagerState.currentPage} tapPreset=${tapPreset.name} tapInvert=${tapInvert.name} " +
                 "auto=$autoEnabled/${autoInterval}s playing=$autoPlaying " +
                 "brightness=$brightnessOn/$brightnessValue"
@@ -277,6 +301,19 @@ fun ReaderScreen(
     fun applyTwoPageReversed(on: Boolean) {
         twoPageReversed = on
         ReaderPrefs.twoPageReversed = on
+    }
+
+    /**
+     * 封面独占（双页时第 1 页单独一屏）。
+     *
+     * 改完立刻生效：`pager` 的 remember key 里有 [coverAlone]，分屏表当场重建；
+     * 同时把当前逻辑页记下来，重建后按新表滚回同一页（见上面的 pendingCoverRealign）。
+     */
+    fun applyCoverAlone(on: Boolean) {
+        if (on == coverAlone) return
+        pendingCoverRealign = shownPage
+        coverAlone = on
+        ReaderPrefs.twoPageCoverAlone = on
     }
 
     fun applyAutoPage(on: Boolean) {
@@ -319,6 +356,18 @@ fun ReaderScreen(
     fun applyTapInvert(invert: TapInvert) {
         tapInvert = invert
         ReaderPrefs.tapInvert = invert.value
+    }
+
+    // 冒烟：进阅读器 N 毫秒后切一次「封面独占」（正式包恒 null）。
+    // 一个进程里前后各截一张，判据是「不退出阅读器，第一屏就从 1 页变 2 页」——
+    // 只截两张不同进程的图证明不了「立刻生效」，那可能是重启才起的效。
+    LaunchedEffect(smokeCoverToggleMs) {
+        val wait = smokeCoverToggleMs ?: return@LaunchedEffect
+        delay(wait)
+        val before = coverAlone
+        val pageBefore = shownPage
+        applyCoverAlone(!before)
+        IosLog.append("[cover] smoke toggle coverAlone $before -> $coverAlone page=$pageBefore")
     }
 
 
@@ -783,6 +832,8 @@ fun ReaderScreen(
             onBrightnessValue = { applyBrightnessValue(it) },
             twoPageReversed = twoPageReversed,
             onTwoPageReversed = { applyTwoPageReversed(it) },
+            coverAlone = coverAlone,
+            onCoverAlone = { applyCoverAlone(it) },
             tapPreset = tapPreset,
             onTapPreset = { applyTapPreset(it) },
             tapInvert = tapInvert,
