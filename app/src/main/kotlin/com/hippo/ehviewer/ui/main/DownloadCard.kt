@@ -3,6 +3,7 @@ package com.hippo.ehviewer.ui.main
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -89,14 +90,18 @@ fun DownloadCard(
                 }
             }
         }
-        if (selectMode) {
-            Card {
-                thumb(info)
-            }
-        } else {
-            Card(onClick = onThumbClick) {
-                thumb(info)
-            }
+        // 封面是卡里**第二个**可点击区域：原来它只有 onClick，长按会被这个内层 Card 吃掉、
+        // 传不到外层 CrystalCard 的 onLongClick —— 而封面正是卡片上最大的一块，
+        // 于是「长按卡片进多选」在列表视图里基本进不去。这里把长按一起转给外层。
+        // 选择态里也保留 onClick（走 onThumbClick），否则点封面是一块死区。
+        // 这个 material3 版本的 Card 没有 onLongClick 重载，用 combinedClickable 挂上去
+        Card(
+            modifier = Modifier.combinedClickable(
+                onClick = onThumbClick,
+                onLongClick = onLongClick,
+            ),
+        ) {
+            thumb(info)
         }
         val stateFailed = stringResource(R.string.download_state_failed)
         val stateFailed2 = stringResource(R.string.download_state_failed_2, info.legacy)

@@ -51,6 +51,7 @@ import com.ehviewer.core.files.sendTo
 import com.ehviewer.core.model.GalleryInfo
 import com.ehviewer.core.util.logcat
 import com.hippo.ehviewer.download.DownloadManager
+import com.hippo.ehviewer.util.AppLog
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -500,13 +501,24 @@ object EhDB {
      *
      * 幂等、开销是一次带 WHERE 的 UPDATE，启动时跑一次就够。
      */
-    suspend fun resetOversizedSimpleTags(maxBytes: Int = 64 * 1024): Int = runCatching {
-        db.galleryDao().clearOversizedSimpleTags(maxBytes)
-    }.onSuccess { cleared ->
-        if (cleared > 0) {
-            logcat(TAG) { "resetOversizedSimpleTags: 清掉 $cleared 行超长标签（> $maxBytes 字节）" }
-        }
-    }.getOrDefault(0)
+    suspend fun resetOversizedSimpleTags(maxBytes: Int = 64 * 1024): Int {
+        val startedAt = System.nanoTime()
+        val cleared = runCatching { db.galleryDao().clearOversizedSimpleTags(maxBytes) }
+            .onFailure { AppLog.w("EhDB", "resetOversizedSimpleTags 失败（阈值 ${maxBytes}B）", it) }
+            .getOrDefault(-1)
+        val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000
+        // **不管清了几行都打一行**：这条只在启动时跑一次，日志是唯一能证明「扫过了」的证据。
+        // 走 AppLog（自带文件落盘，不依赖 LogcatLogger 有没有装好）——
+        // 之前只在 cleared > 0 时用 logcat() 打，而那时 LogcatLogger 可能还没装，
+        // 于是「功能成立但日志没了」。
+        AppLog.i(
+            "EhDB",
+            "resetOversizedSimpleTags: 扫了 ${elapsedMs}ms，命中 $cleared 行（阈值 $maxBytes 字节）" +
+                if (cleared < 0) "，查询失败" else "，已清成 NULL",
+        )
+        logcat("EhDB") { "resetOversizedSimpleTags: hit=$cleared elapsed=${elapsedMs}ms limit=$maxBytes" }
+        return cleared.coerceAtLeast(0)
+    }
 
     suspend fun syncFavoriteRows() = db.localFavoritesDao().list()
 
