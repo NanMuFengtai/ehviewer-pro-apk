@@ -305,7 +305,29 @@ jobs:
         with:
           name: preview-apks
           path: apks
+      # 一天最多发一个预览包：看 UTC 日期。同一天已经发过**别的** tag 的预览包就跳过；
+      # 同 tag 的重跑不算（那是修一次失败的发布，应该允许继续）。
+      - name: Check daily preview quota
+        id: quota
+        shell: bash
+        run: |
+          set -euo pipefail
+          today=$(date -u +%Y-%m-%d)
+          gh release list --limit 200 --json tagName,createdAt \
+            --jq '.[] | select(.tagName | endswith("-preview")) | [.tagName, .createdAt] | @tsv' \
+            > previews.tsv || true
+          already=$(awk -v d="$today" -v mine="$RELEASE_TAG" \
+            '$2 ~ ("^" d) && $1 != mine { print $1 }' previews.tsv | head -1)
+          echo "今天（UTC $today）已有的预览包：$(wc -l < previews.tsv | tr -d ' ') 个总量，当天首个=${already:-无}"
+          # 自己这个 tag 已经存在 = 修一次失败的发布，允许继续；否则当天有别的预览包就跳过
+          if [[ -n "$already" ]] && ! gh release view "$RELEASE_TAG" > /dev/null 2>&1; then
+            echo "::notice::今天已经发过 $already，本次跳过预览发布（一天最多一个）"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Publish preview release with four APKs
+        if: steps.quota.outputs.skip != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -349,6 +371,28 @@ jobs:
           printf '%s\n' "$expected" | diff -u - published-assets || exit 1
           gh api "repos/$GH_REPO/git/ref/tags/$RELEASE_TAG" > /dev/null
           echo "PREVIEW PUBLISHED: $RELEASE_TAG with 4 APKs (debug signing)"
+      # 只留最近 5 个 preview：更早的连 release 带 tag 一起删。
+      # 用 always()：这一跑就算被「一天一次」跳过了，也该顺手把堆积的清掉。
+      - name: Prune old preview releases (keep latest 5)
+        if: always()
+        shell: bash
+        run: |
+          set -uo pipefail
+          gh release list --limit 200 --json tagName,createdAt \
+            --jq '.[] | select(.tagName | endswith("-preview")) | [.createdAt, .tagName] | @tsv' \
+            | sort -r > all-preview.tsv || true
+          total=$(wc -l < all-preview.tsv | tr -d ' ')
+          echo "现有 preview 发布 ${total} 个，保留最近 5 个"
+          if [[ "$total" -le 5 ]]; then
+            echo "没有需要清理的"
+            exit 0
+          fi
+          tail -n +6 all-preview.tsv | while IFS=$'\t' read -r created tag; do
+            [[ -n "${tag:-}" ]] || continue
+            echo "删除旧预览发布 $tag（$created）"
+            gh release delete "$tag" --yes --cleanup-tag \
+              || echo "::warning::删除 $tag 失败（继续，下次再清）"
+          done
 
   package:
     needs: [prepare, build]
