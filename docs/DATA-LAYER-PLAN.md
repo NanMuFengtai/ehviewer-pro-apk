@@ -783,7 +783,7 @@ ubuntu-latest 上 KVM 设备是有的，但**默认没有权限**。`android-emu
 
 `timeout-minutes` 同时从 20 提到 35：KVM 没开时 boot 就吃掉 10 分钟，场景一个都没跑就超时。
 
-**这三层要连起来看**：`continue-on-error` 掩盖的不是一个 bug，是一串。每修掉一层，
+**这五层要连起来看**：`continue-on-error` 掩盖的不是一个 bug，是一串。每修掉一层，
 红点往后挪一格，才能看见下一层：
 
 | 层 | 现象 | 根因 | 是不是同步逻辑的问题 |
@@ -792,6 +792,7 @@ ubuntu-latest 上 KVM 设备是有的，但**默认没有权限**。`android-emu
 | 2 | job 红在「构建」，4 分钟 | 浅克隆，`git rev-list` exit 128 | 不是 |
 | 3 | job 红在「起模拟器」，10 分钟 | 没开 KVM，退化成 `-accel off` | 不是 |
 | 4 | 场景真的跑了，`PASS 17 / FAIL 4` | S01 假设「本机有数据」，CI 是空库 | **是（脚本前置）** |
+| 5 | 场景全过 `PASS 21 / FAIL 0`，job 仍红 | `script:` 逐行执行，多行 `{ }` 块语法错 | 不是（记录代码） |
 
 **观察期第四批（`48022234189`，KVM 之后）**：模拟器终于起来了，12 场景真的跑了：
 
@@ -826,14 +827,61 @@ FAIL  S06 远端补回来了   不成立（[ 0 -gt 0 ]）
   PASS  S01 远端日志非空   成立
 ```
 
-顺带修了一个把信息吃掉的小问题：workflow 里 `... | tee log` 之后取 `${PIPESTATUS[0]}`，
-但 `android-emulator-runner` 用 `/usr/bin/sh` 跑 script，Linux 上那是 dash，
-报 `Bad substitution` 并把**真实退出码变成 2**——明明跑了 17 PASS / 4 FAIL，summary 里
-退出码写的是 2。改成先落文件、再从 `$?` 取退出码，最后 cat。
+**观察期第五批（`48024969151`）**：**场景全过了**——
 
-**这条也值得单独记**：`PIPESTATUS`、`[[ ]]`、`${var//x/y}` 这类 bash 专有语法，
-在 `script:` 块里全部不能用（action 用 `sh` 执行），而且失败方式很隐蔽——
-它不报「语法错」，它报 `Bad substitution` 然后继续往下跑，把真实的退出码和后续命令都带偏。
+```
+  PASS 21 / FAIL 0 / SKIP 5
+  全过
+```
+
+但 job 还是 failure，红的不是场景，是记录结果的那段：
+
+```
+[command]/usr/bin/sh -c {
+/usr/bin/sh: 1: Syntax error: end of file unexpected (expecting "}")
+##[error]The process '/usr/bin/sh' failed with exit code 2
+```
+
+`android-emulator-runner` 的 `script:` 是**逐行**交给 `/usr/bin/sh` 执行的（日志里一行一条
+`[command]/usr/bin/sh -c ...`），多行 `{ ... } >> "$GITHUB_STEP_SUMMARY"` 会被拆成独立命令，
+`{` 单独一行就语法错。**同步回归其实全过了，是记录结果的代码把结论判错了。**
+
+修法（`e39ca22`）：整段逻辑挪进 `tools/ci-e2e-step.sh`（自带 bash shebang，
+`[[ ]]`、`PIPESTATUS` 也不受限），workflow 只留一行 `script: bash tools/ci-e2e-step.sh`。
+脚本还支持本地复跑：`ADB=... CI_DEVICE_A=emulator-5558 bash tools/ci-e2e-step.sh`。
+
+**顺便记两个「bash 专有语法在 sh 里悄悄失效」的坑**，它们的共同点是**不报语法错**：
+
+- `... | tee log` 之后取 `${PIPESTATUS[0]}`：dash 报 `Bad substitution`，然后把**真实退出码变成 2**。
+  跑了 17 PASS / 4 FAIL，summary 里退出码写的是 2。改成先落文件、再从 `$?` 取。
+- `{ ... } >> file` 多行块：被逐行执行后语法错，让 `PASS 21 / FAIL 0` 也判失败。
+
+所以 `script:` 块里不要写多行 shell 结构（`{ }`、`if/fi`、`for/done`），
+要复杂逻辑就落文件、一行调用——顺带还能本地跑，不用每次都推一次 CI 才能验证。
+
+### 2.14.2.1 观察期收口：连续三次 job 级 success
+
+修到第五层之后，连续跑了三次（`e39ca22`，同一分支，故意串行——同 ref 的
+`concurrency` 是 `cancel-in-progress`，同时触发会互相取消）：
+
+| # | run | workflow | **job** | 耗时 | 场景 |
+|---|---|---|---|---|---|
+| 1 | 48027851985 | success | **success** | 8m40s | `PASS 21 / FAIL 0 / SKIP 5` |
+| 2 | 48029484308 | success | **success** | 7m14s | `PASS 21 / FAIL 0 / SKIP 5` |
+| 3 | 48030861685 | success | **success** | 7m01s | `PASS 21 / FAIL 0 / SKIP 5` |
+
+耗时 7~9 分钟，中位约 7 分半。**这是观察期以来第一次 job 级真绿**——同步回归真的跑过、
+真的全过。之前那 10 次「workflow 绿 / job 红」一次都没跑到过场景。
+
+SKIP 的 5 条是双机场景（S03/S04/S05/S09）和 S13（「库里没有这本书」——CI 上 seed 的是
+990001，S13 探的是 900001，触发不了；本地有那本所以 PASS）。**SKIP 不是 PASS**，
+双机那四条只有接两台设备时才验得到。
+
+**给决定是否改成阻断的建议：先别删 `continue-on-error`。** 这三次全是同一天、同一环境、
+同一份代码修完立刻跑的——修完就跑绿是应该的，**还没证明它在别人改同步代码时也稳**。
+建议再看两三天自然触发（`paths` 命中就自动跑），累计到 8~10 次 job 级 success 再改成阻断。
+真要现在改，至少把「构建超时」「模拟器 boot 失败」这两种基础设施红和代码回归区分开，
+别让它们混进同一个报警。
 
 ### 2.14.3 怎么判「workflow 绿」和「job 绿」
 
