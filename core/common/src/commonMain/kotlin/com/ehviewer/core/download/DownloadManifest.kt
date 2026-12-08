@@ -73,14 +73,20 @@ object DownloadManifests {
     const val CURRENT_VERSION = 1
 
     // encodeDefaults：version / savedAt 有默认值，不打开就不会写进文件，iOS 那边会读不到
+    // explicitNulls = false：chapterId / bytes 为空时**省略键**，和两端历史上的文件字节级一致
+    // （开着它会写 `"chapterId":null`，读端都吃，但 diff 出来是「每本都多一行 null」，没必要）
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
+        explicitNulls = false
     }
+
+    /** 序列化成写进 `pages.json` 的那段文本；单测拿它跟历史文件逐字节比。 */
+    internal fun encodeToString(manifest: DownloadManifest): String = json.encodeToString(DownloadManifest.serializer(), manifest)
 
     fun write(dir: Path, manifest: DownloadManifest) {
         runCatching {
-            val bytes = json.encodeToString(DownloadManifest.serializer(), manifest).encodeToByteArray()
+            val bytes = encodeToString(manifest).encodeToByteArray()
             (dir / FILE_NAME).write { write(bytes) }
         }
     }
