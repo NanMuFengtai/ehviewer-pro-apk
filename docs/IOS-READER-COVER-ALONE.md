@@ -118,7 +118,8 @@ iOS 是同一个 Composable 里换表，所以必须自己做这一步对齐。*
 
 - 冒烟 [run 47986792182](https://github.com/NanMuFengtai/ehviewer-pro-apk/actions/runs/47986792182)：**SUCCESS，73 分钟**，
   **`ALIVE=73 / GONE=0`**（原来 71 条，本轮 +2：`reader-cover-live`、`multi-chapter-2page-nocover`）。
-- 编译门禁 `47985085210` / `47985270184`：**success**（shared/core 改动都过了一次 iOS framework 编译）。
+- 编译门禁：`47985085210`（功能提交）、`47985270184`（冒烟时序）、`47997247397`（分支最新 `be65342`，含日志补字段）**全部 success**。
+- 本机回归：`core:common 268` / `app 325` / `core:data 209` 全过（`explicitNulls` 主要影响 Android 的写盘，app 那 325 条里含 `ChapterStorePageSizeTest` 等清单相关用例）。
 
 ### 4.1 同一进程里切开关：第一屏 1 页 → 2 页
 
