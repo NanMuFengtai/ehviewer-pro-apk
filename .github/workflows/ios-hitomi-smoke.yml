@@ -81,6 +81,43 @@ jobs:
           xcrun simctl install "$UDID" "$APP"
           mkdir -p artifacts
 
+          # ---- 贴中线夹具：三张纯色 PNG ----
+          # App 只负责读盘和排版；图由这里生成，是为了让 measure-glue.py 能按像素量
+          # 「两页等高、中线贴住」——不靠眼睛看截图。
+          #   00000001.png 1080×1520 红   00000002.png 1080×700 绿   00000003.png 1080×508 蓝
+          GLUE_CONTAINER=$(xcrun simctl get_app_container "$UDID" moe.tarsin.ehviewer data 2>/dev/null || true)
+          if [ -n "$GLUE_CONTAINER" ]; then
+            python3 - "$GLUE_CONTAINER/Library/Application Support/downloads/glue-fixture" <<'PY'
+          import os
+          import struct
+          import sys
+          import zlib
+
+          out = sys.argv[1]
+          os.makedirs(out, exist_ok=True)
+
+          def write_png(path, width, height, rgb):
+              row = b'\x00' + bytes(rgb) * width
+              raw = row * height
+              def chunk(tag, body):
+                  return (struct.pack('>I', len(body)) + tag + body +
+                          struct.pack('>I', zlib.crc32(tag + body) & 0xffffffff))
+              data = (b'\x89PNG\r\n\x1a\n' +
+                      chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 2, 0, 0, 0)) +
+                      chunk(b'IDAT', zlib.compress(raw, 6)) +
+                      chunk(b'IEND', b''))
+              open(path, 'wb').write(data)
+              print("fixture %s %dx%d %d bytes" % (path, width, height, len(data)))
+
+          write_png(os.path.join(out, '00000001.png'), 1080, 1520, (200, 60, 60))
+          write_png(os.path.join(out, '00000002.png'), 1080, 700, (40, 160, 90))
+          write_png(os.path.join(out, '00000003.png'), 1080, 508, (60, 90, 200))
+          PY
+            ls -la "$GLUE_CONTAINER/Library/Application Support/downloads/glue-fixture" || true
+          else
+            echo "WARN: 拿不到 app container，贴中线夹具没生成"
+          fi
+
           # 抓进程日志，hitomi 的域名发现/请求失败都会打在这里
           xcrun simctl spawn "$UDID" log stream --level debug --predicate 'process == "EhViewer"' > artifacts/sim-log.txt 2>&1 &
           LOGPID=$!
@@ -242,6 +279,21 @@ jobs:
           xcrun simctl io "$UDID" screenshot "artifacts/reader-cover-off.png" || true
           echo "shot reader-cover-off $(stat -f%z artifacts/reader-cover-off.png 2>/dev/null || echo 0) bytes"
           report_alive reader-cover-live "$COVER_PID"
+
+          # 贴中线：同一对图拍「贴之前 / 贴之后」，再用 measure-glue.py 按像素量，
+          # 不靠眼睛判断有没有对齐。第三张是「按规则该回退」的那对（窄页只剩 25%）。
+          glue_shoot() {
+            local route="$1" name="$2"
+            shoot "$route" "$name" 45
+            if sips -s format bmp "artifacts/$name.png" --out "artifacts/$name.bmp" >/dev/null 2>&1; then
+              python3 tools/measure-glue.py "artifacts/$name.bmp" "$name" || echo "MEASURE $name: 解析失败"
+            else
+              echo "MEASURE $name: bmp 转换失败"
+            fi
+          }
+          glue_shoot reader-glue-off reader-glue-off
+          glue_shoot reader-glue reader-glue
+          glue_shoot reader-glue-fallback reader-glue-fallback
           zoom_seq reader-zoom-2page reader-zoom-2page-in 5 reader-zoom-2page-reset
           zoom_seq reader-zoom-vertical reader-zoom-vertical-in 5 reader-zoom-vertical-scroll
 

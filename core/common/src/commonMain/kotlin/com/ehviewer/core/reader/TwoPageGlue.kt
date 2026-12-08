@@ -70,4 +70,12 @@ object TwoPageGlue {
     }
 
     private fun Float?.sanitized(): Float? = this?.takeIf { it.isFinite() && it in MIN_ASPECT..MAX_ASPECT }
+
+    /**
+     * 解码出来的像素尺寸 → 宽高比；拿不到或尺寸/比例离谱时返回 null（走半屏回退）。
+     *
+     * 两端都从**解码结果**取尺寸，不从清单里猜：清单里的 `width/height` 是下载时记的，
+     * 转码/重下之后可能对不上，而贴中线算错一格就是一条缝。
+     */
+    fun aspectOf(width: Int, height: Int): Float? = if (width <= 0 || height <= 0) null else (width.toFloat() / height).sanitized()
 }

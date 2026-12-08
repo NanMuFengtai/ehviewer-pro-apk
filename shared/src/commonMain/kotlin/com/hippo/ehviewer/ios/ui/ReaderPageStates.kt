@@ -93,7 +93,7 @@ internal fun ReaderNetImage(
     index: Int,
     modifier: Modifier,
     contentScale: ContentScale,
-    onDecoded: () -> Unit = {},
+    onDecoded: (width: Int, height: Int) -> Unit = { _, _ -> },
 ) {
     var failed by remember(url) { mutableStateOf<String?>(null) }
     var tiny by remember(url) { mutableStateOf<String?>(null) }
@@ -124,7 +124,7 @@ internal fun ReaderNetImage(
                     tiny = "第 ${index + 1} 页解码异常（${w}×$h）"
                     IosLog.append("[reader] net page $index unusable ${w}x$h")
                 } else {
-                    onDecoded()
+                    onDecoded(w, h)
                 }
             },
             onError = { state ->
@@ -152,7 +152,7 @@ internal fun LocalPageImage(
     index: Int,
     modifier: Modifier,
     contentScale: ContentScale,
-    onDecoded: () -> Unit = {},
+    onDecoded: (width: Int, height: Int) -> Unit = { _, _ -> },
 ) {
     // 预取命中：图已经解码好了，直接画，省掉读盘 + 解码。
     val prefetched = remember(path) { NextChapterPrefetch.take(path) }
@@ -165,7 +165,7 @@ internal fun LocalPageImage(
         ReaderPerf.pageComposed(index)
         if (prefetched != null) {
             ReaderPerf.pageReady(index, prefetched = true)
-            onDecoded()
+            onDecoded(prefetched.width, prefetched.height)
             return@LaunchedEffect
         }
         bytes = null
@@ -216,7 +216,7 @@ internal fun LocalPageImage(
                             IosLog.append("[reader] local page $index unusable from $path: ${w}x$h")
                         } else {
                             ReaderPerf.pageReady(index, prefetched = false)
-                            onDecoded()
+                            onDecoded(w, h)
                         }
                     },
                     onError = { state ->

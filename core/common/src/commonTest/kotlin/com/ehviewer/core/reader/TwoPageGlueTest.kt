@@ -122,4 +122,64 @@ class TwoPageGlueTest {
         assertEquals(1080f, layout.width, 0.01f)
         layout.slots.forEach { assertEquals(540f, it.width, 0.01f) }
     }
+
+    // ---------- 尺寸 → 宽高比（iOS 从解码结果取，不从清单猜） ----------
+
+    @Test
+    fun `像素尺寸换算宽高比`() {
+        assertEquals(0.7105f, TwoPageGlue.aspectOf(1080, 1520)!!, 0.001f)
+        assertEquals(1.5428f, TwoPageGlue.aspectOf(1080, 700)!!, 0.001f)
+        assertEquals(2.126f, TwoPageGlue.aspectOf(1080, 508)!!, 0.001f)
+    }
+
+    @Test
+    fun `尺寸无效时拿不到宽高比`() {
+        listOf(
+            0 to 1520,
+            1080 to 0,
+            -1080 to 1520,
+            1080 to -1,
+            // 1×100000 这种长条：比例 1e-5，超出合理范围
+            1 to 100000,
+            // 100000×1 同理
+            100000 to 1,
+        ).forEach { (w, h) ->
+            assertEquals(null, TwoPageGlue.aspectOf(w, h), "size=$w x $h")
+        }
+    }
+
+    /**
+     * iPhone 竖屏（1206 px 宽、阅读区约 2100 px 高）下，哪些混比例对**能贴**、哪些按规则回退。
+     *
+     * 这条是实拍选图的依据：码匠举例的 1080×1520 + 1080×508 在这块视口里会回退——
+     * 等高一算，窄的那页只剩屏宽的 25%，低于 28% 的下限（Android 同一条规则）。
+     * 所以实拍用 1080×1520 + 1080×700（窄页 31.5%），另留一条 508 的对子专门验回退。
+     */
+    @Test
+    fun `iPhone 视口下混比例对的能贴与回退`() {
+        val viewportW = 1206f
+        val viewportH = 2100f
+        // 能贴：1080x1520（0.7105）+ 1080x700（1.5428）
+        val gluedLayout = glued(
+            TwoPageGlue.compute(
+                viewportW,
+                viewportH,
+                listOf(TwoPageGlue.aspectOf(1080, 1520), TwoPageGlue.aspectOf(1080, 700)),
+            ),
+        )
+        assertEquals(gluedLayout.slots[0].height, gluedLayout.slots[1].height, 0.01f)
+        assertEquals(viewportW, gluedLayout.width, 0.5f)
+        // 高度受屏宽限制：1206 / 2.2533 ≈ 535.2
+        assertEquals(535.2f, gluedLayout.height, 0.5f)
+        // 窄页 380 / 屏宽 = 31.5%，高于 28% 下限
+        assertTrue(gluedLayout.slots[0].width / viewportW > TwoPageGlue.MIN_SLOT_FRACTION)
+
+        // 回退：把 700 换成 508（2.126），窄页只剩 25%
+        val fallback = TwoPageGlue.compute(
+            viewportW,
+            viewportH,
+            listOf(TwoPageGlue.aspectOf(1080, 1520), TwoPageGlue.aspectOf(1080, 508)),
+        )
+        assertEquals(TwoPageGlueLayout.HalfAndHalf, fallback)
+    }
 }

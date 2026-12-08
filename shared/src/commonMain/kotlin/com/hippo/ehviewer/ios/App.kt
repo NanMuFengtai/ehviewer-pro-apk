@@ -621,6 +621,67 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
         )
     }
 
+    // DSH_SMOKE_ROUTE=reader-glue / -off / -fallback：双页贴中线的对照实拍。
+    //
+    // 夹具是工作流写进 `<downloads>/glue-fixture/` 的三张纯色 PNG：
+    //   00000001.png 1080×1520（红）  00000002.png 1080×700（绿）  00000003.png 1080×508（蓝）
+    // 纯色块是为了让 workflow 能用 python 按像素量「两页等高、中线贴住」——不靠眼睛。
+    // App 这里只读盘：不联网、不生成图，PageRef 的 width/height 也留 0，
+    // 逼着贴中线去用**解码出来的尺寸**（这正是产品里的真实取值路径）。
+    LaunchedEffect(route) {
+        if (route !in setOf("reader-glue", "reader-glue-off", "reader-glue-fallback")) {
+            return@LaunchedEffect
+        }
+        val dir = (DownloadDirs.root() + "/glue-fixture").toPath()
+        fun fixturePage(name: String, index: Int): PageRef? {
+            val path = dir / name
+            if (!FileSystem.SYSTEM.exists(path)) return null
+            return PageRef(
+                url = "https://invalid.invalid/glue-$index.png",
+                width = 0,
+                height = 0,
+                localPath = path.toString(),
+            )
+        }
+        val first = fixturePage("00000001.png", 0) ?: run {
+            IosLog.append("[smoke] glue: 夹具不存在（$dir）")
+            return@LaunchedEffect
+        }
+        val pairTag: String
+        val second: PageRef?
+        when (route) {
+            // 回退那一组：1080×1520 + 1080×508，窄页只剩屏宽 25%，低于 core 的 28% 下限
+            "reader-glue-fallback" -> {
+                pairTag = "fallback-508"
+                second = fixturePage("00000003.png", 2)
+            }
+            // 能贴的那一组：1080×1520 + 1080×700（窄页 31.5%）
+            else -> {
+                pairTag = "pair"
+                second = fixturePage("00000002.png", 1)
+            }
+        }
+        val secondPage = second ?: run {
+            IosLog.append("[smoke] glue: 第二页缺失（$pairTag）")
+            return@LaunchedEffect
+        }
+        ReaderPrefs.horizontal = true
+        ReaderPrefs.twoPage = true
+        ReaderPrefs.twoPageReversed = false
+        // 关掉封面独占：两页都在第 0 屏，一进阅读器就能截到这一对
+        ReaderPrefs.twoPageCoverAlone = false
+        ReaderPrefs.autoPage = false
+        ReadProgress.write(Site.HITOMI, GLUE_FIXTURE_GID, 0, chapter = null)
+        IosLog.append("[smoke] glue route=$route pair=$pairTag pages=2 start=0")
+        screen = Screen.Reader(
+            site = Site.HITOMI,
+            id = GLUE_FIXTURE_GID,
+            title = "贴中线夹具·$pairTag",
+            pages = listOf(first, secondPage),
+            token = GLUE_FIXTURE_ID,
+        )
+    }
+
     // DSH_SMOKE_ROUTE=reader-prefs：设置即时生效审计（和设弹窗同一批 apply 函数）。
     // 一个进程里逐项改：双页 → 反向 → 自动翻页 → 点按反转 → 亮度 → 回单页 → 条漫。
     LaunchedEffect(route) {
@@ -1351,6 +1412,8 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                 smokePrefs = route == "reader-prefs",
                 // 封面独占：同一个进程里切一次，前后各截一张（证明「立刻生效」而不是重启才变）
                 smokeCoverToggleMs = if (route == "reader-cover-live") 12_000L else null,
+                // 贴中线：正式包恒 true；只有 `reader-glue-off` 这条冒烟把它关掉拍对照图
+                twoPageGlue = route != "reader-glue-off",
                 onSelectChapter = { index ->
                     val refs = chapterReaderPages(s.site, readerKey, index)
                     if (refs != null) {
@@ -1645,6 +1708,10 @@ private var searchRequest by mutableStateOf("")
 
 /** 冒烟用的那本：ISH BARBARIA，6 页，直链，最适合验下载。 */
 private const val SMOKE_DOWNLOAD_ID = "4383139"
+
+/** 贴中线夹具：下载目录里的假 gallery id（目录名，token 用）与进度用的 Long id。 */
+private const val GLUE_FIXTURE_ID = "glue-fixture"
+private const val GLUE_FIXTURE_GID = 999002L
 
 /** 冒烟用的多话构造本 id（不是真站点 id，只在本机下载目录里）。 */
 private const val SMOKE_CHAPTER_ID = "999001"

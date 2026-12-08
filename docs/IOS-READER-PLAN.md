@@ -110,7 +110,7 @@
 **iOS 方案**：分三层，和 Android 同构但少一层缓存。
 
 1. `TwoPagePager` 等价物 —— **直接复用 Android 那份纯逻辑**（见 §3 决策 A）。
-2. 新 `TwoPageReader`（shared 里的 Compose）：pager 的 pageCount 用 `screenCount`，一屏渲染 `pagesAt(screen)` 里 1–2 个 `HeaderImage`，横向并排 + 各占一半宽；`reversed` 只决定屏内左右（`Row` 里换顺序），翻页方向由 `reverseLayout` 决定。
+2. 新 `TwoPageReader`（shared 里的 Compose）：pager 的 pageCount 用 `screenCount`，一屏渲染 `pagesAt(screen)` 里 1–2 个 `HeaderImage`；`reversed` 只决定屏内左右（`Row` 里换顺序），翻页方向由 `reverseLayout` 决定。**一屏两页的摆法是 core 的 `TwoPageGlue`（贴中线，和 Android 同一份）**：两页等高、按各自比例拼起来居中，拿不到尺寸/比例太脏/一页被挤成细条时回退到各占半屏（2026-12-08 补，见 `IOS-READER-GLUE.md`）。
 3. 自己的 `screenToFirstPage` 写进度：**进度键里存的仍然是逻辑页号**，写盘时用 `screenToFirstPage`，读回时用 `pageToScreen` 换算初始屏 —— 这样单页/双页切换进度不会丢。
 
 边界（照抄 Android 的规则，别再想一遍）：
