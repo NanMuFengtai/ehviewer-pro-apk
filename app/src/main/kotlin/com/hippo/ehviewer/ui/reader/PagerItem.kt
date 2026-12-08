@@ -20,6 +20,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.WavyProgressIndicatorDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -216,6 +217,15 @@ fun PagerItem(
                         modifier = Modifier.padding(8.dp),
                     ) {
                         Text(text = stringResource(id = R.string.action_retry))
+                    }
+                    // 换源/限流这类失败，重试几次也不行：给一条不依赖重试的退路
+                    LocalReaderExit.current?.let { exit ->
+                        TextButton(
+                            onClick = exit,
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        ) {
+                            Text(text = "回列表", color = Color.White.copy(alpha = 0.85f))
+                        }
                     }
                 }
             }
