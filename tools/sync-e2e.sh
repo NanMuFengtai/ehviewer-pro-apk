@@ -463,7 +463,7 @@ if [ -n "$DEVICE_B" ]; then echo "  B=$DEV_B"; fi
 # 本地能过只因为那台设备碰巧有历史数据。灌 5 本确定存在的书（各带一条本地收藏）。
 if [ -z "$ONLY" ] || [[ "S01 首同步" == *"$ONLY"* ]]; then
   printf '\n== 前置 灌数据\n'
-  if harness_ok "$DEVICE_A" seedGalleries -e count 5 -e site eh -e gidBase 990001; then
+  if harness_ok "$DEVICE_A" seedGalleries -e count 5 -e site eh -e gidBase 900001; then
     log_lines "$DEVICE_A" | grep -E "SEED " | tail -1 | sed 's/^/  /'
   else
     printf '  灌数据失败，S01／S06 会跟着红\n'
