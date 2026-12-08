@@ -35,6 +35,37 @@ object PicacgFake {
 
     fun isFakeImage(url: String): Boolean = url.startsWith(IMAGE_SCHEME)
 
+    /**
+     * 「模拟直链过期」时用的假图床主机。
+     *
+     * 打开 [expiredToken] 后，正文页地址不再是 `fake-image:`（那种是本地生成、不经过 HTTP），
+     * 而是这个主机下的 http 地址：第一次取 `/pages` 给 `token=stale`，取图回 401；
+     * 阅读器回详情刷新一次后给 `token=fresh`，重放拿到图。
+     * 这样「401 → 刷新直链 → 重放一次」这条真机路径不用真账号也能验。
+     */
+    const val IMAGE_HOST = "fake.picacg.local"
+
+    fun usesFakeImageHost(url: String): Boolean = url.contains(IMAGE_HOST)
+
+    /** 取图时假图床返回的状态码：`token=fresh` 才给 200。 */
+    fun imageStatus(url: String): Int = if (url.contains("token=fresh")) 200 else 401
+
+    /** `/pages` 被请求过几次：[expiredToken] 用它决定「第一次给旧令牌，刷新后给新令牌」。 */
+    private val pagesCalls = kotlin.concurrent.atomics.AtomicInt(0)
+
+    /**
+     * 让正文页直链一开始就过期（只在 debug 的假数据里用）。
+     *
+     * 打开后第一次 `/pages` 给 `token=stale`，之后（也就是刷新过一次）给 `token=fresh`；
+     * 每次改写这个开关都会清零计数，方便反复演示。
+     */
+    @Volatile
+    var expiredToken: Boolean = false
+        set(value) {
+            field = value
+            pagesCalls.store(0)
+        }
+
     /** 相关推荐的编号起点，避开列表页（页码 × 100 + 序号）用掉的那段。 */
     private const val RECOMMEND_BASE = 900_000
 
@@ -181,8 +212,16 @@ object PicacgFake {
     }
 
     private fun pagesBody(order: Int): String {
+        // 模拟直链过期：走 http 假图床，第一次给旧令牌，刷新一次后给新令牌
+        val stale = expiredToken && pagesCalls.addAndFetch(1) <= 1
         val docs = (1..12).joinToString(",") { page ->
-            "{\"media\":{\"fileServer\":" + str(IMAGE_SCHEME) + ",\"path\":" + str("p$order-$page") + "}}"
+            if (expiredToken) {
+                val token = if (stale) "stale" else "fresh"
+                "{\"media\":{\"fileServer\":" + str("https://$IMAGE_HOST/media/") + ",\"path\":" +
+                    str("p$order-$page.jpg?token=$token") + "}}"
+            } else {
+                "{\"media\":{\"fileServer\":" + str(IMAGE_SCHEME) + ",\"path\":" + str("p$order-$page") + "}}"
+            }
         }
         return "{\"code\":200,\"message\":\"success\",\"data\":{\"pages\":{\"docs\":[$docs]," +
             "\"total\":12,\"page\":1,\"pages\":1}}}"

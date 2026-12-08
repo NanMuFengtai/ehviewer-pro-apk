@@ -80,7 +80,9 @@ object PicacgHttp : SourceHttp {
     /** 图片字节（正文页/封面用；picacg 的图不需要 Referer/token）。 */
     suspend fun bytes(url: String, headers: Map<String, String> = emptyMap()): ByteArray {
         val response = get(url, headers, null)
-        if (!response.isSuccess) throw IOException("HTTP ${response.status}: $url")
+        // 401/403 用专门的异常类型抛：直链令牌过期时上层要换 URL 重放一次，
+        // 其它 4xx/5xx 重放没意义，两者的区别就在这里
+        if (!response.isSuccess) throw PicacgImageHttpException(response.status, url)
         return response.body
     }
 }

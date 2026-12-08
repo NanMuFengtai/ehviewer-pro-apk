@@ -281,7 +281,12 @@ fun AnimatedVisibilityScope.ReaderScreen(args: ReaderScreenArgs, navigator: Dest
                 val loader = result.value
                 val info = (args as? ReaderScreenArgs.Gallery)?.info
                 key(loader) {
-                    ReaderScreen(loader, info)
+                    // 错误页的「回列表」：在这里注入一次，PagerItem 直接取，不用穿四层参数
+                    CompositionLocalProvider(
+                        LocalReaderExit provides { navigator.popBackStack() },
+                    ) {
+                        ReaderScreen(loader, info)
+                    }
                 }
             }
         }

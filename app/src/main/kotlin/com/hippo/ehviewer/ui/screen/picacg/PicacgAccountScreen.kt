@@ -165,6 +165,7 @@ fun AnimatedVisibilityScope.PicacgAccountScreen(navigator: DestinationsNavigator
 private fun PicacgTuningBlock() {
     var fake by remember { mutableStateOf(Settings.picacgFake.value) }
     var fakeSignedOut by remember { mutableStateOf(PicacgFake.signedOut) }
+    var fakeExpiredToken by remember { mutableStateOf(PicacgFake.expiredToken) }
 
     Text(text = "哔咔设置", style = MaterialTheme.typography.titleSmall)
     Spacer(Modifier.height(6.dp))
@@ -232,6 +233,22 @@ private fun PicacgTuningBlock() {
                     PicacgRepository.syncState()
                 },
                 label = { Text(text = if (fakeSignedOut) "模拟未登录：开" else "模拟未登录：关") },
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "模拟直链过期：打开后正文页直链第一次是过期的（取图回 401），" +
+                    "阅读器回详情刷新直链后才能取到图——用来验「401 → 刷新 → 重放一次」。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(6.dp))
+            FilterChip(
+                selected = fakeExpiredToken,
+                onClick = {
+                    fakeExpiredToken = !fakeExpiredToken
+                    PicacgFake.expiredToken = fakeExpiredToken
+                },
+                label = { Text(text = if (fakeExpiredToken) "模拟直链过期：开" else "模拟直链过期：关") },
             )
         }
     }

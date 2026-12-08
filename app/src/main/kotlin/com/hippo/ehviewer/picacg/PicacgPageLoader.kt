@@ -4,25 +4,35 @@ import com.ehviewer.core.files.delete
 import com.ehviewer.core.files.exists
 import com.ehviewer.core.files.sendTo
 import com.ehviewer.core.source.SourceGalleryDetail
+import com.ehviewer.core.source.SourceImage
 import com.hippo.ehviewer.gallery.NextChapterPrefetcher
 import com.hippo.ehviewer.gallery.PageLoader
 import com.hippo.ehviewer.gallery.PagePrefetchCache
 import com.hippo.ehviewer.image.Image
 import com.hippo.ehviewer.image.ImageSource
 import com.hippo.ehviewer.image.PathSource
+import com.hippo.ehviewer.util.AppLog
 import com.hippo.ehviewer.util.displayString
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okio.Path
 
-/** 在飞 + 排队的请求上限，网络卡死时不能无限堆协程。 */
-private const val MAX_QUEUED_REQUESTS = 12
+private const val TAG = "PicacgPageLoader"
+
+/** 连续失败到上限后给的提示：不是这一页坏了，是整条链路（多半是网络/限流）在失败。 */
+private const val GIVE_UP_MESSAGE = "连续 ${PicacgImagePolicy.MAX_CONSECUTIVE_FAILURES} 次取图失败，已暂停自动重试"
+
+/** 停止自动重试后再请求这一页时给的提示。 */
+private const val STOPPED_MESSAGE = "自动重试已暂停，点「重试」再试一次"
 
 /**
  * 哔咔的阅读器页加载器。
@@ -42,6 +52,21 @@ class PicacgPageLoader(
 ) : PageLoader(scope, null, startPage, detail.pages.size), NextChapterPrefetcher {
 
     private val jobs = ConcurrentHashMap<Int, Job>()
+
+    /**
+     * 取图槽位：同一话最多 [PicacgImagePolicy.MAX_CONCURRENT_FETCHES] 个请求同时在飞。
+     *
+     * 以前是每页一个协程直接 launch（上限 12），一话十几张图会同时打向图床，
+     * 结果是被限流、然后集体慢慢失败——看起来像「阅读器卡住」。
+     */
+    private val fetchSlots = Semaphore(PicacgImagePolicy.MAX_CONCURRENT_FETCHES)
+
+    /** 连续失败次数（成功一次就清零）。到上限就停下，别无限重试烧流量。 */
+    private val consecutiveFailures = AtomicInteger(0)
+
+    /** 连续失败到上限后置位；用户手动点「重试」（force）会清掉。 */
+    @Volatile
+    private var stopped = false
 
     override val title: String
         get() = detail.gallery.title.ifBlank { "哔咔 #${detail.gallery.id}" }
@@ -126,17 +151,41 @@ class PicacgPageLoader(
         if (force) {
             jobs.remove(index)?.cancel()
             PicacgImages.clearChapter(detail.gallery.id, chapterId)
+            // 用户手动点重试：把「已暂停」和连续失败计数清掉，重新给这条链路机会
+            stopped = false
+            consecutiveFailures.set(0)
+        }
+        if (stopped) {
+            notifyPageFailed(index, STOPPED_MESSAGE)
+            return
         }
         if (jobs[index]?.isActive == true) return
-        if (jobs.size >= MAX_QUEUED_REQUESTS) return
+        if (jobs.size >= PicacgImagePolicy.MAX_QUEUED_REQUESTS) return
         val job = scope.launch {
-            runCatching {
-                PicacgImages.ensure(detail.gallery.id, chapterId, index, detail.pages[index])
-            }.onSuccess {
-                notifySourceReady(index)
-            }.onFailure {
-                if (it is CancellationException) return@onFailure
-                notifyPageFailed(index, it.displayString())
+            fetchSlots.withPermit {
+                runCatching {
+                    PicacgImages.ensure(
+                        galleryId = detail.gallery.id,
+                        chapter = chapterId,
+                        index = index,
+                        image = detail.pages[index],
+                        // 直链令牌过期（401/403）时回详情重新取这一页，只重放一次
+                        refreshImage = { refreshPageImage(index) },
+                    )
+                }.onSuccess {
+                    consecutiveFailures.set(0)
+                    notifySourceReady(index)
+                }.onFailure {
+                    if (it is CancellationException) return@onFailure
+                    val streak = consecutiveFailures.incrementAndGet()
+                    if (PicacgImagePolicy.shouldGiveUp(streak)) {
+                        stopped = true
+                        AppLog.w(TAG, "连续 $streak 次取图失败，暂停自动重试 chapter=$chapterId last=${it.displayString()}")
+                        notifyPageFailed(index, GIVE_UP_MESSAGE)
+                    } else {
+                        notifyPageFailed(index, it.displayString())
+                    }
+                }
             }
         }
         jobs[index] = job
@@ -152,6 +201,13 @@ class PicacgPageLoader(
         jobs.clear()
         snapshot.forEach { it.cancel() }
     }
+
+    /** 回详情重新取这一页的直链（令牌过期时用）。拿不到就返回 null，让上层保留原错误。 */
+    private suspend fun refreshPageImage(index: Int): SourceImage? = runCatching {
+        PicacgRepository.source().detail(detail.gallery.id, chapterId).pages.getOrNull(index)
+    }.onFailure {
+        AppLog.w(TAG, "refresh page url failed chapter=$chapterId page=$index", it)
+    }.getOrNull()
 
     override fun isRequestInFlight(index: Int): Boolean = jobs[index]?.isActive == true
 
