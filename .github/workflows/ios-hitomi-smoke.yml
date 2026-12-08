@@ -294,6 +294,13 @@ jobs:
           glue_shoot reader-glue-off reader-glue-off
           glue_shoot reader-glue reader-glue
           glue_shoot reader-glue-fallback reader-glue-fallback
+
+          # 读完自动进下一话：四条判据，判据看 [auto-next] 日志行 + 截图页码
+          #   正常触发（切到第 2 话第 1 页）/ 碰屏取消 / 最后一话不跳 / 开关关不跳
+          shoot auto-next auto-next-fired 45
+          shoot auto-next-touch auto-next-touch 45
+          shoot auto-next-last auto-next-last 45
+          shoot auto-next-off auto-next-off 45
           zoom_seq reader-zoom-2page reader-zoom-2page-in 5 reader-zoom-2page-reset
           zoom_seq reader-zoom-vertical reader-zoom-vertical-in 5 reader-zoom-vertical-scroll
 

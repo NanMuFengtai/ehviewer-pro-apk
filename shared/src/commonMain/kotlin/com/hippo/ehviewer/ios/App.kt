@@ -596,6 +596,37 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
         screen = Screen.Reader(Site.HITOMI, gid.hashCode().toLong(), "异常路径·$kind", pages, token = gid)
     }
 
+    // DSH_SMOKE_ROUTE=auto-next / -touch / -last / -off：读完自动进下一话的四条判据。
+    // 夹具是两话各 3 页（`ensureTwoChapterFixture`），四条都停在第 3 页：
+    //   auto-next        开 → 2.1 秒后切到下一话第 1 页
+    //   auto-next-touch  开 → 1.2 秒时碰屏 → 取消（reason=碰屏），不切话
+    //   auto-next-last   开 → 停在最后一话末页 → 不跳（reason=已是最后一话）
+    //   auto-next-off    关 → 不跳（reason=设置已关）
+    LaunchedEffect(route) {
+        if (route !in setOf("auto-next", "auto-next-touch", "auto-next-last", "auto-next-off")) {
+            return@LaunchedEffect
+        }
+        val chapters = ensureTwoChapterFixture() ?: return@LaunchedEffect
+        val index = if (route == "auto-next-last") chapters.size - 1 else 0
+        ReaderPrefs.horizontal = true
+        ReaderPrefs.twoPage = false
+        ReaderPrefs.autoPage = false
+        // 开关只看这一条：其余三条都要开着，否则「不跳」的结论会被 DISABLED 顶掉
+        ReaderPrefs.autoNextChapter = route != "auto-next-off"
+        // 停在第 3 页（3 页一话的末页）
+        ReadProgress.write(Site.HITOMI, SMOKE_CHAPTER_ID.toLong(), 2, chapter = index)
+        val refs = chapterReaderPages(Site.HITOMI, SMOKE_CHAPTER_ID, index) ?: return@LaunchedEffect
+        IosLog.append("[smoke] auto-next route=$route chapter=${index + 1}/${chapters.size} start=2")
+        screen = Screen.Reader(
+            site = Site.HITOMI,
+            id = SMOKE_CHAPTER_ID.toLong(),
+            title = "测试多话本",
+            pages = refs,
+            chapterIndex = index,
+            chapterTitles = chapters.map { it.title },
+        )
+    }
+
     // DSH_SMOKE_ROUTE=reader-cover-live：封面独占的开/关两次实拍（**同一个进程**）。
     // 6 页本、双页、从第 1 页开始：
     //   开（默认）→ 第 1 屏只有封面：screenCount=4、screen0Pages=1
@@ -1414,6 +1445,8 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
                 smokeCoverToggleMs = if (route == "reader-cover-live") 12_000L else null,
                 // 贴中线：正式包恒 true；只有 `reader-glue-off` 这条冒烟把它关掉拍对照图
                 twoPageGlue = route != "reader-glue-off",
+                // 碰屏取消自动衔接：只有这条路由在 1.2 秒时碰一屏（走真实手势同一条处理）
+                smokeTouchAfterMs = if (route == "auto-next-touch") 1_200L else null,
                 onSelectChapter = { index ->
                     val refs = chapterReaderPages(s.site, readerKey, index)
                     if (refs != null) {

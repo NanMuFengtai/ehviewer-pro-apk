@@ -1,6 +1,7 @@
 package com.hippo.ehviewer.ios.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,12 +38,18 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.ehviewer.core.reader.AUTO_NEXT_CHAPTER_STEP_MS
+import com.ehviewer.core.reader.AutoNextCancelReason
+import com.ehviewer.core.reader.AutoNextChapterState
 import com.ehviewer.core.reader.AutoPageController
 import com.ehviewer.core.reader.PageZoom
 import com.ehviewer.core.reader.PageZoomRules
 import com.ehviewer.core.reader.PrefetchDecision
 import com.ehviewer.core.reader.PrefetchSkip
 import com.ehviewer.core.reader.TwoPagePager
+import com.ehviewer.core.reader.autoNextChapterCancel
+import com.ehviewer.core.reader.autoNextChapterEvaluate
+import com.ehviewer.core.reader.autoNextChapterTick
 import com.ehviewer.core.reader.decideNextChapterPrefetch
 import com.hippo.ehviewer.ios.download.DownloadStore
 import com.hippo.ehviewer.ios.net.IosLog
@@ -142,6 +149,13 @@ fun ReaderScreen(
      * 第一屏的页数应当从 1 变 2（或反过来），而不是退出重进才变。
      */
     smokeCoverToggleMs: Long? = null,
+    /**
+     * 冒烟专用：进阅读器 N 毫秒后模拟**碰屏**（正式包恒 null）。
+     *
+     * 走的是和真实手势同一个 [onUserTouchedScreen]：取消自动衔接倒计时 + 放掉下一话预取。
+     * 这样「碰屏取消倒计时」验的是产品那条路径，不是直接改状态。
+     */
+    smokeTouchAfterMs: Long? = null,
     modifier: Modifier = Modifier,
 ) {
     // 切话耗时观测：章节变了才重新起跑（判据见 NextChapterPrefetch.kt 的 ReaderPerf）
@@ -161,8 +175,13 @@ fun ReaderScreen(
     var tapPreset by remember { mutableStateOf(TapPreset.fromValue(ReaderPrefs.tapPreset)) }
     var tapInvert by remember { mutableStateOf(TapInvert.fromValue(ReaderPrefs.tapInvert)) }
     var barsVisible by remember { mutableStateOf(true) }
+    // iOS 进阅读器默认就带顶栏/底栏（Android 是沉浸式），所以不能直接拿 barsVisible 当「用户打开了菜单」：
+    // 只有用户**自己**把栏切出来过才算 appbar 打开，否则一进阅读器自动衔接永远起不来。
+    var barsToggledByUser by remember { mutableStateOf(false) }
     var settingsOpen by remember { mutableStateOf(false) }
     var hint by remember { mutableStateOf<String?>(null) }
+    // 读完自动进下一话（默认关，缺省值和 Android 的 reader_auto_next_chapter 一致）
+    var autoNextEnabled by remember { mutableStateOf(ReaderPrefs.autoNextChapter) }
 
     val vertical = !horizontal
     // 本地优先：这本已经下载完就直接读盘（离线也能看），没下完的一页不改、照旧走网络
@@ -278,7 +297,7 @@ fun ReaderScreen(
                 "screenCount=${if (twoPageNow) (pager?.screenCount ?: -1) else pages.size} " +
                 "screen0Pages=${if (twoPageNow) (pager?.pagesAt(0)?.size ?: -1) else 1} " +
                 "page=${pagerState.currentPage} tapPreset=${tapPreset.name} tapInvert=${tapInvert.name} " +
-                "auto=$autoEnabled/${autoInterval}s playing=$autoPlaying " +
+                "auto=$autoEnabled/${autoInterval}s playing=$autoPlaying autoNext=$autoNextEnabled " +
                 "brightness=$brightnessOn/$brightnessValue"
         if (liveState.value != next) liveState.value = next
     }
@@ -360,6 +379,12 @@ fun ReaderScreen(
         ReaderPrefs.tapPreset = preset.value
     }
 
+    /** 读完自动进下一话（默认关）。改完立刻生效：状态机下一帧重新评估。 */
+    fun applyAutoNextChapter(on: Boolean) {
+        autoNextEnabled = on
+        ReaderPrefs.autoNextChapter = on
+    }
+
     fun applyTapInvert(invert: TapInvert) {
         tapInvert = invert
         ReaderPrefs.tapInvert = invert.value
@@ -427,6 +452,81 @@ fun ReaderScreen(
         }
     }
 
+    // 「下一話」的边界按**屏**算（双页一屏两页，末屏不等于末页）：和 Android 的 lastPagerIndex 同口径
+    val lastScreenIndex = if (vertical) {
+        (pages.size - 1).coerceAtLeast(0)
+    } else {
+        (screenCount - 1).coerceAtLeast(0)
+    }
+    val currentScreenIndex = if (vertical) listState.firstVisibleItemIndex else pagerState.currentPage
+    val atLastScreen = currentScreenIndex >= lastScreenIndex
+
+    // ---------- 读完自动进下一话（默认关，判据全在 core） ----------
+    // 语义和缺省值对齐 Android 的 `Settings.autoNextChapter`（`reader_auto_next_chapter`，默认 false）：
+    // 停在末屏两秒（三档 × 700ms）就切下一话第 1 页；碰屏/开顶栏/翻走/最后一话/条漫都取消或不启动。
+    // 判据用 core 的 `AutoNextChapter`——2026-12-08 从 app 搬进 core 的同一份，iOS 不写第二遍。
+    var autoNextState by remember { mutableStateOf(AutoNextChapterState()) }
+    // 「有没有下一话」和 `hasNextChapter` 不同：后者还要求「已经在末屏」，而状态机自己收 atEnd
+    val autoNextHasNext = chapterIndex + 1 < chapterTitles.size && onSelectChapter != null
+    // 「菜单打开」= 设置弹窗在，或者用户自己把栏切出来了（见 barsToggledByUser 的注释）
+    val autoNextAppBar = settingsOpen || (barsVisible && barsToggledByUser)
+
+    fun logAutoNext(event: String) {
+        val state = autoNextState
+        IosLog.append(
+            "[auto-next] $event chapter=${chapterIndex + 1}/${chapterTitles.size.coerceAtLeast(1)} " +
+                "title=${chapterTitles.getOrNull(chapterIndex)?.ifBlank { "-" } ?: "-"} " +
+                "screen=${currentScreenIndex + 1}/${lastScreenIndex + 1} atEnd=$atLastScreen " +
+                "countdown=${state.remainingMs}ms reason=${state.cancelReason?.label ?: "-"} fired=${state.fired}",
+        )
+    }
+
+    /**
+     * 用户碰屏：取消自动衔接倒计时，并放掉下一话预取。
+     *
+     * 真实手势和冒烟（`smokeTouchAfterMs`）都走这一条，不各写一份——
+     * 否则验出来的是「冒烟能取消、真手不能」这种假绿。
+     */
+    fun onUserTouchedScreen() {
+        if (autoNextState.running) {
+            autoNextState = autoNextChapterCancel(autoNextState, AutoNextCancelReason.TOUCH)
+            logAutoNext("cancel")
+        }
+        NextChapterPrefetch.clear("碰屏")
+    }
+
+    // 自动衔接：末屏倒计时。四类中断（碰屏 / 开顶栏 / 翻走 / 关开关）都由 core 的 evaluate 判，
+    // 这里只负责「按 700ms 走三档、走完切话」——和 Android 的 LaunchedEffect 同结构。
+    LaunchedEffect(autoNextEnabled, chapterIndex, atLastScreen, vertical, autoNextAppBar) {
+        val evaluated = autoNextChapterEvaluate(
+            state = autoNextState,
+            enabled = autoNextEnabled,
+            webtoon = vertical,
+            hasNextChapter = autoNextHasNext,
+            atEnd = atLastScreen,
+            appBarVisible = autoNextAppBar,
+        )
+        if (evaluated != autoNextState) {
+            autoNextState = evaluated
+            logAutoNext(if (evaluated.running) "start" else "skip")
+        }
+        if (!evaluated.running) return@LaunchedEffect
+        while (true) {
+            delay(AUTO_NEXT_CHAPTER_STEP_MS)
+            // 期间碰了屏幕：状态机已经被 onUserTouchedScreen 取消
+            if (!autoNextState.running) return@LaunchedEffect
+            val ticked = autoNextChapterTick(autoNextState)
+            autoNextState = ticked
+            logAutoNext(if (ticked.fired) "fire" else "tick")
+            if (ticked.fired) break
+            if (!ticked.running) return@LaunchedEffect
+        }
+        val next = chapterIndex + 1
+        IosLog.append("[auto-next] switch chapter=${chapterIndex + 1} -> ${next + 1}")
+        // 走的是和底栏「下一話」完全相同的回调；切话后 chapterIndex 变，新话从第 1 页开始
+        onSelectChapter?.invoke(next)
+    }
+
     // ---------- 缩放 ----------
     // 缩放态**按屏一份**（core 的 `zoomOwnerOf`）：单页模式一页一屏、双页模式一屏两页共用。
     // 纵向条漫是「一根长条」，整根一份，不跟着滚动位置重置。
@@ -437,7 +537,7 @@ fun ReaderScreen(
     val gestureModifier = Modifier.pointerInput(tapPreset, tapInvert, vertical, twoPageActive) {
         detectTapGestures(
             onDoubleTap = { _ ->
-                NextChapterPrefetch.clear("碰屏")
+                onUserTouchedScreen()
                 val before = pageZoom.value
                 pageZoom.value = PageZoomRules.doubleTap(before)
                 IosLog.append(
@@ -447,13 +547,14 @@ fun ReaderScreen(
                 )
             },
         ) { offset ->
-            // 碰屏就放掉预取（和 Android 的 NextChapterPrefetchGate.onTouch 同语义）：
+            // 碰屏：取消自动衔接倒计时 + 放掉预取（和 Android 的 NextChapterPrefetchGate.onTouch 同语义）：
             // 用户已经动手了，接着可能翻走或退出，别在后台占着内存
-            NextChapterPrefetch.clear("碰屏")
+            onUserTouchedScreen()
             // 缩放中单点 = 出/收菜单，不翻页：Android 手势矩阵里验过这条
             // （缩放中单点中心出菜单、点边不翻页），这边跟着对齐。
             if (pageZoom.value.zoomed) {
                 barsVisible = !barsVisible
+                barsToggledByUser = true
                 return@detectTapGestures
             }
             val width = size.width.toFloat().takeIf { it > 0f } ?: return@detectTapGestures
@@ -468,7 +569,10 @@ fun ReaderScreen(
             when (action) {
                 TapAction.PREV -> turn(-1)
                 TapAction.NEXT -> turn(1)
-                TapAction.MENU -> barsVisible = !barsVisible
+                TapAction.MENU -> {
+                    barsVisible = !barsVisible
+                    barsToggledByUser = true
+                }
                 TapAction.NONE -> Unit
             }
         }
@@ -482,22 +586,13 @@ fun ReaderScreen(
         }
     }
 
-    // 「下一話」的边界按**屏**算（双页一屏两页，末屏不等于末页）：和 Android 的 lastPagerIndex 同口径
-    val lastScreenIndex = if (vertical) {
-        (pages.size - 1).coerceAtLeast(0)
-    } else {
-        (screenCount - 1).coerceAtLeast(0)
-    }
-    val currentScreenIndex = if (vertical) listState.firstVisibleItemIndex else pagerState.currentPage
-    val atLastScreen = currentScreenIndex >= lastScreenIndex
-
     // 冒烟：首屏模拟一次边缘轻点。和手势走同一条解析路径，不绕过 resolveTapAction，
     // 所以「点下去没翻页/跳错话」这种问题能在这里复现出来。
     LaunchedEffect(smokeTap) {
         val edge = smokeTap ?: return@LaunchedEffect
         delay(1_500)
-        // 真实手势的第一件事就是放掉预取，冒烟也照做，否则验出来的是「假点击」
-        NextChapterPrefetch.clear("碰屏")
+        // 真实手势的第一件事就是放掉预取 + 取消自动衔接，冒烟也照做，否则验出来的是「假点击」
+        onUserTouchedScreen()
         IosLog.append("[smoke] smoke-tap edge=$edge")
         val x = if (edge == "left") 0.05f else 0.95f
         // 注意别用上面的 `vertical`（组合期算出来的 val，会是启动时的快照）：
@@ -527,6 +622,8 @@ fun ReaderScreen(
     LaunchedEffect(chapterIndex) {
         if (lastChapter == chapterIndex) return@LaunchedEffect
         lastChapter = chapterIndex
+        // 上一话触发过 fired=true，不复位的话新话末屏永远不会再倒计时
+        autoNextState = AutoNextChapterState()
         pagerState.scrollToPage(0)
         listState.scrollToItem(0)
         IosLog.append("[reader] switch chapter=${chapterIndex + 1} -> page 1")
@@ -570,6 +667,14 @@ fun ReaderScreen(
                 pageIndices = decision.pages,
             )
         }
+    }
+
+    // 冒烟：N 毫秒后碰一下屏幕（走真实手势同一条 onUserTouchedScreen）
+    LaunchedEffect(smokeTouchAfterMs) {
+        val wait = smokeTouchAfterMs ?: return@LaunchedEffect
+        delay(wait)
+        IosLog.append("[smoke] auto-next touch at ${wait}ms")
+        onUserTouchedScreen()
     }
 
     // 设置即时生效冒烟：逐项改，每改一项打一行「当时的派生状态」
@@ -807,6 +912,24 @@ fun ReaderScreen(
                 }
             }
 
+            // 自动衔接倒计时：只有真在倒计时才出现；碰屏立刻消失（状态机被取消，displaySecond 变 null）
+            autoNextState.displaySecond?.let { second ->
+                Surface(
+                    color = Color(0xCC000000),
+                    shape = RoundedCornerShape(20.dp),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 24.dp),
+                ) {
+                    Text(
+                        text = "下一話 · $second",
+                        color = Color(0xFFFFFFFF),
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
+            }
+
             hint?.let { text ->
                 Surface(
                     color = Color(0xCC000000),
@@ -849,6 +972,8 @@ fun ReaderScreen(
             onTapPreset = { applyTapPreset(it) },
             tapInvert = tapInvert,
             onTapInvert = { applyTapInvert(it) },
+            autoNextChapter = autoNextEnabled,
+            onAutoNextChapter = { applyAutoNextChapter(it) },
             onDismiss = { settingsOpen = false },
         )
     }
