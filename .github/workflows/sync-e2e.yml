@@ -21,6 +21,7 @@ on:
       - 'app/src/main/kotlin/com/hippo/ehviewer/sync/**'
       - 'app/src/androidTest/kotlin/com/hippo/ehviewer/sync/**'
       - 'tools/sync-e2e.sh'
+      - 'tools/ci-e2e-step.sh'
       - 'tools/webdav-test-server/**'
       - '.github/workflows/sync-e2e.yml'
   pull_request:
@@ -29,6 +30,7 @@ on:
       - 'app/src/main/kotlin/com/hippo/ehviewer/sync/**'
       - 'app/src/androidTest/kotlin/com/hippo/ehviewer/sync/**'
       - 'tools/sync-e2e.sh'
+      - 'tools/ci-e2e-step.sh'
       - 'tools/webdav-test-server/**'
       - '.github/workflows/sync-e2e.yml'
   workflow_dispatch:
