@@ -4,6 +4,7 @@ import com.ehviewer.core.download.ChapterLayout
 import com.ehviewer.core.download.ChapterPlan
 import com.ehviewer.core.download.DownloadPage
 import com.ehviewer.core.download.DownloadPlan
+import com.ehviewer.core.download.extension
 import com.hippo.ehviewer.ios.net.IosLog
 import com.hippo.ehviewer.ios.source.Site
 import okio.FileSystem
@@ -72,6 +73,17 @@ object ChapterFixture {
                     ext = "webp",
                 )
             }
+            // 夹具也要写字节数：和真实下载同一条路径，多话本的完整性校验才验得到
+            val sizes = downloadPages.indices.map { pageIndex ->
+                runCatching {
+                    FileSystem.SYSTEM.metadata(
+                        dir / DownloadLayout.pageName(
+                            pageIndex,
+                            downloadPages[pageIndex].extension(),
+                        ),
+                    ).size
+                }.getOrNull()
+            }
             PagesManifest.write(
                 dir = dir,
                 site = site.name.lowercase(),
@@ -80,6 +92,7 @@ object ChapterFixture {
                 pages = downloadPages,
                 savedAt = Clock.System.now().toEpochMilliseconds(),
                 chapterId = "${chapterIndex + 1}",
+                pageBytes = sizes,
             )
             created += Chapter(titles[chapterIndex], pages)
         }

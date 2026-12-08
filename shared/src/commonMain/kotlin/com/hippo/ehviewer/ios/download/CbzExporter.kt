@@ -64,10 +64,11 @@ object CbzExporter {
 
             val inputs = ArrayList<StoredZip.Input>(pages.size + 1)
             for ((index, page) in pages.withIndex()) {
-                val file = chapter.dir / DownloadLayout.pageName(index, page.ext)
+                val ext = normalizeExtension(page.ext) ?: extensionFromUrl(page.url) ?: DEFAULT_DOWNLOAD_EXT
+                val file = chapter.dir / DownloadLayout.pageName(index, ext)
                 val bytes = FileSystem.SYSTEM.read(file) { readByteArray() }
                 require(bytes.isNotEmpty()) { "空页文件：$file" }
-                inputs += StoredZip.Input(DownloadLayout.pageName(index, page.ext), bytes)
+                inputs += StoredZip.Input(DownloadLayout.pageName(index, ext), bytes)
             }
             inputs += StoredZip.Input(
                 CBZ_COMIC_INFO,
