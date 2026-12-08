@@ -16,13 +16,13 @@
 | 5 | 自动翻页 | `reader.autoPage` + `autoPageInterval` + `autoPageLoop` | 有 |
 | 6 | 点按区域预设 | `reader.tapPreset`（0–5） | 有 |
 | 7 | 点按区域反转 | `reader.tapInvert`（0–3） | 有 |
-| — | coverAlone（封面单独一屏） | — | **没有**：iOS 的 `TwoPagePager(coverAlone = true)` 是写死的，设置页没有这一项 |
+| 8 | 封面独占（第 1 页单独一屏） | `reader.twoPageCoverAlone`（缺省 true） | **2026-12-08 补上**：原来写死 `coverAlone = true`，见 [IOS-READER-COVER-ALONE.md](IOS-READER-COVER-ALONE.md) |
 | — | 贴中线（两页合并中线） | — | **没有**：iOS 的 `TwoPagePagerView` 是 `Row` + 各占一半，没有贴中线这套 |
 | — | 自动衔接（读完进下一话） | — | **没有**：Android 独有；iOS 是底栏「下一話」按钮手动切 |
 | — | 双击缩放 | — | **不是设置项**，是手势（上一轮做的） |
 | — | 音量键翻页 | — | iOS 没有（音量键被系统占用，Android 独有） |
 
-所以「九项」在 iOS 上只能落成 **7 项**，其余三项：coverAlone / 贴中线 / 自动衔接是 Android 独有，
+所以「九项」在 iOS 上现在落成 **8 项**（本轮补了封面独占），剩下两项贴中线 / 自动衔接是 Android 独有；
 双击缩放在 iOS 是手势不是设置。
 
 ## 2. 判据与结论
@@ -41,6 +41,7 @@
 | 点按反转 | **立刻** | 改 `tapInvert=水平` 后同一帧解析左缘 `action=NEXT` |
 
 结论：**7 项全部立刻生效，0 项需要退出重进**——和书虫在 Android 上的结论一致。
+第 8 项（封面独占）是这之后补的，它的即时生效判据单独记在 [IOS-READER-COVER-ALONE.md](IOS-READER-COVER-ALONE.md) §2.1。
 原因也一致：这些值都是 `remember { mutableStateOf(...) }`，设置弹窗改的就是这份 state（同时写回 Prefs），
 没有「只写 Prefs、不通知 UI」的漏监听。
 
@@ -123,4 +124,5 @@ seed 一次。所以：
 - 只验了「阅读器内的设置弹窗」。从设置页（阅读器外）改同一批键，要退出重进才生效——那是设计使然
   （阅读器实例在进页面时读一次 Prefs），不是漏监听。
 - 亮度的设备证据是「当场读回 0.35」，截图上分辨不出屏幕亮度差异（模拟器的亮度本来就不跟随）。
-- coverAlone / 贴中线 / 自动衔接 iOS 没有实现，所以这轮没有对应结论；要做得先加设置项和引擎支持。
+- 贴中线 / 自动衔接 iOS 没有实现，所以这轮没有对应结论；要做得先加设置项和引擎支持。
+- coverAlone 已于 2026-12-08 补成设置项（本文审计当时还是写死的 true）。
