@@ -112,14 +112,18 @@ jobs:
             -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
             -camera-back none -camera-front none
           script: |
+            # 注意：这个 script 由 reactivecircus runner 用 /bin/sh 执行，不是 bash。
+            # 所以不能用管道拿退出码（sh 没有 PIPESTATUS，会报
+            #   /usr/bin/sh: 1: Bad substitution
+            # 然后整步以 exit 2 结束，跟同步结果无关）。改成落地文件再读。
             set -uo pipefail
             chmod +x tools/sync-e2e.sh
             started=$(date +%s)
             # 脚本默认的 ADB 是 Windows 路径；CI 上走 PATH 里的 adb。
-            # 不用 set -e：要拿到退出码写进 summary，再决定这一步成不成。
-            ADB=adb bash tools/sync-e2e.sh --device-a emulator-5554 2>&1 | tee /tmp/e2e.log
-            code=${PIPESTATUS[0]}
+            ADB=adb bash tools/sync-e2e.sh --device-a emulator-5554 > /tmp/e2e.log 2>&1
+            code=$?
             elapsed=$(( $(date +%s) - started ))
+            cat /tmp/e2e.log
 
             # 观察期要看的是「哪些场景在红、跑多久」，两样都写到 job summary，
             # 两三周后拿这张表决定能不能改成阻断。
