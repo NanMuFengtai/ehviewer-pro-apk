@@ -78,7 +78,12 @@ jobs:
           save-if: false
 
       - name: 构建 debug 与 androidTest 包
-        run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --console=plain --no-daemon
+        # -PciBuild 跳过 app/build.gradle.kts 里的 git 查询（版本号/commit sha/仓库名）。
+        # 这里是浅克隆（checkout 默认 fetch-depth: 1），`git rev-list --count 97a7de3..HEAD`
+        # 找不到基准提交，exit 128；配置阶段抛 ProcessExecutionException，构建直接红。
+        # 主 CI（ci.yml）用 fetch-depth: 0 所以看不到这个问题；iOS 那三个 workflow 传的就是 -PciBuild。
+        # e2e 不关心版本号，用开关比拉全历史省事。
+        run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest -PciBuild --console=plain --no-daemon
 
       - name: 起模拟器跑端到端
         uses: reactivecircus/android-emulator-runner@v2

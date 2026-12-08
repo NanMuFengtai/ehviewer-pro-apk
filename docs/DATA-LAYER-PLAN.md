@@ -735,6 +735,49 @@ keep-alive 上残留的 `{}` 会被当成下一个请求行，服务端直接 40
 **结论（给决定是否改成阻断用）**：在「能构建」之前，别把这行删掉——它现在挡住的不是
 同步回归，而是构建。等补完 native 前置、连续几次 job 级 success 之后，再谈改成阻断。
 
+**观察期第二批（补完 native 前置之后，`48000252040` / `48000415906`）**：job 仍是 `failure`，
+5m09s / 6m19s 就结束了，但**失败位置往前挪了一步**——native 前置三步骤（apt、`rustup target add`、
+`rust-cache`）全 `success`，红在了「构建 debug 与 androidTest 包」里的另一件事：
+
+```
+Build file 'app/build.gradle.kts': failed to compute value with custom source
+'org.gradle.api.internal.provider.sources.process.ProcessOutputValueSource'
+(output of the external process 'git') with ProcessExecutionException:
+Process 'command 'git'' finished with non-zero exit value 128
+```
+
+根因是**浅克隆**：`sync-e2e.yml` 的 `actions/checkout@v6` 没写 `fetch-depth`（默认 1），
+而 `app/build.gradle.kts` 用 `git rev-list --count 97a7de3..HEAD` 算版本号，基准提交
+`97a7de3` 不在浅克隆的历史里 → exit 128 → 配置阶段抛 `ProcessExecutionException`，构建直接红。
+
+主 CI（`ci.yml`）看得到同一个问题吗？看不到——它写的是 `fetch-depth: 0`，完整历史，所以一直是绿的。
+**同一个仓库、同一个构建命令，因为 checkout 深度不同，一个绿一个红。** 这类差异只有真的跑一次 job 才暴露。
+
+修法：构建命令加 `-PciBuild`（`app/build.gradle.kts` 里既有的开关，跳过全部 git 查询，
+用固定的版本号/commit sha；iOS 那三个 workflow 用的就是它）。e2e 不关心版本号，
+比拉全历史省事，也比改成 `fetch-depth: 0` 少花 checkout 时间。
+
+### 2.14.3 怎么判「workflow 绿」和「job 绿」
+
+`continue-on-error: true` 挂在 job 上时，job 失败 → **workflow 结论仍是 `success`**。
+所以「CI 绿了」这句话在这个 workflow 上是无意义的，必须看到 job 级：
+
+```bash
+# workflow 级（会被 continue-on-error 掩盖，不要用这个下结论）
+gh run list --workflow=sync-e2e.yml --limit 5
+
+# job 级（真正要看的）
+gh run view <run-id> --json jobs \
+  --jq '.jobs[] | "\(.name) = \(.conclusion) (\(.startedAt) → \(.completedAt))"'
+
+# 失败时看是哪一步
+gh run view <run-id> --json jobs --jq '.jobs[0].steps[] | "\(.number). \(.name) = \(.conclusion // .status)"'
+```
+
+判据：`.jobs[].conclusion == "success"` 才算过。`.conclusion` 为 `failure` 时，
+再看 `steps[]` 里哪一步红——要注意 **`skipped` 不等于 `success`**（本轮前两次就是这样：
+「起模拟器跑端到端」是 `skipped`，同步场景一个都没跑）。
+
 ### 2.14.1 这个脚本抓到的两个真 bug
 
 **① 一行 2.3 MB 的 `SIMPLE_TAGS` 让整个同步崩死。**
