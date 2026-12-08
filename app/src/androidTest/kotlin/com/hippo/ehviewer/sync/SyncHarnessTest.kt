@@ -130,6 +130,24 @@ class SyncHarnessTest {
         }
     }
 
+    /**
+     * 灌 N 本确定存在的书（各带一条本地收藏）—— 给 S01 一个**不依赖设备原有数据**的前置。
+     *
+     * `-e count 5 -e site eh -e gidBase 990001`
+     *
+     * 之前 e2e 在 CI 上红在 S01「首同步有推送 不成立（[ 0 -gt 0 ]）」：CI 的模拟器是
+     * 全新空库，没有任何东西可推；本地能过只因为那台设备碰巧有 113 条数据。
+     */
+    @Test
+    fun seedGalleries() = runBlocking<Unit> {
+        val count = argValue("count")?.toIntOrNull() ?: 5
+        val site = argValue("site") ?: "eh"
+        val gidBase = argValue("gidBase")?.toLongOrNull() ?: 990001L
+        val written = EhDB.testSeedGalleries(count, site, gidBase)
+        val probe = EhDB.testReadGallery(site, gidBase)
+        Log.i(tag, "SEED count=$count site=$site gidBase=$gidBase written=$written probe=($probe)")
+    }
+
     /** 本机日志整体规模（条数、最大 seq）—— 并发测试前后对得上。 */
     @Test
     fun dumpLog() = runBlocking<Unit> {

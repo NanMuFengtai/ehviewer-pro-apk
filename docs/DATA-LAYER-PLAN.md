@@ -735,6 +735,175 @@ keep-alive 上残留的 `{}` 会被当成下一个请求行，服务端直接 40
 **结论（给决定是否改成阻断用）**：在「能构建」之前，别把这行删掉——它现在挡住的不是
 同步回归，而是构建。等补完 native 前置、连续几次 job 级 success 之后，再谈改成阻断。
 
+**观察期第二批（补完 native 前置之后，`48000252040` / `48000415906`）**：job 仍是 `failure`，
+5m09s / 6m19s 就结束了，但**失败位置往前挪了一步**——native 前置三步骤（apt、`rustup target add`、
+`rust-cache`）全 `success`，红在了「构建 debug 与 androidTest 包」里的另一件事：
+
+```
+Build file 'app/build.gradle.kts': failed to compute value with custom source
+'org.gradle.api.internal.provider.sources.process.ProcessOutputValueSource'
+(output of the external process 'git') with ProcessExecutionException:
+Process 'command 'git'' finished with non-zero exit value 128
+```
+
+根因是**浅克隆**：`sync-e2e.yml` 的 `actions/checkout@v6` 没写 `fetch-depth`（默认 1），
+而 `app/build.gradle.kts` 用 `git rev-list --count 97a7de3..HEAD` 算版本号，基准提交
+`97a7de3` 不在浅克隆的历史里 → exit 128 → 配置阶段抛 `ProcessExecutionException`，构建直接红。
+
+主 CI（`ci.yml`）看得到同一个问题吗？看不到——它写的是 `fetch-depth: 0`，完整历史，所以一直是绿的。
+**同一个仓库、同一个构建命令，因为 checkout 深度不同，一个绿一个红。** 这类差异只有真的跑一次 job 才暴露。
+
+修法：构建命令加 `-PciBuild`（`app/build.gradle.kts` 里既有的开关，跳过全部 git 查询，
+用固定的版本号/commit sha；iOS 那三个 workflow 用的就是它）。e2e 不关心版本号，
+比拉全历史省事，也比改成 `fetch-depth: 0` 少花 checkout 时间。
+
+**观察期第三批（`-PciBuild` 之后，`48018837724`）**：**构建第一次 `success`**——观察期以来
+头一回走完「构建 debug 与 androidTest 包」。红点又往后挪一格，到「起模拟器跑端到端」：
+
+```
+You're running a Linux VM where hardware acceleration is not available.
+Disabling Linux hardware acceleration.
+$ emulator -port 5554 -avd test ... -accel off
+...
+error: could not connect to TCP port 5554: Connection refused
+```
+
+ubuntu-latest 上 KVM 设备是有的，但**默认没有权限**。`android-emulator-runner` 检测不到就退回
+`-accel off` 纯软件模拟，x86_64 镜像 600 秒 boot 不起来，最后只剩一句连不上 5554。
+修法是 action README 要求的那条 udev 规则：
+
+```yaml
+- name: Enable KVM group perms
+  run: |
+    echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+      | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+    sudo udevadm control --reload-rules
+    sudo udevadm trigger --name-match=kvm
+```
+
+`timeout-minutes` 同时从 20 提到 35：KVM 没开时 boot 就吃掉 10 分钟，场景一个都没跑就超时。
+
+**这五层要连起来看**：`continue-on-error` 掩盖的不是一个 bug，是一串。每修掉一层，
+红点往后挪一格，才能看见下一层：
+
+| 层 | 现象 | 根因 | 是不是同步逻辑的问题 |
+|---|---|---|---|
+| 1 | job 红在「构建」，5~8 分钟 | 缺 native 前置（autoconf/libwebp/rust targets） | 不是 |
+| 2 | job 红在「构建」，4 分钟 | 浅克隆，`git rev-list` exit 128 | 不是 |
+| 3 | job 红在「起模拟器」，10 分钟 | 没开 KVM，退化成 `-accel off` | 不是 |
+| 4 | 场景真的跑了，`PASS 17 / FAIL 4` | S01 假设「本机有数据」，CI 是空库 | **是（脚本前置）** |
+| 5 | 场景全过 `PASS 21 / FAIL 0`，job 仍红 | `script:` 逐行执行，多行 `{ }` 块语法错 | 不是（记录代码） |
+
+**观察期第四批（`48022234189`，KVM 之后）**：模拟器终于起来了，12 场景真的跑了：
+
+```
+  PASS 17 / FAIL 4 / SKIP 5
+  有失败，退出码 1
+```
+
+4 个 FAIL 是同一件事：
+
+```
+FAIL  S01 首同步有推送   不成立（[ 0 -gt 0 ]）
+FAIL  S01 maxSeq>0             不成立（[ 0 -gt 0 ]）
+FAIL  S01 远端日志非空   不成立（[ 0 -gt 0 ]）
+FAIL  S06 远端补回来了   不成立（[ 0 -gt 0 ]）
+```
+
+**根因是脚本的环境依赖，不是同步逻辑**：S01 测「本机有数据 → 首同步推上去」，但它
+**没有任何前置数据**。本地 5558 上碰巧有 113 条历史/收藏所以过；CI 的模拟器是全新安装的
+空库，`pushed` 自然是 0。
+
+修法（`bab5ed8`）：给 harness 加 `seedGalleries`（写 `GALLERIES` + `LOCAL_FAVORITES`，
+收藏才是同步真正要推的），S01 之前灌 5 本，并打一行带 `probe` 的日志确认真的写进去了：
+
+```
+== 前置 灌数据
+  SYNC-HARNESS: SEED count=5 site=eh gidBase=990001 written=5 probe=(e2e-990001|1|10|-2|false)
+== S01 首同步
+  PASS  S01 首同步有推送   成立
+  PASS  S01 maxSeq>0             成立
+  PASS  S01 远端日志 HTTP    = 200
+  PASS  S01 远端日志非空   成立
+```
+
+**观察期第五批（`48024969151`）**：**场景全过了**——
+
+```
+  PASS 21 / FAIL 0 / SKIP 5
+  全过
+```
+
+但 job 还是 failure，红的不是场景，是记录结果的那段：
+
+```
+[command]/usr/bin/sh -c {
+/usr/bin/sh: 1: Syntax error: end of file unexpected (expecting "}")
+##[error]The process '/usr/bin/sh' failed with exit code 2
+```
+
+`android-emulator-runner` 的 `script:` 是**逐行**交给 `/usr/bin/sh` 执行的（日志里一行一条
+`[command]/usr/bin/sh -c ...`），多行 `{ ... } >> "$GITHUB_STEP_SUMMARY"` 会被拆成独立命令，
+`{` 单独一行就语法错。**同步回归其实全过了，是记录结果的代码把结论判错了。**
+
+修法（`e39ca22`）：整段逻辑挪进 `tools/ci-e2e-step.sh`（自带 bash shebang，
+`[[ ]]`、`PIPESTATUS` 也不受限），workflow 只留一行 `script: bash tools/ci-e2e-step.sh`。
+脚本还支持本地复跑：`ADB=... CI_DEVICE_A=emulator-5558 bash tools/ci-e2e-step.sh`。
+
+**顺便记两个「bash 专有语法在 sh 里悄悄失效」的坑**，它们的共同点是**不报语法错**：
+
+- `... | tee log` 之后取 `${PIPESTATUS[0]}`：dash 报 `Bad substitution`，然后把**真实退出码变成 2**。
+  跑了 17 PASS / 4 FAIL，summary 里退出码写的是 2。改成先落文件、再从 `$?` 取。
+- `{ ... } >> file` 多行块：被逐行执行后语法错，让 `PASS 21 / FAIL 0` 也判失败。
+
+所以 `script:` 块里不要写多行 shell 结构（`{ }`、`if/fi`、`for/done`），
+要复杂逻辑就落文件、一行调用——顺带还能本地跑，不用每次都推一次 CI 才能验证。
+
+### 2.14.2.1 观察期收口：连续三次 job 级 success
+
+修到第五层之后，连续跑了三次（`e39ca22`，同一分支，故意串行——同 ref 的
+`concurrency` 是 `cancel-in-progress`，同时触发会互相取消）：
+
+| # | run | workflow | **job** | 耗时 | 场景 |
+|---|---|---|---|---|---|
+| 1 | 48027851985 | success | **success** | 8m40s | `PASS 21 / FAIL 0 / SKIP 5` |
+| 2 | 48029484308 | success | **success** | 7m14s | `PASS 21 / FAIL 0 / SKIP 5` |
+| 3 | 48030861685 | success | **success** | 7m01s | `PASS 21 / FAIL 0 / SKIP 5` |
+
+耗时 7~9 分钟，中位约 7 分半。**这是观察期以来第一次 job 级真绿**——同步回归真的跑过、
+真的全过。之前那 10 次「workflow 绿 / job 红」一次都没跑到过场景。
+
+SKIP 的 5 条是双机场景（S03/S04/S05/S09）和 S13（「库里没有这本书」——CI 上 seed 的是
+990001，S13 探的是 900001，触发不了；本地有那本所以 PASS）。**SKIP 不是 PASS**，
+双机那四条只有接两台设备时才验得到。
+
+**给决定是否改成阻断的建议：先别删 `continue-on-error`。** 这三次全是同一天、同一环境、
+同一份代码修完立刻跑的——修完就跑绿是应该的，**还没证明它在别人改同步代码时也稳**。
+建议再看两三天自然触发（`paths` 命中就自动跑），累计到 8~10 次 job 级 success 再改成阻断。
+真要现在改，至少把「构建超时」「模拟器 boot 失败」这两种基础设施红和代码回归区分开，
+别让它们混进同一个报警。
+
+### 2.14.3 怎么判「workflow 绿」和「job 绿」
+
+`continue-on-error: true` 挂在 job 上时，job 失败 → **workflow 结论仍是 `success`**。
+所以「CI 绿了」这句话在这个 workflow 上是无意义的，必须看到 job 级：
+
+```bash
+# workflow 级（会被 continue-on-error 掩盖，不要用这个下结论）
+gh run list --workflow=sync-e2e.yml --limit 5
+
+# job 级（真正要看的）
+gh run view <run-id> --json jobs \
+  --jq '.jobs[] | "\(.name) = \(.conclusion) (\(.startedAt) → \(.completedAt))"'
+
+# 失败时看是哪一步
+gh run view <run-id> --json jobs --jq '.jobs[0].steps[] | "\(.number). \(.name) = \(.conclusion // .status)"'
+```
+
+判据：`.jobs[].conclusion == "success"` 才算过。`.conclusion` 为 `failure` 时，
+再看 `steps[]` 里哪一步红——要注意 **`skipped` 不等于 `success`**（本轮前两次就是这样：
+「起模拟器跑端到端」是 `skipped`，同步场景一个都没跑）。
+
 ### 2.14.1 这个脚本抓到的两个真 bug
 
 **① 一行 2.3 MB 的 `SIMPLE_TAGS` 让整个同步崩死。**
