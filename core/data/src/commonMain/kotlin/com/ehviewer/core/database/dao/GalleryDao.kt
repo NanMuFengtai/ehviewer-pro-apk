@@ -31,16 +31,17 @@ interface GalleryDao {
     suspend fun countByKey(site: String, gid: Long): Int
 
     /**
-     * 同步用的整表快照：和 [list] 同列，只把 `SIMPLE_TAGS` 截到 64 KB。
+     * 同步用的整表快照：和 [list] 同列，只把 `SIMPLE_TAGS` 截到 8 KB。
      *
      * 为什么要它：`list()` 是 `SELECT *`，而 SQLite 的 CursorWindow 默认 2 MB，
      * 只要有一行的 `SIMPLE_TAGS` 超过这个量级（脏数据能到 2.3 MB），整个查询就抛
-     * `SQLiteBlobTooBigException`，同步一步都跑不了。正常标签是几 KB，
-     * 到 64 KB 以上的一定是坏数据，截断读比整库读不出来有用得多。
+     * `SQLiteBlobTooBigException`，同步一步都跑不了；更隐蔽的情况是 CursorWindow 够大、
+     * 不抛但把几 MB 的脏字串原样读出来，序列化后一次同步能写出 20 MB 的日志。
+     * 正常标签是几百字节，8 KB 已经非常宽松，超出的部分一定是坏数据。
      */
     @Query(
         "SELECT GID, TOKEN, TITLE, TITLE_JPN, THUMB, CATEGORY, POSTED, UPLOADER, RATING, " +
-            "substr(SIMPLE_TAGS, 1, 65536) AS SIMPLE_TAGS, PAGES, SIMPLE_LANGUAGE, " +
+            "substr(SIMPLE_TAGS, 1, 8192) AS SIMPLE_TAGS, PAGES, SIMPLE_LANGUAGE, " +
             "FAVORITE_SLOT, SITE, LOCAL_FAVORITED, GID_TEXT FROM GALLERIES",
     )
     suspend fun listForSync(): List<GalleryEntity>

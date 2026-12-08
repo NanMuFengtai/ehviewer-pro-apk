@@ -179,6 +179,9 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, b"ok", {"Content-Type": "text/plain"})
             return True
         if path == "/__reset":
+            # 必须读掉 body：带 Content-Length 的 POST 不读，keep-alive 上残留的 body
+            # 会被当成下一个请求行（`{}` 直接 400），和 302 不读 body 是同一个坑。
+            self._read_body()
             with STATE_LOCK:
                 FILES.clear()
                 DIRS.clear()

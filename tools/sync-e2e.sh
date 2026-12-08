@@ -167,7 +167,8 @@ ensure_server() {
   return 1
 }
 
-reset_remote() { curl -s -X POST "$URL/__reset" -d '{}' >/dev/null; }
+# 不带 body：服务端读不读都安全（它现在会读掉），少一个残留来源
+reset_remote() { curl -s -X POST "$URL/__reset" >/dev/null; }
 control() { curl -s -X POST "$URL/__control" -H 'Content-Type: application/json' -d "$1" >/dev/null; }
 
 # ------------------------------------------------------------------ 场景
@@ -278,7 +279,36 @@ scenario_s06_restore() {
 }
 
 scenario_s07_compact() {
-  skip "S07 日志压实" "阈值 2000 ops，脚本造不出（要改代码常量，见 docs §2.10）"
+  # 压实阈值是 2000 条 / 4 MB / 7 天冷却。真机攒不到 2000 条，用 harness 注进去——
+  # 写的是同一份 ops.jsonl、同一种格式，所以后面 syncOnce 走的是真实压实路径。
+  harness_ok "$DEVICE_A" resetCompactClock >/dev/null
+  if ! harness_ok "$DEVICE_A" injectOps -e count 2500 -e slots 30; then
+    fail "S07 日志压实" "注入失败"; return 1
+  fi
+  harness_ok "$DEVICE_A" dumpLog >/dev/null
+  local before maxseq_before
+  before="$(log_lines "$DEVICE_A" | grep 'LOG device=' | tail -1 | sed -n 's/.* ops=\([0-9]*\).*/\1/p')"
+  maxseq_before="$(log_lines "$DEVICE_A" | grep 'LOG device=' | tail -1 | sed -n 's/.* maxSeq=\([0-9]*\).*/\1/p')"
+  expect_true "S07 注入到阈值以上" "[ ${before:-0} -gt 2000 ]"
+
+  if ! do_sync "$DEVICE_A"; then fail "S07 日志压实" "压实那轮同步失败"; return 1; fi
+  harness_ok "$DEVICE_A" dumpLog >/dev/null
+  local after maxseq_after bak
+  after="$(log_lines "$DEVICE_A" | grep 'LOG device=' | tail -1 | sed -n 's/.* ops=\([0-9]*\).*/\1/p')"
+  maxseq_after="$(log_lines "$DEVICE_A" | grep 'LOG device=' | tail -1 | sed -n 's/.* maxSeq=\([0-9]*\).*/\1/p')"
+  expect_true "S07 压实后条数下降" "[ ${after:-0} -lt ${before:-0} ]"
+  # 不能直接比「最大 seq 相等」：压实那一轮同步会用 Settings.webDavMaxSeq 重新算新 op 的 seq，
+  # 日志里的最大 seq 本来就该变大。真正要保的是「压实没有把最新的丢掉」。
+  expect_true "S07 最新 seq 没被压掉" "[ ${maxseq_after:-0} -ge ${maxseq_before:-0} ]"
+
+  # 压实前会把原文件备份成 ops.jsonl.bak（留最近一份，设置页能还原）
+  # 布局是 files/sync/<deviceId>.ops.jsonl（不是每台一个子目录），备份是同名 + .bak
+  bak="$("$ADB" -s "$DEVICE_A" shell "run-as $PKG ls files/sync/" 2>/dev/null | grep -c "$DEV_A.ops.jsonl.bak")"
+  expect_true "S07 .bak 在" "[ ${bak:-0} -ge 1 ]"
+
+  # 压实完还得能继续同步：条数少了，但合并结果没变，所以不该再推新 op
+  if ! do_sync "$DEVICE_A"; then fail "S07 日志压实" "压实后同步失败"; return 1; fi
+  expect_eq "S07 压实后再同步不推" "0" "$(sync_end "$DEVICE_A" pushed)"
 }
 
 scenario_s08_partial() {
@@ -317,7 +347,11 @@ scenario_s10_subpath() {
   if ! harness_ok "$DEVICE_A" configure -e url "$URL_FROM_DEVICE/dav-sub" -e dev "$DEV_A"; then
     fail "S10 子路径" "configure 失败"; return 1
   fi
-  if ! do_sync "$DEVICE_A"; then fail "S10 子路径" "syncOnce 失败"; return 1; fi
+  if ! do_sync "$DEVICE_A"; then
+    # 失败也要还原地址：不然后面的 S11/S12 会带着 /dav-sub 继续跑，红成一片查不出真原因。
+    harness_ok "$DEVICE_A" configure -e url "$URL_FROM_DEVICE" -e dev "$DEV_A" >/dev/null
+    fail "S10 子路径" "syncOnce 失败"; return 1
+  fi
   local status
   status="$(remote_status "$DEV_A" "/dav-sub")"
   expect_eq "S10 /dav-sub 下有日志" "200" "$status"
@@ -449,7 +483,7 @@ for entry in "${SCENARIOS[@]}"; do
 done
 
 if [ "$KEEP" = "0" ]; then
-  curl -s -X POST "$URL/__reset" -d '{}' >/dev/null
+  curl -s -X POST "$URL/__reset" >/dev/null
 fi
 if [ -n "$SERVER_PID" ]; then
   kill "$SERVER_PID" 2>/dev/null
