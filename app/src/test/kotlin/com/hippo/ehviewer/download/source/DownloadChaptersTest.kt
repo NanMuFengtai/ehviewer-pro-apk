@@ -1,5 +1,8 @@
 package com.hippo.ehviewer.download.source
 
+import com.ehviewer.core.download.DownloadManifest
+import com.ehviewer.core.download.DownloadManifests
+import com.ehviewer.core.download.ManifestPage
 import com.hippo.ehviewer.spider.perFilename
 import java.nio.file.Files
 import kotlinx.serialization.json.Json

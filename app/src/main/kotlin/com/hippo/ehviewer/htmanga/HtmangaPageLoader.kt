@@ -1,11 +1,11 @@
 package com.hippo.ehviewer.htmanga
 
+import com.ehviewer.core.download.toDetail
 import com.ehviewer.core.files.delete
 import com.ehviewer.core.files.exists
 import com.ehviewer.core.files.sendTo
 import com.ehviewer.core.source.SourceGalleryDetail
 import com.ehviewer.core.source.SourceId
-import com.hippo.ehviewer.download.source.toDetail
 import com.hippo.ehviewer.gallery.PageLoader
 import com.hippo.ehviewer.image.ImageSource
 import com.hippo.ehviewer.image.PathSource

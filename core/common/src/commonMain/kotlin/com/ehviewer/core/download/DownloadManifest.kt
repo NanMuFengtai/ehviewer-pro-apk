@@ -1,4 +1,4 @@
-package com.hippo.ehviewer.download.source
+package com.ehviewer.core.download
 
 import com.ehviewer.core.download.DEFAULT_DOWNLOAD_EXT
 import com.ehviewer.core.download.extensionFromUrl
@@ -6,13 +6,13 @@ import com.ehviewer.core.download.normalizeExtension
 import com.ehviewer.core.files.delete
 import com.ehviewer.core.files.exists
 import com.ehviewer.core.files.list
-import com.ehviewer.core.files.openInputStream
-import com.ehviewer.core.files.openOutputStream
+import com.ehviewer.core.files.read
+import com.ehviewer.core.files.write
 import com.ehviewer.core.source.SourceGallery
 import com.ehviewer.core.source.SourceGalleryDetail
 import com.ehviewer.core.source.SourceId
 import com.ehviewer.core.source.SourceImage
-import com.hippo.ehviewer.spider.perFilename
+import kotlinx.io.readByteArray
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okio.Path
@@ -51,6 +51,9 @@ data class ManifestPage(
     val bytes: Long? = null,
 )
 
+/** 页文件名：`%08d.<ext>`，页号从 1 开始，和下载落盘、CBZ 条目名同一套规则。 */
+fun manifestPageFileName(index: Int, extension: String = ""): String = "%08d.%s".format(index + 1, extension)
+
 /**
  * 页表清单的读写。
  *
@@ -73,14 +76,14 @@ object DownloadManifests {
     fun write(dir: Path, manifest: DownloadManifest) {
         runCatching {
             val bytes = json.encodeToString(DownloadManifest.serializer(), manifest).encodeToByteArray()
-            (dir / FILE_NAME).openOutputStream().use { it.write(bytes) }
+            (dir / FILE_NAME).write { write(bytes) }
         }
     }
 
     fun read(dir: Path): DownloadManifest? = runCatching {
         val file = dir / FILE_NAME
         if (!file.exists()) return null
-        val text = file.openInputStream().use { it.readBytes().decodeToString() }
+        val text = file.read { readByteArray().decodeToString() }
         parse(text)
     }.getOrNull()
 
@@ -101,7 +104,7 @@ object DownloadManifests {
         return manifest.pages.indices.all { index ->
             val page = manifest.pages[index]
             val ext = normalizeExtension(page.ext) ?: extensionFromUrl(page.url) ?: DEFAULT_DOWNLOAD_EXT
-            perFilename(index, ext) in names
+            manifestPageFileName(index, ext) in names
         }
     }
 }

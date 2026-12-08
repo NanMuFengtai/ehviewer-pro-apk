@@ -1,5 +1,6 @@
 package com.hippo.ehviewer.download.source
 
+import com.ehviewer.core.download.ManifestPage
 import okio.Path.Companion.toPath
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

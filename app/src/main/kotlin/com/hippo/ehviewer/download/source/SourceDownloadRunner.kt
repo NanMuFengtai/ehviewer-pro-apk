@@ -3,8 +3,11 @@ package com.hippo.ehviewer.download.source
 import com.ehviewer.core.database.model.DownloadInfo
 import com.ehviewer.core.download.ChapterLayout
 import com.ehviewer.core.download.DEFAULT_DOWNLOAD_EXT
+import com.ehviewer.core.download.DownloadManifest
+import com.ehviewer.core.download.DownloadManifests
 import com.ehviewer.core.download.DownloadPage
 import com.ehviewer.core.download.DownloadPlan
+import com.ehviewer.core.download.ManifestPage
 import com.ehviewer.core.download.SourceDownloader
 import com.ehviewer.core.download.existingPages
 import com.ehviewer.core.download.extension

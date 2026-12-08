@@ -1,9 +1,13 @@
 package com.hippo.ehviewer.download.source
 
 import com.ehviewer.core.download.ChapterPlan
+import com.ehviewer.core.download.DownloadManifest
+import com.ehviewer.core.download.DownloadManifests
 import com.ehviewer.core.download.DownloadPage
 import com.ehviewer.core.download.DownloadPlan
+import com.ehviewer.core.download.ManifestPage
 import com.ehviewer.core.download.SourceDownloader
+import com.ehviewer.core.download.toDetail
 import com.ehviewer.core.model.SiteKey
 import com.ehviewer.core.source.SourceId
 import org.junit.Assert.assertEquals

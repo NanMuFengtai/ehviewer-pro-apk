@@ -1,6 +1,8 @@
 package com.hippo.ehviewer.download.source
 
 import com.ehviewer.core.download.DEFAULT_DOWNLOAD_EXT
+import com.ehviewer.core.download.DownloadManifest
+import com.ehviewer.core.download.DownloadManifests
 import com.ehviewer.core.download.extensionFromUrl
 import com.ehviewer.core.download.normalizeExtension
 import com.hippo.ehviewer.spider.perFilename

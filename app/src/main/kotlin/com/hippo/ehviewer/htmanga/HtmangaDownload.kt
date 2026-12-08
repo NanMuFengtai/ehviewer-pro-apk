@@ -1,14 +1,14 @@
 package com.hippo.ehviewer.htmanga
 
 import com.ehviewer.core.download.ChapterPlan
+import com.ehviewer.core.download.DownloadManifest
+import com.ehviewer.core.download.DownloadManifests
 import com.ehviewer.core.download.DownloadPage
 import com.ehviewer.core.download.DownloadPlan
 import com.ehviewer.core.download.SourceDownloader
 import com.ehviewer.core.files.mkdirs
 import com.ehviewer.core.model.SiteKey
 import com.hippo.ehviewer.download.source.DownloadDirs
-import com.hippo.ehviewer.download.source.DownloadManifest
-import com.hippo.ehviewer.download.source.DownloadManifests
 import com.hippo.ehviewer.download.source.SourceDownloaders
 import com.hippo.ehviewer.spider.perFilename
 import okio.Path

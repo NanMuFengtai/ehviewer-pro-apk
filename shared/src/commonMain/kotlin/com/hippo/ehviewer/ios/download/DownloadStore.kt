@@ -1,5 +1,6 @@
 package com.hippo.ehviewer.ios.download
 
+import com.ehviewer.core.download.PageIntegrity
 import com.hippo.ehviewer.ios.net.AppJson
 import com.hippo.ehviewer.ios.net.IosLog
 import com.hippo.ehviewer.ios.source.Site
@@ -292,13 +293,32 @@ object DownloadStore {
         return pathsOf(chapter.dir, chapter.manifest)
     }
 
+    /**
+     * 清单里每一页的本地路径；**有一页不完整就整本回 null**（宁可回网络，也不半本本地半本远程）。
+     *
+     * 「完整」的判据在 core 的 [PageIntegrity]：清单记了 `bytes` 就比字节数（少 10% 以上算截断），
+     * 老清单没记就只要求文件存在且非空。截断的图交给 Coil 会解出灰图/1×1，看着像「加载成功」，
+     * 所以必须在进阅读器之前拦掉。
+     */
     private fun pathsOf(dir: Path, manifest: PagesManifest.Manifest): List<String>? {
         if (manifest.pages.isEmpty()) return null
         val fs = FileSystem.SYSTEM
         val out = ArrayList<String>(manifest.pages.size)
         for ((index, page) in manifest.pages.withIndex()) {
             val path = dir / DownloadLayout.pageName(index, page.ext)
-            if (!fs.exists(path)) return null
+            if (!fs.exists(path)) {
+                IosLog.append("[download] missing page ${index + 1} ${dir.name} -> 回网络")
+                return null
+            }
+            // okio 的 FileMetadata.size 是 Long?（有些平台拿不到），拿不到就当 0 -> 判不完整
+            val size = runCatching { fs.metadata(path).size }.getOrNull() ?: 0L
+            if (!PageIntegrity.isIntact(page.bytes, size)) {
+                IosLog.append(
+                    "[download] corrupt page ${index + 1} ${dir.name} " +
+                        "size=$size expected=${page.bytes} -> 回网络",
+                )
+                return null
+            }
             out.add(path.toString())
         }
         return out
