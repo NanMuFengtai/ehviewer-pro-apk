@@ -148,6 +148,57 @@ class SyncHarnessTest {
         Log.i(tag, "SEED count=$count site=$site gidBase=$gidBase written=$written probe=($probe)")
     }
 
+    /**
+     * 自动同步的调度状态：设模式、按当前设置重排、把 WorkManager 里的任务读回来。
+     *
+     * `-e mode 0|1|2|3`（0 关闭 / 1 每天 / 2 每 12 小时 / 3 每次启动）。
+     * 不带 mode 就只读，不改设置。
+     */
+    @Test
+    fun autoSyncStatus() = runBlocking<Unit> {
+        val modeArg = argValue("mode")?.toIntOrNull()
+        if (modeArg != null) {
+            Settings.webDavAutoSync.value = modeArg
+            AutoSyncScheduler.apply(
+                InstrumentationRegistry.getInstrumentation().targetContext,
+                AutoSyncMode.fromPref(modeArg),
+                Settings.webDavAutoSyncWifiOnly.value,
+            )
+            // DataStore 写入是异步的，给它落盘的时间再读回来
+            kotlinx.coroutines.delay(300)
+        }
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val wm = androidx.work.WorkManager.getInstance(ctx)
+        val periodic = wm.getWorkInfosForUniqueWork(AutoSyncScheduler.PERIODIC_WORK_NAME).get()
+        val oneShot = wm.getWorkInfosForUniqueWork(SyncWorker.WORK_NAME).get()
+        Log.i(
+            tag,
+            "AUTOSYNC mode=${AutoSyncMode.fromPref(Settings.webDavAutoSync.value)}" +
+                " wifiOnly=${Settings.webDavAutoSyncWifiOnly.value}" +
+                " periodic=[${periodic.joinToString { "${it.state}#${it.id}" }}]" +
+                " oneShot=[${oneShot.joinToString { "${it.state}#${it.id}" }}]" +
+                " lastAuto=${Settings.webDavLastAutoSyncAt.value}" +
+                " streak=${Settings.webDavAutoSyncFailStreak.value}" +
+                " lastSync=${Settings.webDavLastSyncAt.value}" +
+                " lastResult=${Settings.webDavLastResult.value}",
+        )
+    }
+
+    /** 手动跑一次「每次启动」那条路（等价于冷启动时 Application 调的那一下）。 */
+    @Test
+    fun autoSyncOnStart() = runBlocking<Unit> {
+        AutoSyncScheduler.onAppStart(InstrumentationRegistry.getInstrumentation().targetContext)
+        kotlinx.coroutines.delay(500)
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val oneShot = androidx.work.WorkManager.getInstance(ctx).getWorkInfosForUniqueWork(SyncWorker.WORK_NAME).get()
+        Log.i(
+            tag,
+            "AUTOSYNC-ONSTART mode=${AutoSyncMode.fromPref(Settings.webDavAutoSync.value)}" +
+                " oneShot=[${oneShot.joinToString { "${it.state}#${it.id}" }}]" +
+                " lastAuto=${Settings.webDavLastAutoSyncAt.value}",
+        )
+    }
+
     /** 本机日志整体规模（条数、最大 seq）—— 并发测试前后对得上。 */
     @Test
     fun dumpLog() = runBlocking<Unit> {

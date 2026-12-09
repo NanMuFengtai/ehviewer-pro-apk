@@ -93,6 +93,17 @@ object DownloadManager : CoroutineScope {
     val downloadInfoList: List<DownloadInfo>
         get() = allInfoList
 
+    /**
+     * 有没有进行中的下载（排队的或正在下的）。
+     *
+     * 给自动同步让路用：下载是用户当场点的、要立刻看到进度；后台同步晚半小时没关系。
+     * 别拿它当「下载完成」判断——它含 `STATE_WAIT`。
+     */
+    val isBusy: Boolean
+        get() = allInfoList.any {
+            it.state == DownloadInfo.STATE_DOWNLOAD || it.state == DownloadInfo.STATE_WAIT
+        }
+
     // All download info map
     //
     // key 是 `site:gid`：七个下载相关的表在 M0 就改成了 (SITE, GID) 复合主键，
