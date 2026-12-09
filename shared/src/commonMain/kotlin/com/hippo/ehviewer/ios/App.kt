@@ -122,6 +122,7 @@ import com.hippo.ehviewer.ios.ui.ResearchSheet
 import com.hippo.ehviewer.ios.ui.SettingsScreen
 import com.hippo.ehviewer.ios.ui.SourceDetailScreen
 import com.hippo.ehviewer.ios.ui.SourceListScreen
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import okio.FileSystem
 import okio.Path.Companion.toPath
