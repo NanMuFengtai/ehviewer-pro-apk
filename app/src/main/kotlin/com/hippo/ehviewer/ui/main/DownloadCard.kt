@@ -114,6 +114,10 @@ fun DownloadCard(
         // 单话源的清单在书名目录根上、没有话目录，这里给 null，卡片保持原来的「6P」。
         // 页数会随「删掉某一话」这种外部改动变化：从 notifyFlow 读，变化时连带重扫章节
         val pagesNow = DownloadManager.updatedDownloadInfo(info) { pages }
+        // 单独订阅 finished：启动对账（DownloadPageReconcile）把它从 0 改成 18 时，
+        // 只有订阅了这个字段，卡片才会立刻从「未启动」变「已暂停」——
+        // 之前只订阅 pages，要退出再进才看得到
+        val finishedNow = DownloadManager.updatedDownloadInfo(info) { finished }
         val chapterSummary by produceState<DownloadChapterSummary?>(null, info.site, info.gid, info.dirname, info.state, pagesNow) {
             value = runCatching { DownloadChapters.of(info) }.getOrNull()
         }
@@ -128,12 +132,15 @@ fun DownloadCard(
             Spacer(modifier = Modifier.weight(1f))
             if (downloadState != DownloadInfo.STATE_DOWNLOAD) {
                 val stateText = when (downloadState) {
-                    // 停下来但有进度 = 已暂停：抽空/杀进程后不能显示成「未启动」，
+                    // 停下来但有进度 = 已暂停（带进度）：抽空/杀进程后不能显示成「未启动」，
                     // 那样用户会以为这本书从来没下过
-                    DownloadInfo.STATE_NONE -> if (info.finished > 0 && info.finished < info.pages) {
-                        stringResource(R.string.download_state_paused)
-                    } else {
-                        stringResource(R.string.download_state_none)
+                    DownloadInfo.STATE_NONE -> {
+                        val paused = downloadPausedProgress(downloadState, finishedNow, info.pages)
+                        if (paused != null) {
+                            "${stringResource(R.string.download_state_paused)} · ${paused.finished}/${paused.pages}"
+                        } else {
+                            stringResource(R.string.download_state_none)
+                        }
                     }
                     DownloadInfo.STATE_WAIT -> stringResource(R.string.download_state_wait)
                     DownloadInfo.STATE_FAILED -> when {

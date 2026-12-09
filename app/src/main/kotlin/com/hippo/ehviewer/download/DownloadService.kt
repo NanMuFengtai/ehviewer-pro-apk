@@ -59,6 +59,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import logcat.LogPriority
 
 class DownloadService :
     Service(),
@@ -165,6 +166,12 @@ class DownloadService :
                     val gidList = intent.getLongArrayExtra(KEY_GID_LIST)
                     if (gidList != null) {
                         deferredMgr.await().startRangeDownload(gidList)
+                    } else {
+                        // 两个 extra 都没有 = 这条 intent 白发了。上次「点开始没反应」就是
+                        // 读写方法不配对、Bundle 只打一条 W 然后返回 null，这里补一句明确的
+                        logcat("DownloadService", LogPriority.WARN) {
+                            "start_range without keys/gidList, ignored（检查写入端的 putXxxExtra 是否配对）"
+                        }
                     }
                 }
             }
