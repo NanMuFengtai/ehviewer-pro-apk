@@ -28,12 +28,16 @@ object SyncRunner {
         }
     }
 
-    suspend fun run(): SyncReport = withContext(Dispatchers.IO) {
+    /**
+     * @param transport 只在测量时替换：传一层录制 transport 就能拿到「这一轮发了几个请求、
+     *   传了多少字节」。生产调用不传。
+     */
+    suspend fun run(transport: com.ehviewer.core.sync.DavTransport? = null): SyncReport = withContext(Dispatchers.IO) {
         val snapshot = Settings.snapshot()
         // 地址/密码的校验、重试参数、本机 id 的生成都在 SyncClientFactory 里：
         // 设备管理那边也要用同一套，不能各造各的（两边生成 deviceId 会让列表里多出一台「自己」）
         val deviceId = SyncClientFactory.deviceIdOf()
-        val client = SyncClientFactory.create()
+        val client = if (transport == null) SyncClientFactory.create() else SyncClientFactory.create(transport)
         val store = EhSyncStore(snapshot[Settings.webDavHistoryLimit])
         val engine = SyncEngine(
             client = client,
@@ -48,6 +52,21 @@ object SyncRunner {
             now = { Clock.System.now().toEpochMilliseconds() },
             localLog = com.ehviewer.core.sync.SyncLocalLog(FileSyncLogStore()),
         )
+
+        // 压实放在**同步之前**（原来在同步结束后）：
+        // 原来的顺序是「先推整份 450 KB → 同步 → 压实 → 再推压缩版 30 KB」，
+        // 同一份数据推了两遍，还多一次校验下载。挪到前面以后，同步推上去的就是压缩后那份。
+        // 压实自己的安全闸没动：备份 .bak、写盘前重读、逐 slot 校验赢家，失败整份回滚。
+        // 独立 try：压实失败绝不能影响这次同步。
+        val root = SyncClientFactory.rootOf()
+        runCatching {
+            LogCompactor.compactIfNeeded(
+                deviceId = deviceId,
+                client = client,
+                remotePath = "$root/devices/$deviceId/ops.jsonl",
+            )
+        }.onFailure { com.hippo.ehviewer.util.AppLog.e("SYNC", "compact failed: ${it.message}") }
+
         val report = engine.sync(snapshot[Settings.webDavMaxSeq])
         val resolvedRaw = snapshot[Settings.webDavResolvedConflicts]
         val resolved = if (resolvedRaw.isNullOrBlank()) {
@@ -102,17 +121,6 @@ object SyncRunner {
             // 本机日志已经带上去了，脏标记收掉
             it[Settings.webDavOwnLogDirty] = false
         }
-
-        // 同步结束后看一眼要不要压实本机日志（阈值 + 7 天冷却都在 compactIfNeeded 里判）。
-        // 独立 try：压实失败绝不能让一次已经成功的同步变成失败。
-        val root = SyncClientFactory.rootOf()
-        runCatching {
-            LogCompactor.compactIfNeeded(
-                deviceId = deviceId,
-                client = client,
-                remotePath = "$root/devices/$deviceId/ops.jsonl",
-            )
-        }.onFailure { com.hippo.ehviewer.util.AppLog.e("SYNC", "compact failed: ${it.message}") }
 
         // 清掉压实备份和 PUT 残留（7 天前的）。失败不影响同步结果。
         runCatching {

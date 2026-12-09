@@ -170,13 +170,25 @@ class WebDavClient(
         }
     }
 
+    /**
+     * 这个 client 实例里已经确认存在的集合路径。
+     *
+     * 一次同步会调两次 `ensureCollection`：`$root/devices` 和 `$root/devices/$deviceId`，
+     * 前两级完全重复——实测一轮同步里那两个 MKCOL 各发了两遍（第二次 405），白费两个请求。
+     *
+     * 缓存只活在单个 client 实例内（每次同步 new 一个，见 `SyncClientFactory`），
+     * 所以不存在「远端被别的设备删了、本地还以为在」的长期漂移：下一次同步是新的实例。
+     */
+    private val knownCollections = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
     /** 逐级 MKCOL；已存在的目录按成功处理（405 是服务端说「已经有了」）。 */
     suspend fun ensureCollection(path: String) {
         val segments = path.trim('/').split('/').filter { it.isNotEmpty() }
         if (segments.isEmpty()) return
         var current = ""
-        segments.forEach { segment ->
+        for (segment in segments) {
             current = "$current/$segment"
+            if (current in knownCollections) continue
             val response = withRetry("MKCOL") {
                 send(DavRequest("MKCOL", urlOf(current), baseHeaders(), null))
             }
@@ -187,6 +199,7 @@ class WebDavClient(
                 401, 403 -> throw DavException(DavException.Kind.UNAUTHORIZED, response.status, "没有建目录的权限：$current")
                 else -> throw statusException(response, "MKCOL $current")
             }
+            knownCollections.add(current)
         }
     }
 
