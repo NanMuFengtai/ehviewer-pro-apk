@@ -734,3 +734,67 @@ adb logcat -s DownloadService
 # 3) 外部 rm -rf 一个下载目录后冷启动：不崩，卡片消失
 adb logcat -s DownloadReconcile AndroidRuntime
 ```
+
+---
+
+## 17. 下载页计数与列表对不上（2026-12-09，`feat/picacg-download`）
+
+### 一、症状与根因
+
+侧边栏写「全部 [101]」，列表里 109 本，差的 8 本**没有标签**。
+
+计数原来走数据库聚合：
+
+```sql
+SELECT LABEL, COUNT(*) FROM DOWNLOADS LEFT JOIN DOWNLOAD_LABELS USING(LABEL) GROUP BY LABEL
+```
+
+列表却是内存里的 `DownloadManager.downloadInfoList`（含无标签）。**两套数据源**，
+无标签的行在聚合结果里落不到任何桶上，于是只要库里有无标签的下载，两个数就会漂——
+以后加字段/改查询还会再漂一次。
+
+### 二、修法：计数只有一份口径，从列表本身算
+
+`ui/screen/DownloadCounts.kt`（纯函数，单测锁住）：
+
+```kotlin
+data class DownloadCounts(val total: Int, val byLabel: Map<String?, Int>)
+
+fun downloadCounts(infos: List<DownloadInfo>): DownloadCounts          // 不套筛选
+fun downloadCounts(infos, filter: DownloadsFilterState): DownloadCounts // 套标签/画师/状态/关键词
+fun artistCounts(infos): Map<String?, Int>
+```
+
+不变量（写进单测）：
+
+- `total == infos.size`，**含无标签**；
+- `byLabel.values.sum() == total`，无标签的挂在 `null` 键上（界面的「默认」桶）；
+- 搜索/筛选后的计数用同一个 `filter.take`，不再各写一份 `count {}`。
+
+侧边栏三处（`全部 [N]`、`默认 [N]`、每个标签 `[N]`）现在都读这份计数：
+
+```kotlin
+val labelCounts by remember { derivedStateOf { downloadCounts(DownloadManager.downloadInfoList.toList()) } }
+val totalCount = labelCounts.total
+```
+
+画师维度同理（`artistCounts`）：没有画师的书挂 `null`（「未知画师」桶）；
+一本书有几个画师就各算一次，所以**画师维度的各项之和可以大于总条数**——这是维度本身的
+性质，不是 bug，别拿它去和「全部」比。
+
+抽屉徽标本来就数 `downloadInfoList` 里该站点的条数（不看标签），口径一致；
+补了一条测试钉住「按站点数 == 该站在列表里的条数」。
+
+### 三、单测
+
+`DownloadCountsTest` 7 条：有/无标签混合（各桶之和 = 全部）、全无标签、全有标签时没有 null 桶、
+空列表、搜索后只数看得见的、按标签筛选、一本多画师各算一次；
+`DownloadDrawerBadgeTest` +1：无标签的记录也计入站点总数。
+
+### 四、设备复验（seed 混合数据）
+
+```bash
+# 灌「有标签 + 无标签」混合：比如 6 本带「标签A」、3 本无标签
+# 侧边栏应满足：全部 [9] = 默认 [3] + 标签A [6]，且「全部」数字 == 列表实际条数
+# 搜索一个只命中无标签那几本的关键词：计数与列表条数一致
+```

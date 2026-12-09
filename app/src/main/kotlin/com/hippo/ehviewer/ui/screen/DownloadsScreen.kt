@@ -104,7 +104,6 @@ import com.ehviewer.core.ui.util.HapticFeedbackType
 import com.ehviewer.core.ui.util.asyncState
 import com.ehviewer.core.ui.util.ifTrueThen
 import com.ehviewer.core.ui.util.rememberHapticFeedback
-import com.ehviewer.core.ui.util.rememberInVM
 import com.ehviewer.core.ui.util.takeAndClear
 import com.ehviewer.core.ui.util.thenIf
 import com.ehviewer.core.util.launch
@@ -346,14 +345,16 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
     val labelEmpty = stringResource(R.string.label_text_is_empty)
     val defaultInvalid = stringResource(R.string.label_text_is_invalid)
     val labelExists = stringResource(R.string.label_text_exist)
-    val downloadsCountGroupByArtist by rememberInVM { EhDB.downloadsCountByArtist }.collectAsState(emptyMap())
-    val downloadsCountGroupByLabel by rememberInVM { EhDB.downloadsCountByLabel }.collectAsState(emptyMap())
+    // 计数只有一份口径：从**列表本身**算（含无标签的行），不再走数据库聚合。
+    // 数据库那条 `GROUP BY LABEL` 数不到无标签的 8 本，于是「全部 [101]」和列表 109 对不上。
+    val labelCounts by remember { derivedStateOf { downloadCounts(DownloadManager.downloadInfoList.toList()) } }
+    val artistCounts by remember { derivedStateOf { artistCounts(DownloadManager.downloadInfoList.toList()) } }
     val downloadsCount = when (filterMode) {
-        DownloadsFilterMode.CUSTOM -> downloadsCountGroupByLabel
-        DownloadsFilterMode.ARTIST -> downloadsCountGroupByArtist
+        DownloadsFilterMode.CUSTOM -> labelCounts.byLabel
+        DownloadsFilterMode.ARTIST -> artistCounts
     }
-    val artistList = remember(downloadsCountGroupByArtist) {
-        downloadsCountGroupByArtist.keys.mapNotNull { artist -> artist?.let { it to it } }
+    val artistList = remember(artistCounts) {
+        artistCounts.keys.mapNotNull { artist -> artist?.let { it to it } }
     }
     val labelList by remember {
         derivedStateOf {
@@ -385,7 +386,8 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
         DownloadsFilterMode.CUSTOM -> labelList
         DownloadsFilterMode.ARTIST -> artistList
     }
-    val totalCount = remember(downloadsCountGroupByLabel) { downloadsCountGroupByLabel.values.sum() }
+    // 「全部」= 列表实际条数（含无标签），和 byLabel 各桶之和严格相等
+    val totalCount = labelCounts.total
 
     fun switchLabel(label: String?) {
         Settings.recentDownloadLabel.value = label

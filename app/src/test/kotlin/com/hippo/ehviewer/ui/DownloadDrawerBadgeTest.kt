@@ -85,6 +85,19 @@ class DownloadDrawerBadgeTest {
         }
     }
 
+    @Test
+    fun labelLessDownloadsCountTowardsSiteTotal() {
+        // 徽标和列表必须同一口径：无标签的行也在列表里，就得算进站点总数
+        val infos = listOf(
+            info(SiteKey.PICACG, DownloadInfo.STATE_FINISH),
+            info(SiteKey.PICACG, DownloadInfo.STATE_FINISH),
+            info(SiteKey.HITOMI, DownloadInfo.STATE_FINISH),
+        )
+        val (active, total) = countDrawerDownloads(infos, SiteKey.PICACG)
+        assertEquals(0, active)
+        assertEquals("按站点数应等于该站在列表里的条数", infos.count { it.site == SiteKey.PICACG }, total)
+    }
+
     private fun info(site: String, state: Int): DownloadInfo {
         val entity = GalleryEntity(
             gid = 1,
