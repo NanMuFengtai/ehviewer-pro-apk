@@ -154,10 +154,13 @@ class DownloadService :
                 deferredMgr.await().startDownload(decodeFromSavedState(gi), label)
             }
             ACTION_START_RANGE -> {
-                // 优先用「站点 + gid」句柄：老的 gidList 只对 E 站成立
-                val keys = intent.getStringArrayExtra(KEY_RANGE_KEYS)
+                // 优先用「站点 + gid」句柄：老的 gidList 只对 E 站成立。
+                // 写入端用的是 putStringArrayListExtra，这里必须对称地用 getStringArrayListExtra：
+                // 两边不配对时 Bundle 只打一条 W 然后返回 null（不抛异常），
+                // 表现就是「点了开始什么都不发生」，而且日志里看着像 extra 根本没传。
+                val keys = intent.getStringArrayListExtra(KEY_RANGE_KEYS)
                 if (keys != null) {
-                    deferredMgr.await().startRangeDownloadByKeys(parseRangeKeys(keys.toList()))
+                    deferredMgr.await().startRangeDownloadByKeys(parseRangeKeys(keys))
                 } else {
                     val gidList = intent.getLongArrayExtra(KEY_GID_LIST)
                     if (gidList != null) {
