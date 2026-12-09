@@ -137,6 +137,10 @@ class EhApplication : Application(), SingletonImageLoader.Factory {
         }
         // Initialize Settings on first access
         launchIO {
+            // 自动同步的「每次启动」模式：只有设置成这个模式、且一小时没跑过才会真的排一次。
+            // 放 IO 协程里：这里要读 DataStore + 初始化 WorkManager，别占主线程。
+            runCatching { com.hippo.ehviewer.sync.AutoSyncScheduler.onAppStart(this@EhApplication) }
+                .onFailure { com.hippo.ehviewer.util.AppLog.e("SYNC", "启动时排自动同步失败", it) }
             val mode = Settings.theme.value
             if (!isAtLeastS) {
                 withUIContext {

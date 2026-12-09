@@ -27,15 +27,21 @@ import com.ehviewer.core.sync.SyncDeviceInfo
 import com.ehviewer.core.sync.SyncDeviceList
 import com.ehviewer.core.sync.SyncDeviceState
 import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.asMutableState
+import com.hippo.ehviewer.sync.AutoSyncMode
+import com.hippo.ehviewer.sync.AutoSyncScheduler
 import com.hippo.ehviewer.sync.SyncClientFactory
 import com.hippo.ehviewer.sync.SyncConflictAction
 import com.hippo.ehviewer.sync.SyncDevices
 import com.hippo.ehviewer.sync.SyncSecretStore
 import com.hippo.ehviewer.sync.SyncTestConnection
 import com.hippo.ehviewer.sync.SyncWorker
+import com.hippo.ehviewer.sync.autoSyncSummary
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
+import me.zhanghai.compose.preference.DropdownListPreference
+import me.zhanghai.compose.preference.SwitchPreference
 
 /**
  * WebDAV 同步设置（M4：测试连接、上次结果、冲突处理）。
@@ -228,6 +234,51 @@ fun WebDavSyncSection(modifier: Modifier = Modifier) {
             status = "已排队"
             SyncWorker.enqueue(context)
             toast("已开始同步，切走也不会中断")
+        }
+
+        // ---- 自动同步 ----
+        // 默认关：自动联网这事不该替用户默认打开。
+        var autoSyncMode by remember { mutableStateOf(AutoSyncMode.fromPref(Settings.webDavAutoSync.value)) }
+        var autoSyncWifiOnly by remember { mutableStateOf(Settings.webDavAutoSyncWifiOnly.value) }
+        var lastAutoSyncAt by remember { mutableStateOf(Settings.webDavLastAutoSyncAt.value) }
+        DropdownListPreference(
+            value = autoSyncMode,
+            onValueChange = { mode ->
+                autoSyncMode = mode
+                Settings.webDavAutoSync.value = mode.pref
+                AutoSyncScheduler.apply(context, mode, Settings.webDavAutoSyncWifiOnly.value)
+                toast(
+                    if (mode == AutoSyncMode.OFF) {
+                        "已关闭自动同步，仍可随时点「立即同步」"
+                    } else {
+                        "自动同步：${mode.label}"
+                    },
+                )
+            },
+            items = AutoSyncMode.entries.associateWith { it.label },
+            title = { Text("自动同步") },
+            summary = { Text(autoSyncSummary(autoSyncMode, autoSyncWifiOnly, lastAutoSyncAt)) },
+        )
+        if (autoSyncMode != AutoSyncMode.OFF) {
+            SwitchPreference(
+                title = "自动同步仅在 Wi-Fi",
+                summary = "打开后只有非计费网络才自动同步；手动同步不受影响",
+                state = Settings.webDavAutoSyncWifiOnly.asMutableState(),
+            )
+            // 勾选框改的是 Settings，调度得跟着重排一次（约束变了）
+            LaunchedEffect(autoSyncMode) {
+                // changesFlow() 只发 Unit（「有变化」），值要自己重新读
+                Settings.webDavAutoSyncWifiOnly.changesFlow().collect {
+                    val wifiOnly = Settings.webDavAutoSyncWifiOnly.value
+                    autoSyncWifiOnly = wifiOnly
+                    AutoSyncScheduler.apply(context, autoSyncMode, wifiOnly)
+                }
+            }
+        }
+        LaunchedEffect(Unit) {
+            Settings.webDavLastAutoSyncAt.changesFlow().collect {
+                lastAutoSyncAt = Settings.webDavLastAutoSyncAt.value
+            }
         }
 
         // ---- 上次同步 ----

@@ -150,6 +150,22 @@ object Settings : DataStorePreferences(null) {
     /** 上一次压实本机日志的时间；压实有 7 天冷却，别每轮同步都折腾一遍 */
     val webDavLastCompactAt = longPref("webdav_last_compact_at", 0L)
 
+    /**
+     * 自动同步：0 关闭 / 1 每天 / 2 每 12 小时 / 3 每次启动。
+     *
+     * **默认 0（关）**：自动联网这件事不该替用户默认打开。取值映射见 `AutoSyncMode`。
+     */
+    val webDavAutoSync = intPref("webdav_auto_sync", 0)
+
+    /** 自动同步只在非计费网络跑。默认开：后台悄悄烧流量比不同步更惹人烦。 */
+    val webDavAutoSyncWifiOnly = boolPref("webdav_auto_sync_wifi_only", true)
+
+    /** 上一次**自动**同步的时间。和手动分开记：用户要知道「自动那条到底跑没跑」。 */
+    val webDavLastAutoSyncAt = longPref("webdav_last_auto_sync_at", 0L)
+
+    /** 自动同步连续失败次数。归零时机见 [SyncWorker]。 */
+    val webDavAutoSyncFailStreak = intPref("webdav_auto_sync_fail_streak", 0)
+
     /** 绅士漫画（wnacg）的站点域名；空串用默认 www.wnacg.com，可填备用镜像。 */
     val htmangaBaseUrl = stringPref("htmanga_base_url", "")
 
