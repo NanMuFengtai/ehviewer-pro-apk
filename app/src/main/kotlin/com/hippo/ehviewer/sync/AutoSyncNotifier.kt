@@ -1,12 +1,16 @@
 package com.hippo.ehviewer.sync
 
+import android.Manifest
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.PendingIntentCompat
+import androidx.core.content.ContextCompat
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.ui.MainActivity
@@ -58,6 +62,19 @@ object AutoSyncNotifier {
         )
     }
 
+    /**
+     * 真去发通知。`runCatching` 挡不住 lint 的 `MissingPermission`——
+     * Android 13+ 没有 POST_NOTIFICATIONS 时 notify 会被系统静默丢弃，
+     * lint 要求先显式判断权限（`lintRelease` 会因此红、挡合入）。
+     */
+    private fun post(context: Context, manager: NotificationManagerCompat, id: Int, notification: android.app.Notification) {
+        val granted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+        if (!granted) return
+        runCatching { manager.notify(id, notification) }
+    }
+
     /** 本轮自动同步产生了冲突就提示一次。没有冲突什么都不做。 */
     fun notifyConflictsIfAny() {
         val count = conflictCount(Settings.webDavConflicts.value)
@@ -72,7 +89,7 @@ object AutoSyncNotifier {
             .setStyle(NotificationCompat.BigTextStyle())
             .setContentIntent(contentIntent(context))
             .build()
-        runCatching { manager.notify(NOTIFY_CONFLICT, notification) }
+        post(context, manager, NOTIFY_CONFLICT, notification)
     }
 
     /** 连续失败到阈值时提示一次；调用方负责把计数归零。 */
@@ -88,7 +105,7 @@ object AutoSyncNotifier {
             .setStyle(NotificationCompat.BigTextStyle())
             .setContentIntent(contentIntent(context))
             .build()
-        runCatching { manager.notify(NOTIFY_FAILURE, notification) }
+        post(context, manager, NOTIFY_FAILURE, notification)
     }
 
     /**
