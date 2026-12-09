@@ -120,11 +120,18 @@ class SyncEngine(
         //    PROPFIND depth=1 会把请求的集合本身也列进来（Nextcloud/群晖都这样），
         //    要把它剔掉，否则 devices 计数会多 1、还会去读 devices/ops.jsonl 这种不存在的路径。
         val selfPath = "/$root/devices"
+        val selfDir = "$root/devices/$deviceId"
         val deviceDirs = client.list("$root/devices", depth = 1)
             .filter { it.isCollection && it.path.trimEnd('/') != selfPath.trimEnd('/') }
-        val remoteOps = ArrayList<SyncOp>()
+        // 自己的那份用本地内存里的 ownOps：刚 PUT 上去的就是它，再从远端 GET 回来是纯浪费
+        // （实测一轮同步多下 30 KB ~ 450 KB，等于把刚传的又原样拉一遍）。
+        // 合并必须**包含**自己的 op 才能得到全局一致的结果，但那份数据本地就有。
+        //
+        // 注意 `deviceDirs` 不删自己那一项：`devices` 计数要算上本机，只跳过读文件。
+        val remoteOps = ArrayList<SyncOp>(ownOps)
         var corrupt = 0
         deviceDirs.forEach { dir ->
+            if (dir.path.trim('/') == selfDir) return@forEach
             val path = "${dir.path}/ops.jsonl"
             val text = runCatching { client.get(path).decodeToString() }.getOrElse {
                 if (it is DavException && it.kind == DavException.Kind.NOT_FOUND) return@forEach
