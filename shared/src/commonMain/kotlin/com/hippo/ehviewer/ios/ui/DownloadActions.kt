@@ -173,5 +173,7 @@ fun DownloadActionBar(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        // 队列状态（跨页面）：详情页也能看到「队列 2/3 · 正在下载 …」，不用回下载页确认
+        DownloadQueueLine()
     }
 }

@@ -412,6 +412,30 @@ jobs:
           xcrun simctl io "$UDID" screenshot "artifacts/hitomi-autoplay-2.png" || true
           report_alive hitomi-autoplay "$AUTOPLAY_PID"
 
+          # 下载队列：入队 2 本（18 页真下 + 会失败的假条目）。
+          # 8 秒看「队列 1/2 下载中」，40 秒看结果（第 1 本完成 → 第 2 本开始并失败，失败不阻塞）
+          echo "--- launch route=downloads-queue ---"
+          xcrun simctl terminate "$UDID" moe.tarsin.ehviewer 2>/dev/null || true
+          sleep 1
+          Q_PID=$(launch_route downloads-queue)
+          echo "pid=$Q_PID"
+          sleep 8
+          xcrun simctl io "$UDID" screenshot "artifacts/downloads-queue-running.png" || true
+          sleep 32
+          xcrun simctl io "$UDID" screenshot "artifacts/downloads-queue-done.png" || true
+          report_alive downloads-queue "$Q_PID"
+
+          # 队列：3 秒全部暂停（看「已暂停」）→ 再 3.5 秒取消清队
+          echo "--- launch route=downloads-queue-cancel ---"
+          xcrun simctl terminate "$UDID" moe.tarsin.ehviewer 2>/dev/null || true
+          sleep 1
+          QC_PID=$(launch_route downloads-queue-cancel)
+          sleep 6
+          xcrun simctl io "$UDID" screenshot "artifacts/downloads-queue-paused.png" || true
+          sleep 6
+          xcrun simctl io "$UDID" screenshot "artifacts/downloads-queue-cancelled.png" || true
+          report_alive downloads-queue-cancel "$QC_PID"
+
           # 下载页多选：连拍一圈抓「已选 1 / 已选 2 / 全选 / 退出」四个瞬间。
           # 冒烟脚本每步停 2.5 秒（见 App.kt 的 downloads-select 路由），1 秒一张足够覆盖。
           echo "--- launch route=downloads-select (select sequence) ---"
