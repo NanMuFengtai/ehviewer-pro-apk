@@ -62,6 +62,7 @@ import coil3.ImageLoader
 import coil3.compose.setSingletonImageLoaderFactory
 import coil3.network.ktor3.KtorNetworkFetcherFactory
 import coil3.request.crossfade
+import com.ehviewer.core.download.QueueItem
 import com.ehviewer.core.source.QueryMode
 import com.ehviewer.core.source.eh.EhFavoritesApi
 import com.ehviewer.core.source.SourceHttp
@@ -81,6 +82,7 @@ import com.hippo.ehviewer.ios.download.DownloadDirs
 import com.hippo.ehviewer.ios.download.DownloadLayout
 import com.hippo.ehviewer.ios.download.DownloadState
 import com.hippo.ehviewer.ios.download.DownloadStore
+import com.hippo.ehviewer.ios.download.IosDownloadQueue
 import com.hippo.ehviewer.ios.download.IosDownloader
 import com.hippo.ehviewer.ios.download.PagesManifest
 import com.hippo.ehviewer.ios.net.IosLog
@@ -120,6 +122,7 @@ import com.hippo.ehviewer.ios.ui.ResearchSheet
 import com.hippo.ehviewer.ios.ui.SettingsScreen
 import com.hippo.ehviewer.ios.ui.SourceDetailScreen
 import com.hippo.ehviewer.ios.ui.SourceListScreen
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import okio.FileSystem
 import okio.Path.Companion.toPath
@@ -594,6 +597,36 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
         val startPage = if (kind == "broken") 1 else 0
         ReadProgress.write(Site.HITOMI, gid.hashCode().toLong(), startPage, chapter = null)
         screen = Screen.Reader(Site.HITOMI, gid.hashCode().toLong(), "异常路径·$kind", pages, token = gid)
+    }
+
+    // DSH_SMOKE_ROUTE=downloads-queue / -cancel：下载队列的确定性入口。
+    // 队列 = [4380650（18 页，真下，能看到「队列 1/2 + 进度」）, 999003（假条目，必然失败）]：
+    // 第一本证明「跑完 → 自动开始第 2 本」，第二本证明「失败不阻塞、只标那一本」。
+    LaunchedEffect(route) {
+        if (route !in setOf("downloads-queue", "downloads-queue-cancel")) return@LaunchedEffect
+        ensureSmokeDownload()
+        runCatching {
+            DownloadStore.register(Site.HITOMI, "999003", "队列夹具·会失败", "hitomi/999003-队列夹具")
+            DownloadStore.setState(Site.HITOMI, "999003", DownloadState.NONE)
+            DownloadStore.setProgress(Site.HITOMI, "999003", 0, 12)
+        }.onFailure { IosLog.append("[smoke] queue fixture failed: ${it.message}") }
+        IosDownloadQueue.enqueue(
+            listOf(
+                QueueItem(site = Site.HITOMI.name, galleryId = "4380650", title = "队列·18 页"),
+                QueueItem(site = Site.HITOMI.name, galleryId = "999003", title = "队列·会失败"),
+            ),
+        )
+        IosLog.append("[smoke] queue route=$route items=2 queue=${IosDownloadQueue.state.value.total}")
+        screen = Screen.Downloads(Site.HITOMI)
+    }
+
+    // 暂停 → 取消：3 秒时全部暂停（截图看「已暂停」），再 3.5 秒后取消清队
+    LaunchedEffect(route) {
+        if (route != "downloads-queue-cancel") return@LaunchedEffect
+        delay(3_000)
+        IosDownloadQueue.pause()
+        delay(3_500)
+        IosDownloadQueue.cancel()
     }
 
     // DSH_SMOKE_ROUTE=downloads-select / -export / -delete：下载页多选与批量操作的确定性入口。

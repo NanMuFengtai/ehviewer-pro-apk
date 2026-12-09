@@ -38,14 +38,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import com.ehviewer.core.source.SourceId
+import com.ehviewer.core.download.QueueItem
+import com.ehviewer.core.download.QueueItemStatus
 import com.hippo.ehviewer.ios.download.CbzExporter
 import com.hippo.ehviewer.ios.download.CbzShare
 import com.hippo.ehviewer.ios.download.DownloadState
 import com.hippo.ehviewer.ios.download.DownloadStore
+import com.hippo.ehviewer.ios.download.IosDownloadQueue
 import com.hippo.ehviewer.ios.download.IosDownloader
 import com.hippo.ehviewer.ios.net.IosLog
 import com.hippo.ehviewer.ios.source.Site
+import com.hippo.ehviewer.ios.source.coreSourceId
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -186,7 +189,7 @@ fun DownloadsScreen(
             for ((index, entry) in targets.withIndex()) {
                 batchNote = "导出 ${index + 1}/${targets.size}…"
                 runCatching {
-                    CbzExporter.export(entry.site, entry.galleryId, entry.site.toSourceIdOrNull())
+                    CbzExporter.export(entry.site, entry.galleryId, entry.site.coreSourceId)
                 }.onSuccess { result ->
                     ok++
                     pages += result.totalPages
@@ -205,28 +208,26 @@ fun DownloadsScreen(
         }
     }
 
+    /**
+     * 批量开始：**入队**，不在这里循环下载。
+     *
+     * 队列本身（排队/当前第几本/暂停/取消/失败重试）在 `IosDownloadQueue` + core 的
+     * `DownloadQueues` 里；这里只负责把选中的条目变成 [QueueItem] 塞进去。
+     */
     fun batchStart() {
         val targets = selectedEntries().filter { it.state != DownloadState.FINISHED }
-        val runnable = targets.count { it.site.toSourceIdOrNull() != null }
-        if (runnable == 0) {
-            batchNote = "选中的都已下完或没有源"
+        if (targets.isEmpty()) {
+            batchNote = "选中的都已下完"
             return
         }
-        IosLog.append("[select] batch start targets=$runnable selected=${selected.size}")
-        scope.launch {
-            var done = 0
-            for (entry in targets) {
-                val sourceId = entry.site.toSourceIdOrNull() ?: continue
-                batchNote = "下载 ${done + 1}/$runnable…"
-                // iOS 同一时间只跑一个任务，所以这里串行 await；队列语义没有，按选中顺序跑
-                IosDownloader.download(entry.site, sourceId, entry.galleryId)
-                done++
-                tick++
-            }
-            batchNote = "已结束 $done 本"
-            IosLog.append("[select] batch start done=$done")
-            exitSelection("batchStart")
+        val items = targets.map {
+            QueueItem(site = it.site.name, galleryId = it.galleryId, title = it.title)
         }
+        IosDownloadQueue.enqueue(items)
+        IosLog.append("[select] batch queue targets=${items.size} selected=${selected.size}")
+        batchNote = "已加入队列 ${items.size} 本"
+        exitSelection("batchQueue")
+        tick++
     }
 
     // 条目消失（被删、切站点）：只保留仍然可见的选中项
@@ -364,6 +365,8 @@ fun DownloadsScreen(
                         )
                     }
                 }
+                // 队列横幅：从任何页面回来都看得到同一份进度（状态是单例）
+                item { DownloadQueueBanner() }
                 items(entries, key = { "${it.site.name}-${it.galleryId}" }) { entry ->
                     val ui = rememberDownloadUiState(entry.site, entry.galleryId)
                     // 完成态文案对齐 Android：「2 話 · 24P」；页数取磁盘实际（删过话就变小）。
@@ -376,6 +379,8 @@ fun DownloadsScreen(
                         emptyMap()
                     }
                     val isSelected = keyOf(entry) in selected
+                    // 队列里的状态（失败要标红，让用户知道是哪本挂了）
+                    val queueItem = IosDownloadQueue.state.value.items.firstOrNull { it.key == keyOf(entry) }
                     ElevatedCard(
                         shape = RoundedCornerShape(12.dp),
                         // 整块接手势：长按进选择态、选择态里点是切换选中。
@@ -445,7 +450,7 @@ fun DownloadsScreen(
                             // 选择态里不显示每张卡的单本按钮，免得和批量动作混在一起
                             if (!selecting) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    val sourceId = entry.site.toSourceIdOrNull()
+                                    val sourceId = entry.site.coreSourceId
                                     when (ui.state) {
                                         DownloadState.NONE, DownloadState.ERROR -> if (sourceId != null) {
                                             Button(
@@ -481,7 +486,7 @@ fun DownloadsScreen(
                                                         CbzExporter.export(
                                                             site = entry.site,
                                                             galleryId = entry.galleryId,
-                                                            sourceId = entry.site.toSourceIdOrNull(),
+                                                            sourceId = entry.site.coreSourceId,
                                                         )
                                                     }.onSuccess { result ->
                                                         val note = "已导出 ${result.totalPages} 页 / " +
@@ -508,6 +513,13 @@ fun DownloadsScreen(
                                         },
                                     ) { Text("删除") }
                                 }
+                            }
+                            if (queueItem?.status == QueueItemStatus.FAILED) {
+                                Text(
+                                    "队列：失败（可点顶部「重试失败」重排）",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFFD06060),
+                                )
                             }
                             exportNotes["${entry.site.name}:${entry.galleryId}"]?.let { note ->
                                 Text(
@@ -552,15 +564,6 @@ private fun SelectionMark(selected: Boolean) {
             )
         }
     }
-}
-
-/** 只有 core 的源能下载（E 站走 H@H/ptoken，iOS 未接）。 */
-private fun Site.toSourceIdOrNull(): SourceId? = when (this) {
-    Site.HITOMI -> SourceId.HITOMI
-    Site.HTMANGA -> SourceId.HTMANGA
-    // 哔咔有多话下载：planOf 会逐话取页，目录由 ChapterLayout 补零
-    Site.PICACG -> SourceId.PICACG
-    else -> null
 }
 
 private fun Float.asPercent(): String = "${(this * 100).toInt()}%"
