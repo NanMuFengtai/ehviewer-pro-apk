@@ -3,9 +3,9 @@
 > 唯一口径。一行一条功能，标「已验 / 代码有未验 / 没做 / 受账号限制」。
 > 「已验」必须写清：谁验的 · 哪台机 · 证据在哪。
 > 机型代号：5554=质检独占、5556=渔夫、5558=仓库、5560=书虫、iOS=果匠 macOS runner。
-> 最后更新：2026-12-08 晚（main `554572c` / 180646 / 1.15.582-SNAPSHOT；861 条测试：app 358 / core:common 291 / core:data 212）
-> CI（554572c）：run 48051690289 **success 980s**，主步 781s。**Sync E2E 首次 job 级真绿**（run 48051690368，145s，`PASS 21 / FAIL 0 / SKIP 5`；seed 实测 `written=5 probe=(e2e-990001|1|10|-2|false)`）。gidBase 对齐 900001 后（d5acf98）`PASS 22 / FAIL 0 / SKIP 4`，S13 转 PASS。
-> iOS 编译门禁（554572c）：**success**（`AutoNextChapter` 搬进 core 后 K/N 编译正常）。
+> 最后更新：2026-12-09（main `9ea2b7d` / 180659 / 1.15.595-SNAPSHOT；880 条测试：app 374 / core:common 291 / core:data 215）
+> CI（9ea2b7d）：run 48071673999 **success 955s**，主步 749s。`Sync E2E`（48071674031）job 级 success，`PASS 22 / FAIL 0 / SKIP 4`（S13 跟 `SEED_GID_BASE` 走，已 PASS）。**Sync E2E 首次 job 级真绿**（run 48051690368，145s，`PASS 21 / FAIL 0 / SKIP 5`；seed 实测 `written=5 probe=(e2e-990001|1|10|-2|false)`）。gidBase 对齐 900001 后（d5acf98）`PASS 22 / FAIL 0 / SKIP 4`，S13 转 PASS。
+> iOS 编译门禁（9ea2b7d）：**success**。
 
 状态说明：
 - ✅ **已验**：有设备/实拍证据，能指出文件
@@ -129,10 +129,10 @@
 | **iOS 在 main 上编不过（`e7038be`）** | **已修**（果匠 `4e28070`：`String.format` → `padStart`）。`0c17cfc` 的 iOS 门禁转绿。机制有效——Android CI 绿、只有 iOS 门禁抓得住这类 commonMain 用 JVM 专属 API 的问题 |
 | `resetOversizedSimpleTags` 没打日志 | 功能有效（库证明），但那行 `清掉 N 行超长标签` 三次实验都没出现；同一次启动里 `EhDB` 的其它日志正常，建议渔夫查 `cleared` 是否真是 0 |
 | 下载页多选长按进不去选择态 | **已修**（渔夫 `72de946`）：根因不是注入，是卡片「外层 CrystalCard + 内层封面 Card」两个可点区域，长按落在封面时被内层消费。现在封面也接 `combinedClickable`，这轮三条日志链都干净 |
-| **下载页 FAB「开始/暂停」对非 E 站无效** | **待合**（`ddf2d3e` 实测，`554572c` 仍未修，渔夫改）。`DownloadsScreen.kt:973/978` 调的是 `LongArray` 重载，而 `DownloadManager.kt:338/472` 两个重载都写死 `getDownloadInfo(SiteKey.EH, it)` → picacg/hitomi/htmanga 的条目查不到 → `mapNotNull` 滤成空表，点「开始」「暂停」什么都不发生（只剩 `Background started FGS: act=start_range`）。`CommonOperations.kt:132` 的续传入口已按站点逐本修过，FAB 这两处漏了 |
-| **`finished` 不落库 → 「已暂停」永不出现** | **待合**（`554572c` 仍未修，渔夫改成重启时按目录重算）。`DOWNLOADS` 表只有 GID/STATE/LEGACY/TIME/LABEL/SITE/GID_TEXT，没有 finished 列，`DownloadEntity.finished` 默认 0；重启组装 `DownloadInfo` 时恒为 0，`DownloadCard.kt:129` 的 `finished > 0 && finished < pages` 永远不成立。实测：磁盘 18/24 页、杀进程重启，卡片显示 `Idle` 而不是 `Paused` |
-| **孤儿下载记录 → 启动必崩** | **待合**（`554572c` 仍未修，渔夫加 `toList()` 快照）。外部删掉下载目录（文件管理器清存储）后启动：`reconcile … chapters=0 diskPages=0 action=DropRecord` → `DownloadManager.deleteDownload` 在遍历中改集合 → `ConcurrentModificationException`（`DownloadPageReconcile.kt:61`），每启动崩一次、删掉一条孤儿才前进。本轮连崩 3 次（`htmanga:410306`、`hitomi:4383994`）。修法：遍历前 `toList()` 快照，或 DropRecord 收集后循环外统一删 |
-| **向导根目录不存在时提示语说反** | **待合**（`554572c` 仍未修，仓库改文案）。`SyncTestConnection.kt:78` 已经算出「（根目录还不存在，同步时会建）」，但不是显示用的 `message`；末尾 `message = if (writable) 可写 else 不可写（检查目录权限）` 把它盖掉。实测 404 根目录显示「连接正常，但根目录不可写（检查目录权限）」 |
+| **下载页 FAB「开始/暂停」对非 E 站无效** | **改了一半**（`9ea2b7d`）：写入端改成 `putStringArrayListExtra`，但 `DownloadService.kt:158` 读取仍用 `getStringArrayExtra` → `ClassCastException` 被 Bundle 吞成 null → 还是什么都不发生。需改成 `getStringArrayListExtra` 或两边改 `putStringArrayExtra`。详见 `docs/QA-9EA2B7D-20261209.md` §一 |`DownloadsScreen.kt:973/978` 调的是 `LongArray` 重载，而 `DownloadManager.kt:338/472` 两个重载都写死 `getDownloadInfo(SiteKey.EH, it)` → picacg/hitomi/htmanga 的条目查不到 → `mapNotNull` 滤成空表，点「开始」「暂停」什么都不发生（只剩 `Background started FGS: act=start_range`）。`CommonOperations.kt:132` 的续传入口已按站点逐本修过，FAB 这两处漏了 |
+| **`finished` 不落库 → 「已暂停」永不出现** | **部分修好**（`9ea2b7d`）：对账按目录重算 `existing=18` 生效、卡片能显示 `Paused`；但①第一次进下载页仍是 Idle（对账结果不触发卡片重组，退出再进才对）②文案里没有 `18/24` |`DOWNLOADS` 表只有 GID/STATE/LEGACY/TIME/LABEL/SITE/GID_TEXT，没有 finished 列，`DownloadEntity.finished` 默认 0；重启组装 `DownloadInfo` 时恒为 0，`DownloadCard.kt:129` 的 `finished > 0 && finished < pages` 永远不成立。实测：磁盘 18/24 页、杀进程重启，卡片显示 `Idle` 而不是 `Paused` |
+| **孤儿下载记录 → 启动必崩** | **已修**（`9ea2b7d`）：`forEachSnapshot` 遍历快照 + `reconcileOne` 包 `runCatching`。实测 6 条孤儿一次清完、`reconciled 6 本`、crash buffer 干净 |外部删掉下载目录（文件管理器清存储）后启动：`reconcile … chapters=0 diskPages=0 action=DropRecord` → `DownloadManager.deleteDownload` 在遍历中改集合 → `ConcurrentModificationException`（`DownloadPageReconcile.kt:61`），每启动崩一次、删掉一条孤儿才前进。本轮连崩 3 次（`htmanga:410306`、`hitomi:4383994`）。修法：遍历前 `toList()` 快照，或 DropRecord 收集后循环外统一删 |
+| **向导根目录不存在时提示语说反** | **已修**（`9ea2b7d`）：四态文案。实测 ①`根目录可写` ③`根目录还不存在，首次同步会自动创建` ④`这一级目录不存在、也建不出来：父目录不存在：/ehviewer-pro…这个地址直接同步会失败`；②（在但不可写）缺权限模型未验 |`SyncTestConnection.kt:78` 已经算出「（根目录还不存在，同步时会建）」，但不是显示用的 `message`；末尾 `message = if (writable) 可写 else 不可写（检查目录权限）` 把它盖掉。实测 404 根目录显示「连接正常，但根目录不可写（检查目录权限）」 |
 | 下载页删话后卡片 P 自动纠正 | ✅ | 质检·5554·`docs/QA-580D021-20261208.md`（详情页删第 2 话 → `syncPageTotal … action=WriteBack`、`deleteChapter …/2: left=1`，盘上只剩 `01-`，卡片随刷新变） |
 | 下载页多选态（封面长按 → 已选 N → 全选 → 退出 → FAB 动作） | ✅ | 质检·5554·`docs/QA-72DE946-20261208.md`：`DownloadSelection` 日志三条链 —— 列表 `select … how=longPress mode=list count=0->1`、网格 `mode=grid`、`toggle … count=1->2`、`exit reason=topBarExit count=8`；全选 `state count=8`（界面「已选 8」）；FAB 展开六个动作（截图 `qa-evidence/dl-sel1.png`）。渔夫诊断成立：封面内层 Card 吃了长按 |
 | 同步向导（填地址 → 测试连接 → 首次同步 → 完成页） | ✅ | 质检·5554·同上：`连接正常，根目录可写（3197 ms）` → `第 3/3 步 · 完成` / `推 1 条、拉 132 条、合并 113 条`；之后 `deviceId=262d865a…`、`lastSyncAt=2026-12-08 14:13`、`maxSeq=24305`（`SyncHarnessTest#dumpLog`）。「未测试时下一步禁用」由 `SyncWizardStateTest` 覆盖，设备只验正向 |
