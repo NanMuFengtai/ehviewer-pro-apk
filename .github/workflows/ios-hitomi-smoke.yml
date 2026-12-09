@@ -421,7 +421,7 @@ jobs:
           echo "pid=$Q_PID"
           sleep 8
           xcrun simctl io "$UDID" screenshot "artifacts/downloads-queue-running.png" || true
-          sleep 32
+          sleep 40
           xcrun simctl io "$UDID" screenshot "artifacts/downloads-queue-done.png" || true
           report_alive downloads-queue "$Q_PID"
 
@@ -430,9 +430,9 @@ jobs:
           xcrun simctl terminate "$UDID" moe.tarsin.ehviewer 2>/dev/null || true
           sleep 1
           QC_PID=$(launch_route downloads-queue-cancel)
-          sleep 6
+          sleep 7
           xcrun simctl io "$UDID" screenshot "artifacts/downloads-queue-paused.png" || true
-          sleep 6
+          sleep 7
           xcrun simctl io "$UDID" screenshot "artifacts/downloads-queue-cancelled.png" || true
           report_alive downloads-queue-cancel "$QC_PID"
 
