@@ -8,7 +8,7 @@
 - 本机（ThinkPad T14 Gen 3 / i7-1260P / 32G / Win11）工具链**已备齐**，全部在 `D:\dev\android-toolchain`，与项目分离，仓库里不带二进制。
 - 出 debug 包只需一条命令：`powershell -ExecutionPolicy Bypass -File .\tools\dev-build.ps1`
 - 冷启动（全新 clone + 空 build 目录）要编 Rust + CMake 三方库 × 3 个 ABI，**约半小时**；增量改 Kotlin 后重出包约 1–2 分钟。
-- 不要直接跑 `.\gradlew`：`rustc` 不在系统 PATH 里，Gradle 的 corrosion 插件会失败。必须走 `dev-build.ps1`（它设好 `JAVA_HOME` / `ANDROID_HOME` / `CARGO_HOME` / `RUSTUP_HOME` 和 PATH）。
+- 不要直接跑 `.\gradlew`：`rustc` 不在系统 PATH 里，Gradle 的 corrosion 插件会失败。必须走 `dev-build.ps1`（它设好 `JAVA_HOME` / `ANDROID_HOME` / `GRADLE_USER_HOME` / `CARGO_HOME` / `RUSTUP_HOME` 和 PATH，完整清单见 §4.2）。
 
 ## 1. 工具链位置与版本
 
@@ -161,6 +161,7 @@ cd D:\dev\EhViewerPro
 $env:JAVA_HOME='D:\dev\android-toolchain\jdk\jdk-25.0.5+8'
 $env:ANDROID_HOME='D:\dev\android-toolchain\sdk'
 $env:ANDROID_SDK_ROOT=$env:ANDROID_HOME
+$env:GRADLE_USER_HOME='D:\dev\android-toolchain\gradle-home'
 $env:CARGO_HOME='D:\dev\android-toolchain\cargo'
 $env:RUSTUP_HOME='D:\dev\android-toolchain\rustup'
 $env:Path="$env:JAVA_HOME\bin;$env:CARGO_HOME\bin;$env:ANDROID_HOME\platform-tools;$env:Path"
@@ -171,6 +172,50 @@ D:\dev\android-toolchain\gradle\gradle-9.7.1\bin\gradle.bat --no-daemon --consol
 > **坑：`gradle-home\gradle.properties` 里的 `android.injected.build.abi=arm64-v8a` 已经无效。**
 > AGP 9.x 不再读这个注入属性，实测仍会 `configureCMakeDebug[x86_64]` / `[arm64-v8a]` / `[armeabi-v7a]` 三个都编。
 > 要单 ABI 必须用上面的 `-PreleaseAbi`。所以本地全量 debug 构建比老文档说的慢约 3 倍。
+
+### 4.2 环境自检：编不过先查这五个变量（2026-12-10 补）
+
+五个变量缺一个都会红，而红的样子长得像 native 编译失败——所以先花 30 秒自检，别一头钻进代码。
+
+```powershell
+$env:JAVA_HOME        = 'D:\dev\android-toolchain\jdk\jdk-25.0.5+8'
+$env:ANDROID_HOME     = 'D:\dev\android-toolchain\sdk'
+$env:GRADLE_USER_HOME = 'D:\dev\android-toolchain\gradle-home'
+$env:CARGO_HOME       = 'D:\dev\android-toolchain\cargo'
+$env:RUSTUP_HOME      = 'D:\dev\android-toolchain\rustup'
+$env:Path = "D:\dev\android-toolchain\cargo\bin;$env:Path"   # corrosion 找 rustc 靠这条
+```
+
+```powershell
+rustc --version   # 期望 rustc 1.100.0-nightly (c656540d6 2026-08-21)
+cargo --version   # 期望 cargo 1.100.0-nightly (514c56dd7 2026-08-19)
+java  -version    # 期望 openjdk 25.0.5
+```
+
+各变量缺了会怎样：
+
+| 变量 | 缺了的表现 |
+| --- | --- |
+| `JAVA_HOME` | 配置阶段就红，报找不到 JDK |
+| `ANDROID_HOME` | `SDK location not found`（`local.properties` 能兜住，但也只兜这一项） |
+| `GRADLE_USER_HOME` | **不报错**，但绕过 `gradle-home\init.d\aliyun-mirrors.gradle`，依赖直连 Google / Plugin Portal → 挂起或超时 |
+| `CARGO_HOME` + `cargo\bin` 进 PATH | corrosion 红：`rustc: command not found` / `Failed to run rustc` |
+| `RUSTUP_HOME` | 能找到 rustc 但找不到 `rust-toolchain.toml` 指定的 nightly，报 toolchain 未安装 |
+
+> **一句话记法：报错看着像 native 编译失败（`configureCMakeDebug[abi]` 红、corrosion 拉不起来、`rustc: command not found`），先查环境变量，再查代码。**
+> 2026-12-10 又栽过一次：另开一个干净 worktree 做验证，第一次 `assembleDebug` 直接红在 `configureCMakeDebug`，差点当成代码或 NDK 问题；带齐上面五个变量，同一个 commit 顺利编完。
+
+**耗时基线（带齐环境后，同一台机器）**：
+
+| 场景 | 耗时 | 记录 |
+| --- | --- | --- |
+| `:app:assembleDebug` 冷构建（全新 worktree、空 build 目录、三 ABI 全编） | **17m26s** | 2026-12-10，commit `9d13f87`，worktree `D:\dev\EhViewerPro-favreal` |
+| `:app:assembleRelease` 增量 | 约 **2.5 分钟** | 2026-12-10 |
+| 全 ABI 冷构建（依赖缓存已热、CMake 三方库已下） | 7m57s | 见 §8 附录 A，2026-12-05 |
+
+> 17m26s 与 7m57s 的差不在代码：前者是真正意义上的第一次——Gradle 依赖、CMake `FetchContent`（libarchive / libwebp / xz / corrosion）和 Rust 目标全都要现下现编。换机器或新 worktree 排时间时按 **17 分钟上限**算，别按 8 分钟估。
+
+> 路径提醒：主工作树现在叫 `D:\dev\EhViewerPro-main`（本文正文里写的老路径 `D:\dev\EhViewerPro` 按需替换，验证用的临时 worktree 同理）。
 
 ## 5. 回归 / 验收命令清单
 
@@ -214,7 +259,7 @@ CI 同款（`tools/verification` 那个 Kotlin 校验器，本地也能跑）：
 
 | 现象 | 原因 | 处理 |
 | --- | --- | --- |
-| `rustc: command not found` / corrosion 失败 | 直接跑 `gradlew`，PATH 里没有 `cargo\bin` | 用 `dev-build.ps1`，或手工设 `CARGO_HOME`/`RUSTUP_HOME` 并加 PATH |
+| `rustc: command not found` / corrosion 失败 / `configureCMakeDebug` 红 | 五个环境变量没带齐（`cargo\bin` 不在 PATH 里最常见） | 用 `dev-build.ps1`，或按 **§4.2** 手工设齐；先查环境再查代码 |
 | CMake 警告「未检测到可用的 WSL 发行版，跳过 libnettle」 | 加密压缩包支持要 WSL | 只影响加密压缩包；普通下载/阅读/图片不受影响。要完整支持的装 WSL |
 | AGP 说 `platforms;android-37.0` 未安装但目录在 | 手工解压的 zip 缺 `package.xml` | 按官方格式补 `package.xml` |
 | 依赖解析挂起 | Google Maven / Plugin Portal 直连不通 | 依赖阿里云 init 脚本；别把 `gradle-plugin` 塞进依赖仓库 |
