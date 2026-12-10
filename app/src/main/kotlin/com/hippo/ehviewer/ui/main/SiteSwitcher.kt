@@ -127,7 +127,7 @@ fun SiteSwitcher(
                         ) {
                             val letterColor by animateColorAsState(
                                 targetValue = if (index == selected) {
-                                    MaterialTheme.colorScheme.onPrimary
+                                    SiteAccent.onColor(site)
                                 } else {
                                     MaterialTheme.colorScheme.onSurfaceVariant
                                 },
