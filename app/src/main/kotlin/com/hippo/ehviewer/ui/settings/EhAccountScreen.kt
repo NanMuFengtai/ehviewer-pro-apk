@@ -35,6 +35,7 @@ import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.client.EhUtils
 import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.ui.Screen
+import com.hippo.ehviewer.ui.destinations.EhScreenDestination
 import com.hippo.ehviewer.ui.destinations.SignInScreenDestination
 import com.hippo.ehviewer.ui.main.NavigationIcon
 import com.hippo.ehviewer.ui.tools.awaitConfirmationOrCancel
@@ -125,6 +126,11 @@ fun AnimatedVisibilityScope.EhAccountScreen(navigator: DestinationsNavigator) = 
                     }
                 }
             }
+            Preference(
+                title = { Text(text = "站内设置与标签") },
+                summary = { Text(text = "浏览站点、站内设置、标签订阅") },
+                onClick = { navigator.navigate(EhScreenDestination) },
+            )
         }
     }
 }

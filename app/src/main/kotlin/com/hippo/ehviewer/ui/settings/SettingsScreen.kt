@@ -30,7 +30,6 @@ import com.hippo.ehviewer.ui.destinations.AccountsScreenDestination
 import com.hippo.ehviewer.ui.destinations.AdvancedScreenDestination
 import com.hippo.ehviewer.ui.destinations.AppearanceScreenDestination
 import com.hippo.ehviewer.ui.destinations.DownloadScreenDestination
-import com.hippo.ehviewer.ui.destinations.EhScreenDestination
 import com.hippo.ehviewer.ui.destinations.LogScreenDestination
 import com.hippo.ehviewer.ui.destinations.PrivacyScreenDestination
 import com.hippo.ehviewer.ui.destinations.StorageScreenDestination
@@ -54,12 +53,6 @@ fun AnimatedVisibilityScope.SettingsScreen(navigator: DestinationsNavigator) = S
         },
     ) {
         Column(modifier = Modifier.padding(it).nestedScroll(scrollBehavior.nestedScrollConnection)) {
-            PreferenceHeader(
-                icon = EhIcons.Default.SadPanda,
-                title = R.string.settings_eh,
-                childRoute = EhScreenDestination,
-                navigator = navigator,
-            )
             PreferenceHeader(
                 icon = Icons.Default.AccountCircle,
                 title = R.string.settings_accounts,

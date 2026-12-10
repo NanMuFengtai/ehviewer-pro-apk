@@ -93,6 +93,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -583,6 +584,9 @@ class MainActivity : AppCompatActivity() {
             var switchSiteJob by remember { mutableStateOf<Job?>(null) }
             // 胶囊和底色先动起来，真正的换源等动画走完再写进设置，否则 DataStore 的写入延迟会让动画看起来是卡的
             var visualSite by remember { mutableIntStateOf(site) }
+            // 每个源记住最后停在哪一页：切走再切回来不该被重置成第一项。
+            // 必须放在这一层——放在抽屉内容里会在抽屉关闭时被销毁。
+            val lastNavIndex = remember { mutableStateMapOf<Int, Int>() }
             LaunchedEffect(site) { if (visualSite != site) visualSite = site }
             // 每次拉开抽屉都跟真实设置对齐，避免上次切换没写完时胶囊和列表对不上
             LaunchedEffect(navDrawerState.isOpen) {
@@ -640,12 +644,6 @@ class MainActivity : AppCompatActivity() {
                                         modifier = Modifier.verticalScroll(scrollState)
                                             .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Bottom)),
                                     ) {
-                                        Image(
-                                            painter = painterResource(id = com.hippo.ehviewer.R.drawable.sadpanda_low_poly),
-                                            contentDescription = null,
-                                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                                            contentScale = ContentScale.FillWidth,
-                                        )
                                         SiteSwitcher(
                                             site = visualSite,
                                             onSwitch = { target ->
@@ -656,7 +654,9 @@ class MainActivity : AppCompatActivity() {
                                                     switchSiteJob = scope.launch {
                                                         delay(SITE_SWITCH_ANIMATION_MS)
                                                         Settings.contentSource.value = target
-                                                        navigator.navigate(navItemsOf(target, PicacgRepository.signedIn())[0].direction)
+                                                        val items = navItemsOf(target, PicacgRepository.signedIn())
+                                                        val index = (lastNavIndex[target] ?: 0).coerceIn(0, items.lastIndex)
+                                                        navigator.navigate(items[index].direction)
                                                         // 给抽屉里的导航项留一点切换时间，再整块收起
                                                         delay(240)
                                                         navDrawerState.close()
@@ -706,13 +706,14 @@ class MainActivity : AppCompatActivity() {
                                         }
                                         // 直接按视觉站点渲染：不做交叉淡化，避免新旧两组列表半透明叠在一起发白
                                         Column {
-                                            navItemsOf(visualSite, PicacgRepository.signedIn()).forEach { entry ->
+                                            navItemsOf(visualSite, PicacgRepository.signedIn()).forEachIndexed { index, entry ->
                                                 NavigationDrawerItem(
                                                     label = {
                                                         Text(text = stringResource(id = entry.label))
                                                     },
                                                     selected = currentDestination == entry.direction,
                                                     onClick = {
+                                                        lastNavIndex[visualSite] = index
                                                         navigator.navigate(entry.direction)
                                                         closeDrawer()
                                                     },
@@ -762,10 +763,20 @@ class MainActivity : AppCompatActivity() {
                         ) {
                             SharedTransitionLayout {
                                 CompositionLocalProvider(LocalSharedTransitionScope provides this) {
+                                    // 换源会让 NavHost 带着新的 start 重建，所以「上次停在哪一页」必须
+                                    // 参与 start 的计算，光在 onSwitch 里 navigate 一次会被重建冲掉。
                                     val start = when {
                                         needSignIn -> SignInScreenDestination
                                         !hasNetwork -> DownloadsScreenDestination
-                                        else -> defaultDirectionOf(site, launchPage)
+                                        else -> {
+                                            val items = navItemsOf(site, PicacgRepository.signedIn())
+                                            val remembered = lastNavIndex[site]
+                                            if (remembered != null) {
+                                                items[remembered.coerceIn(0, items.lastIndex)].direction
+                                            } else {
+                                                defaultDirectionOf(site, launchPage)
+                                            }
+                                        }
                                     }
                                     DestinationsNavHost(
                                         navGraph = NavGraphs.root,

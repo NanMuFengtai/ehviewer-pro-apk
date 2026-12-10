@@ -74,15 +74,16 @@ fun AnimatedVisibilityScope.EhScreen(navigator: DestinationsNavigator) = Screen(
                 .verticalScroll(rememberScrollState())
                 .padding(paddingValues),
         ) {
-            // 站内功能留在这一页；账号（登录/退出/看 Cookie）搬到 EhAccountScreen
+            // 站内功能留在这一页；账号（登录/退出/看 Cookie）搬到 EhAccountScreen。
+            // 浏览站点（e-hentai / exhentai）决定请求哪个域名，跟登录无关，未登录也要能改。
+            val gallerySite = Settings.gallerySite.asMutableState()
+            SimpleMenuPreferenceInt(
+                title = stringResource(id = R.string.settings_eh_gallery_site),
+                entry = com.hippo.ehviewer.R.array.gallery_site_entries,
+                entryValueRes = com.hippo.ehviewer.R.array.gallery_site_entry_values,
+                state = gallerySite,
+            )
             if (hasSignedIn) {
-                val gallerySite = Settings.gallerySite.asMutableState()
-                SimpleMenuPreferenceInt(
-                    title = stringResource(id = R.string.settings_eh_gallery_site),
-                    entry = com.hippo.ehviewer.R.array.gallery_site_entries,
-                    entryValueRes = com.hippo.ehviewer.R.array.gallery_site_entry_values,
-                    state = gallerySite,
-                )
                 Preference(
                     title = stringResource(id = R.string.settings_u_config),
                     summary = stringResource(id = R.string.settings_u_config_summary),
