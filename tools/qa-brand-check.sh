@@ -33,7 +33,9 @@ field() { # field <apk> <grep 模式>
 }
 
 perms() { # perms <apk> -> 排序后的权限名
-    "$AAPT" dump badging "$1" 2>/dev/null |
+    # 必须用 aapt2：aapt(v1) 的 badging 会把 WRITE_EXTERNAL_STORAGE 隐含带出的
+    # READ_EXTERNAL_STORAGE 也打成 uses-permission，导致「已经删掉的权限」假阳性。
+    "$AAPT2" dump permissions "$1" 2>/dev/null |
         sed -n "s/^uses-permission: name='\([^']*\)'.*/\1/p" | sort -u
 }
 
