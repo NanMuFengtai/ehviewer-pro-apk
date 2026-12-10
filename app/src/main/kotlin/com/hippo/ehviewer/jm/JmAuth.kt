@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.hippo.ehviewer.util.AppLog
+import com.hippo.ehviewer.util.SecretBox
 import java.io.File
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -31,9 +32,14 @@ data class JmUser(
 
 @Serializable
 private data class StoredSession(
+    /** 旧格式：明文 cookie。只为迁移保留，写入时一律留空。 */
     val cookie: String = "",
     val user: JmUser = JmUser(),
+    /** 新格式：AndroidKeyStore 加密后的 cookie（base64）。 */
+    val cookieCipher: String = "",
 )
+
+private const val KEY_ALIAS = "ehviewer.jm.cookie"
 
 /**
  * 禁漫登录态。
@@ -63,9 +69,14 @@ object JmAuth {
         runCatching {
             if (!file.exists()) return
             val stored = json.decodeFromString<StoredSession>(file.readText())
-            if (stored.cookie.isNotBlank()) {
-                cookie = stored.cookie
+            val restored = stored.cookieCipher.takeIf { it.isNotBlank() }
+                ?.let { SecretBox.decrypt(KEY_ALIAS, it) }
+                ?: stored.cookie.takeIf { it.isNotBlank() }
+            if (!restored.isNullOrBlank()) {
+                cookie = restored
                 user = stored.user.takeIf { it.uid.isNotBlank() || it.username.isNotBlank() }
+                // 旧版本把 cookie 明文写在 json 里，读到就顺手换成密文，别留在盘上
+                if (stored.cookie.isNotBlank()) persist(cookie, stored.user)
             }
             AppLog.i(TAG, "session loaded ${user?.label ?: "(none)"}")
         }.onFailure { AppLog.w(TAG, "session read failed", it) }
@@ -74,21 +85,24 @@ object JmAuth {
     fun save(cookie: String, user: JmUser) {
         this.cookie = cookie
         this.user = user
+        persist(cookie, user)
+        AppLog.i(TAG, "login ok ${user.label}")
+    }
+
+    /** 落盘一律加密：明文 cookie 不再进文件。 */
+    private fun persist(cookie: String, user: JmUser) {
+        val cipher = SecretBox.encrypt(KEY_ALIAS, cookie).orEmpty()
         runCatching {
             file.parentFile?.mkdirs()
-            file.writeText(json.encodeToString(StoredSession(cookie, user)))
+            file.writeText(json.encodeToString(StoredSession(cookie = "", user = user, cookieCipher = cipher)))
         }.onFailure { AppLog.w(TAG, "session write failed", it) }
-        AppLog.i(TAG, "login ok ${user.label}")
     }
 
     /** 只更新账号信息（刷新资料时用），cookie 不动。 */
     fun updateUser(user: JmUser) {
         if (this.user == null) return
         this.user = user
-        runCatching {
-            file.parentFile?.mkdirs()
-            file.writeText(json.encodeToString(StoredSession(cookie, user)))
-        }.onFailure { AppLog.w(TAG, "session write failed", it) }
+        persist(cookie, user)
     }
 
     fun clear() {

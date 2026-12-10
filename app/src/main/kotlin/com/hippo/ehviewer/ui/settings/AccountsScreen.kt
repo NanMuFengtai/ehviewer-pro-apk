@@ -14,6 +14,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -45,6 +46,8 @@ import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 @Destination<RootGraph>
 @Composable
 fun AnimatedVisibilityScope.AccountsScreen(navigator: DestinationsNavigator) = Screen(navigator) {
+    // 禁漫的登录态平时是进到禁漫页面才 load 的，账号页要显示状态就得自己先读一次
+    LaunchedEffect(Unit) { JmAuth.load() }
     val hasSignedIn by Settings.hasSignedIn.collectAsState()
     val ehDisplayName by Settings.displayName.collectAsState()
 
