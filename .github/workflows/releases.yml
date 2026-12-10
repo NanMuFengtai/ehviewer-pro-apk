@@ -86,10 +86,13 @@ jobs:
           if [[ -z "$version" ]]; then
             base_commit=$(sed -n 's/^val versionBaseCommit = "\([^"]*\)"$/\1/p' app/build.gradle.kts)
             base_offset=$(sed -n 's/^val versionBaseOffset = \(-\?[0-9][0-9]*\)$/\1/p' app/build.gradle.kts)
+            # HentaiWorld 把版本重置成 1.0.x 后删掉了 versionBasePatch（基准 patch 现在是 0）。
+            # 这里按 0 兜底，别让「变量被删」变成 Release 直接红。
             base_patch=$(sed -n 's/^val versionBasePatch = \(-\?[0-9][0-9]*\)$/\1/p' app/build.gradle.kts)
+            base_patch=${base_patch:-0}
             major_minor=$(sed -n 's/^val releaseVersion = "\([0-9][0-9]*\.[0-9][0-9]*\)\..*$/\1/p' app/build.gradle.kts)
-            [[ -n "$base_commit" && -n "$base_offset" && -n "$base_patch" && -n "$major_minor" ]] || {
-              echo "::error::Cannot resolve releaseVersion from app/build.gradle.kts (versionBaseCommit/Offset/Patch or major.minor missing)."; exit 1;
+            [[ -n "$base_commit" && -n "$base_offset" && -n "$major_minor" ]] || {
+              echo "::error::Cannot resolve releaseVersion from app/build.gradle.kts (versionBaseCommit/Offset or major.minor missing)."; exit 1;
             }
             git cat-file -e "$base_commit^{commit}" 2>/dev/null || {
               echo "::error::Version base commit $base_commit is missing; the checkout needs full history."; exit 1;
