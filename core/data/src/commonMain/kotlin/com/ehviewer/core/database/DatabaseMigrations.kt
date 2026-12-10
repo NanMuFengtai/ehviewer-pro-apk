@@ -228,9 +228,13 @@ val MIGRATION_23_24_STATEMENTS: List<String> = buildList {
             "WHERE EXISTS (SELECT 1 FROM `GALLERIES` WHERE `GALLERIES`.`GID` = `DOWNLOAD_DIRNAME`.`GID`)",
     )
     add(
+        // 这里必须查 `_new_DOWNLOADS`，不能查 `DOWNLOADS`：
+        // 旧 `DOWNLOADS` 里还有孤儿（书被删了、下载记录还在），照它过滤等于没过滤——
+        // 孤儿画师行会跟着迁进新表，迁移结束后 `PRAGMA foreign_key_check` 直接报违规。
+        // `_new_DOWNLOADS` 是上一条已经按 GALLERIES 过滤过的结果，以它为准才对。
         "INSERT INTO `_new_DOWNLOAD_ARTISTS` (`SITE`, `GID`, `ARTIST`) " +
             "SELECT 'eh', `GID`, `ARTIST` FROM `DOWNLOAD_ARTISTS` " +
-            "WHERE EXISTS (SELECT 1 FROM `DOWNLOADS` WHERE `DOWNLOADS`.`GID` = `DOWNLOAD_ARTISTS`.`GID`)",
+            "WHERE EXISTS (SELECT 1 FROM `_new_DOWNLOADS` WHERE `_new_DOWNLOADS`.`GID` = `DOWNLOAD_ARTISTS`.`GID`)",
     )
 
     // 3) 先删子表再删父表，然后改名（顺序照抄已有的 Schema17to18，Room 迁移里这个套路是验证过的）

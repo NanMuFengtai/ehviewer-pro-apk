@@ -121,6 +121,40 @@ class DatabaseHarnessTest {
     }
 
     /**
+     * 打一张表的内容（最多 50 行），排查「导入后行数对不上」这类问题用。
+     *
+     * 为什么不拉库回来读：`adb exec-out ... cat` 在 Windows 上会把二进制弄坏（读出来
+     * `user_version=0`、没有表），`run-as ... cp` 又被 scoped storage 挡。直接让 App 读最省事。
+     *
+     * `-e table LOCAL_FAVORITES`
+     */
+    @Test
+    fun dumpTable() = runBlocking<Unit> {
+        withContext<Unit>(Dispatchers.IO) {
+            val table = arg("table") ?: "LOCAL_FAVORITES"
+            // 白名单：表名要拼进 SQL，不校验就等于开了个注入口子
+            val allowed = setOf("LOCAL_FAVORITES", "GALLERIES", "PROGRESS", "DOWNLOADS", "HISTORY", "DOWNLOAD_DIRNAME")
+            check(table in allowed) { "不支持的表：$table（可用：$allowed）" }
+            val dbFile = appCtx.getDatabasePath("eh.db")
+            SQLiteDatabase.openDatabase(dbFile.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { raw ->
+                raw.rawQuery("SELECT * FROM $table", null).use { c ->
+                    val cols = c.columnNames
+                    Log.i(tag, "TABLE $table rows=${c.count} cols=${cols.joinToString(",")}")
+                    var n = 0
+                    while (c.moveToNext() && n < 50) {
+                        val values = cols.map { col ->
+                            val i = c.getColumnIndex(col)
+                            if (c.isNull(i)) "NULL" else c.getString(i)?.take(60)
+                        }
+                        Log.i(tag, "ROW $table #$n " + values.joinToString(" | "))
+                        n += 1
+                    }
+                }
+            }
+        }
+    }
+
+    /**
      * 造一份「来自更新版本」的备份（`user_version=99`），用来验迁移失败的恢复路径。
      *
      * 只改副本，不碰线上库。把它放进 `databases/` 覆盖、再冷启动即可。
