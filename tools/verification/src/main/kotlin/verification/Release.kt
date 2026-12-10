@@ -38,7 +38,7 @@ fun attachmentPlan(metadata: Map<String, Any?>, tag: String, expectedAbis: Set<S
     val version = versionFromTag(tag)
     val inputs = apkInputs(metadata, APP_ID, expectedAbis)
     require(inputs.all { it.version == version }) { "Release tag and packaged versionName differ" }
-    return inputs.map { it to "EhViewer-$version-${it.abi}.apk" }.sortedBy { it.second }
+    return inputs.map { it to "HentaiWorld-$version-${it.abi}.apk" }.sortedBy { it.second }
 }
 
 fun privateDirectory(path: Path) {
@@ -148,7 +148,7 @@ fun releasePartsPlan(manifests: Map<String, Map<String, Any?>>, tag: String, sou
         require(manifest["source_commit"] == source && manifest["source_dirty"] == false && manifest["source_status"].array().isEmpty()) { "Matrix source differs or is dirty" }
         require(manifest["diagnostics"].obj()["retention_days"] == 90) { "Matrix diagnostics must be retained for 90 days" }
         val attachment = manifest["attachments"].array().single().obj()
-        require(attachment["abi"] == abi && attachment["name"] == "EhViewer-${versionFromTag(tag)}-$abi.apk") { "Matrix APK name/architecture differs" }
+        require(attachment["abi"] == abi && attachment["name"] == "HentaiWorld-${versionFromTag(tag)}-$abi.apk") { "Matrix APK name/architecture differs" }
         require(Regex("[0-9a-f]{64}").matches(attachment.str("sha256"))) { "Invalid matrix checksum" }
         attachment
     }.sortedBy { it.str("name") }

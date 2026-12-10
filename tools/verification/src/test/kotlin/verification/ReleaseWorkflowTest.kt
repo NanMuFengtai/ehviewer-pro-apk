@@ -72,7 +72,7 @@ class ReleaseWorkflowTest(private val scenario: String, private val expectedErro
         check(script.startsWith("set -euo pipefail"))
         val apks = Files.createDirectories(temp.resolve("apks"))
         val attachments = (abis.keys + "universal").map { abi ->
-            val name = "EhViewer-${tag.removePrefix("v")}-$abi.apk"
+            val name = "HentaiWorld-${tag.removePrefix("v")}-$abi.apk"
             val path = apks.resolve(name).apply { writeText("synthetic APK for $abi") }
             mapOf("name" to name, "sha256" to sha256(path))
         }
