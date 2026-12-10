@@ -10,6 +10,7 @@ import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -31,6 +32,7 @@ import com.hippo.ehviewer.ui.destinations.LogScreenDestination
 import com.hippo.ehviewer.ui.destinations.NhentaiAccountScreenDestination
 import com.hippo.ehviewer.ui.destinations.PicacgAccountScreenDestination
 import com.hippo.ehviewer.ui.destinations.PrivacyScreenDestination
+import com.hippo.ehviewer.ui.destinations.StorageScreenDestination
 import com.hippo.ehviewer.ui.destinations.UpdateScreenDestination
 import com.hippo.ehviewer.ui.main.NavigationIcon
 import com.ramcosta.composedestinations.annotation.Destination
@@ -73,6 +75,12 @@ fun AnimatedVisibilityScope.SettingsScreen(navigator: DestinationsNavigator) = S
                 icon = Icons.Default.Download,
                 title = R.string.settings_download,
                 childRoute = DownloadScreenDestination,
+                navigator = navigator,
+            )
+            PreferenceHeader(
+                icon = Icons.Default.Storage,
+                title = R.string.settings_storage,
+                childRoute = StorageScreenDestination,
                 navigator = navigator,
             )
             PreferenceHeader(
