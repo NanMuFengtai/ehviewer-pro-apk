@@ -819,4 +819,7 @@
     <string name="export_cancel">Cancel export</string>
     <string name="export_retry">Retry the unfinished ones</string>
 
+    <string name="settings_appearance">Appearance</string>
+    <string name="settings_dynamic_color">Follow wallpaper colors</string>
+    <string name="settings_dynamic_color_summary">Take the color scheme from your wallpaper instead of the brand pink</string>
 </resources>

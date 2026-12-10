@@ -801,4 +801,7 @@
     <string name="export_cancel">取消导出</string>
     <string name="export_retry">重试未完成的</string>
 
+    <string name="settings_appearance">外观</string>
+    <string name="settings_dynamic_color">跟随壁纸取色</string>
+    <string name="settings_dynamic_color_summary">用壁纸取色代替品牌粉，默认关闭</string>
 </resources>

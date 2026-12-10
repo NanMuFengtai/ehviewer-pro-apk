@@ -78,6 +78,9 @@ object Settings : DataStorePreferences(null) {
     val gallerySite = intPref("gallery_site_2", 0).observed(::updateWhenGallerySiteChanges)
     val defaultFavSlot = intPref("default_favorite_slot", -2)
     val theme = intPref("theme_2", -1).observed(::updateWhenThemeChanges)
+
+    /** 跟随壁纸取色。默认关：新应用要先有品牌色，用户想跟着壁纸走再打开。 */
+    val dynamicColor = boolPref("dynamic_color", false)
     val blackDarkTheme = boolPref("black_dark_theme", false)
     val harmonizeCategoryColor = boolPref("harmonize_category_color", true)
     val launchPage = intPref("launch_page_2", 0)

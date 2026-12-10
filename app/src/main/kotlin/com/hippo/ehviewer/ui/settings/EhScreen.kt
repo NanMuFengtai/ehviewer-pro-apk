@@ -120,20 +120,6 @@ fun AnimatedVisibilityScope.EhScreen(navigator: DestinationsNavigator) = Screen(
                 }
             }
             SimpleMenuPreferenceInt(
-                title = stringResource(id = R.string.dark_theme),
-                entry = com.hippo.ehviewer.R.array.night_mode_entries,
-                entryValueRes = com.hippo.ehviewer.R.array.night_mode_values,
-                state = Settings.theme.asMutableState(),
-            )
-            SwitchPreference(
-                title = stringResource(id = R.string.black_dark_theme),
-                state = Settings.blackDarkTheme.asMutableState(),
-            )
-            SwitchPreference(
-                title = stringResource(id = R.string.harmonize_category_color),
-                state = Settings.harmonizeCategoryColor.asMutableState(),
-            )
-            SimpleMenuPreferenceInt(
                 title = stringResource(id = R.string.settings_eh_launch_page),
                 entry = com.hippo.ehviewer.R.array.launch_page_entries,
                 entryValueRes = com.hippo.ehviewer.R.array.launch_page_entry_values,
