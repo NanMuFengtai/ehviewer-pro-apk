@@ -34,7 +34,7 @@ import androidx.compose.ui.unit.dp
 import com.hippo.ehviewer.Sites
 
 /** 胶囊滑过去的时长，抽屉的关闭要等它走完再开始。 */
-const val SITE_SWITCH_ANIMATION_MS = 420L
+const val SITE_SWITCH_ANIMATION_MS = 240L
 
 /**
  * 抽屉顶部的站点胶囊开关：E（E-Hentai）/ N（nhentai）/ 禁（JM）。
@@ -77,25 +77,22 @@ fun SiteSwitcher(
                 offset.animateTo(
                     targetValue = target,
                     animationSpec = spring(
-                        // 阻尼 0.52、刚度 680：还是有一次过冲回弹的"果冻"感，
-                        // 但比原来的 0.42/520 更快收住，切站点不会觉得在等它
-                        dampingRatio = 0.52f,
-                        stiffness = 680f,
+                        // 规范 §4：不再留过冲。阻尼 0.9 一次性收住，切站点是"到位"而不是"晃两下"
+                        dampingRatio = 0.9f,
+                        stiffness = 900f,
                     ),
                 )
             }
         }
         LaunchedEffect(selected) {
-            stretch.snapTo(1.12f)
-            stretch.animateTo(
-                targetValue = 1f,
-                animationSpec = spring(dampingRatio = 0.5f, stiffness = 900f),
-            )
+            // 规范 §4：删掉切换瞬间的 1.12 拉伸。用户要的是"必要的位移动画 + 底色渐变"，
+            // 果冻过冲属于玩具感，和"高级、轻量、极简"相反。
+            stretch.snapTo(1f)
         }
 
         val indicatorColor by animateColorAsState(
             targetValue = SiteAccent.of(site),
-            animationSpec = tween(durationMillis = 380),
+            animationSpec = tween(durationMillis = 180),
             label = "siteIndicatorColor",
         )
 

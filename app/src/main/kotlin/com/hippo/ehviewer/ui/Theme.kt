@@ -62,22 +62,24 @@ private typealias Ty = AnimatedContentTransitionScope<NavBackStackEntry>
  */
 @Composable
 fun rememberEhNavAnim(): NavHostAnimatedDestinationStyle = remember {
+    // 参数按《HentaiWorld 设计规范》§4：进出 220/160、淡入淡出 160/120、
+    // 位移收窄到 1/12 与 1/24。两页同时移动的窗口压到 80ms 内，消掉交叉淡化重影。
     val enter = tween<IntOffset>(durationMillis = 220, easing = FastOutSlowInEasing)
-    val exit = tween<IntOffset>(durationMillis = 180, easing = FastOutSlowInEasing)
-    val fadeInSpec = tween<Float>(durationMillis = 200, easing = FastOutSlowInEasing)
-    val fadeOutSpec = tween<Float>(durationMillis = 150, easing = FastOutSlowInEasing)
+    val exit = tween<IntOffset>(durationMillis = 160, easing = FastOutSlowInEasing)
+    val fadeInSpec = tween<Float>(durationMillis = 160, easing = FastOutSlowInEasing)
+    val fadeOutSpec = tween<Float>(durationMillis = 120, easing = FastOutSlowInEasing)
     object : NavHostAnimatedDestinationStyle() {
         override val enterTransition: Ty.() -> EnterTransition = {
-            slideInHorizontally(enter) { width -> width / 8 } + fadeIn(fadeInSpec)
+            slideInHorizontally(enter) { width -> width / 12 } + fadeIn(fadeInSpec)
         }
         override val exitTransition: Ty.() -> ExitTransition = {
-            slideOutHorizontally(exit) { width -> -width / 16 } + fadeOut(fadeOutSpec)
+            slideOutHorizontally(exit) { width -> -width / 24 } + fadeOut(fadeOutSpec)
         }
         override val popEnterTransition: Ty.() -> EnterTransition = {
-            slideInHorizontally(enter) { width -> -width / 8 } + fadeIn(fadeInSpec)
+            slideInHorizontally(enter) { width -> -width / 12 } + fadeIn(fadeInSpec)
         }
         override val popExitTransition: Ty.() -> ExitTransition = {
-            slideOutHorizontally(exit) { width -> width / 16 } + fadeOut(fadeOutSpec)
+            slideOutHorizontally(exit) { width -> width / 24 } + fadeOut(fadeOutSpec)
         }
     }
 }
