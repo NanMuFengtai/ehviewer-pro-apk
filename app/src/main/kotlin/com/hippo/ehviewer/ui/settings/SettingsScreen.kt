@@ -25,12 +25,11 @@ import com.ehviewer.core.ui.icons.EhIcons
 import com.ehviewer.core.ui.icons.filled.SadPanda
 import com.hippo.ehviewer.ui.Screen
 import com.hippo.ehviewer.ui.destinations.AboutScreenDestination
+import com.hippo.ehviewer.ui.destinations.AccountsScreenDestination
 import com.hippo.ehviewer.ui.destinations.AdvancedScreenDestination
 import com.hippo.ehviewer.ui.destinations.DownloadScreenDestination
 import com.hippo.ehviewer.ui.destinations.EhScreenDestination
 import com.hippo.ehviewer.ui.destinations.LogScreenDestination
-import com.hippo.ehviewer.ui.destinations.NhentaiAccountScreenDestination
-import com.hippo.ehviewer.ui.destinations.PicacgAccountScreenDestination
 import com.hippo.ehviewer.ui.destinations.PrivacyScreenDestination
 import com.hippo.ehviewer.ui.destinations.StorageScreenDestination
 import com.hippo.ehviewer.ui.destinations.UpdateScreenDestination
@@ -61,14 +60,8 @@ fun AnimatedVisibilityScope.SettingsScreen(navigator: DestinationsNavigator) = S
             )
             PreferenceHeader(
                 icon = Icons.Default.AccountCircle,
-                title = R.string.settings_nhentai_account,
-                childRoute = NhentaiAccountScreenDestination,
-                navigator = navigator,
-            )
-            PreferenceHeader(
-                icon = Icons.Default.AccountCircle,
-                title = R.string.settings_picacg_account,
-                childRoute = PicacgAccountScreenDestination,
+                title = R.string.settings_accounts,
+                childRoute = AccountsScreenDestination,
                 navigator = navigator,
             )
             PreferenceHeader(
