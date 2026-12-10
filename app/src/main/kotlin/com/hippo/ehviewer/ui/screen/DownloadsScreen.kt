@@ -170,6 +170,8 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
     }
     var invalidateKey by rememberSaveable { mutableStateOf(false) }
     var isLoading by rememberSaveable { mutableStateOf(true) }
+    // 启动对账是否已经跑完：跑完再显示卡片，否则首帧会先画「未启动」再跳成「已暂停」
+    var reconciled by rememberSaveable { mutableStateOf(false) }
     var searchBarExpanded by rememberSaveable { mutableStateOf(false) }
     var searchBarOffsetY by remember { mutableIntStateOf(0) }
     val animateItems by Settings.animateItems.collectAsState()
@@ -273,6 +275,13 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
                 filterState.take(info)
             }.also {
                 launch {
+                    // 等启动对账跑完：卡片首帧就该是「已暂停 · 18/24」，
+                    // 而不是先画「未启动」等 notifyFlow 回来再跳。等不到也别拖白屏（400ms 上限）。
+                    var waited = 0
+                    while (!reconciled && waited < 400) {
+                        delay(16)
+                        waited += 16
+                    }
                     delay(200)
                     isLoading = false
                 }
@@ -288,6 +297,8 @@ fun AnimatedVisibilityScope.DownloadsScreen(navigator: DestinationsNavigator) = 
         if (DownloadManager.isInitialized) {
             DownloadPageReconcile.run(DownloadManager.downloadInfoList)
         }
+        // 没初始化也要放行，否则 loading 永远不消失
+        reconciled = true
     }
 
     // 选中项只记 gid，取 DownloadInfo 永远以当前列表为准：过滤条件一变，

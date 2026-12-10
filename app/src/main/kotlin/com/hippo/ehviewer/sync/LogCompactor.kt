@@ -105,8 +105,11 @@ object LogCompactor {
             return@withContext null
         }
 
-        // 5. 远端也瘦下去（推的是真正写下去的那份，不是最初算出来的那份）
+        // 5. 远端也瘦下去（推的是真正写下去的那份，不是最初算出来的那份）。
+        //    目录得先建：压实现在跑在同步之前，那一刻远端目录可能还不存在（首次同步），
+        //    不建的话 PUT 直接 409、白跑一趟。只在真要推的时候建——没触发压实就一个 MKCOL 都不发。
         runCatching {
+            client.ensureCollection(remotePath.substringBeforeLast('/'))
             client.put(remotePath, SyncCodec.encodeAll(outgoing).encodeToByteArray(), verify = true)
         }.onFailure { AppLog.e(TAG, "compact: push own log failed: ${it.message}") }
 

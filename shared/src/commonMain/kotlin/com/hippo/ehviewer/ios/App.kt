@@ -600,32 +600,40 @@ private fun AppRoot(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit) {
     }
 
     // DSH_SMOKE_ROUTE=downloads-queue / -cancel：下载队列的确定性入口。
-    // 队列 = [4380650（18 页，真下，能看到「队列 1/2 + 进度」）, 999003（假条目，必然失败）]：
-    // 第一本证明「跑完 → 自动开始第 2 本」，第二本证明「失败不阻塞、只标那一本」。
+    //
+    // 队列 = [4380650（18 页，真下，能看到「队列 1/2 + 进度」）, 999999999（**不存在的 gid**，必然失败）]：
+    // 第 1 本证明「跑完 → 自动开始第 2 本」，第 2 本证明「失败只标那一本、不中断队列」。
+    // 上一版用的是 999003，结果那是个真实存在的 hitomi 本、下成功了，等于没验到失败路径。
     LaunchedEffect(route) {
         if (route !in setOf("downloads-queue", "downloads-queue-cancel")) return@LaunchedEffect
         ensureSmokeDownload()
         runCatching {
-            DownloadStore.register(Site.HITOMI, "999003", "队列夹具·会失败", "hitomi/999003-队列夹具")
-            DownloadStore.setState(Site.HITOMI, "999003", DownloadState.NONE)
-            DownloadStore.setProgress(Site.HITOMI, "999003", 0, 12)
+            DownloadStore.register(Site.HITOMI, "999999999", "队列夹具·不存在的书", "hitomi/999999999-队列夹具")
+            DownloadStore.setState(Site.HITOMI, "999999999", DownloadState.NONE)
+            DownloadStore.setProgress(Site.HITOMI, "999999999", 0, 12)
         }.onFailure { IosLog.append("[smoke] queue fixture failed: ${it.message}") }
+        // 取消那条要验「下到一半暂停」：先把 18 页那本删掉，强制重新下一遍，
+        // 否则上一轮路由已经把它下完，暂停会落在「队列已经跑完」之后（第一版就是这样，等于没验到）。
+        if (route == "downloads-queue-cancel") {
+            DownloadStore.remove(Site.HITOMI, "4380650")
+            IosLog.append("[smoke] queue cancel: 已清掉 4380650，强制重下")
+        }
         IosDownloadQueue.enqueue(
             listOf(
                 QueueItem(site = Site.HITOMI.name, galleryId = "4380650", title = "队列·18 页"),
-                QueueItem(site = Site.HITOMI.name, galleryId = "999003", title = "队列·会失败"),
+                QueueItem(site = Site.HITOMI.name, galleryId = "999999999", title = "队列·不存在的书"),
             ),
         )
         IosLog.append("[smoke] queue route=$route items=2 queue=${IosDownloadQueue.state.value.total}")
         screen = Screen.Downloads(Site.HITOMI)
     }
 
-    // 暂停 → 取消：3 秒时全部暂停（截图看「已暂停」），再 3.5 秒后取消清队
+    // 暂停 → 取消：3.5 秒时全部暂停（截图看「已暂停」），再 4 秒后取消清队
     LaunchedEffect(route) {
         if (route != "downloads-queue-cancel") return@LaunchedEffect
-        delay(3_000)
-        IosDownloadQueue.pause()
         delay(3_500)
+        IosDownloadQueue.pause()
+        delay(4_000)
         IosDownloadQueue.cancel()
     }
 

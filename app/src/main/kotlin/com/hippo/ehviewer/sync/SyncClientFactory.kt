@@ -19,7 +19,11 @@ object SyncClientFactory {
     private const val MAX_ATTEMPTS = 3
     private const val BASE_DELAY_MS = 1_000L
 
-    suspend fun create(): WebDavClient {
+    /**
+     * @param transport 只在测量/测试时替换（`SyncHarnessTest#syncStats` 用录制层统计请求数和字节数）。
+     *   生产调用不传，走 [OkHttpDavTransport]。
+     */
+    suspend fun create(transport: com.ehviewer.core.sync.DavTransport = OkHttpDavTransport()): WebDavClient {
         val snapshot = Settings.snapshot()
         val url = snapshot[Settings.webDavUrl].trim()
         if (url.isEmpty()) error("请先填写 WebDAV 服务器地址")
@@ -28,7 +32,7 @@ object SyncClientFactory {
         if (user.isNotEmpty() && password == null) error("密码没有保存成功，请重新填写")
         return WebDavClient(
             baseUrl = url,
-            transport = OkHttpDavTransport(),
+            transport = transport,
             credentials = if (user.isEmpty()) null else DavCredentials(user, password.orEmpty()),
             maxAttempts = MAX_ATTEMPTS,
             baseDelayMs = BASE_DELAY_MS,

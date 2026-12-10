@@ -798,3 +798,69 @@ val totalCount = labelCounts.total
 # 侧边栏应满足：全部 [9] = 默认 [3] + 标签A [6]，且「全部」数字 == 列表实际条数
 # 搜索一个只命中无标签那几本的关键词：计数与列表条数一致
 ```
+
+---
+
+## 18. 「已暂停」的两条展示修复（2026-12-09，`feat/picacg-download`）
+
+数据是对的（盘上 18/24 页），展示层没跟上。质检在 5554 上看到两个现象：
+
+### 一、首进 Idle，退出再进才变 Paused
+
+`DownloadPageReconcile` 在 `LaunchedEffect` 里跑，`setDownloadedPages` 改的是
+`mAllInfoMap` 里的那个 `DownloadInfo` 对象；而卡片只在 `updatedDownloadInfo(info) { pages }`
+上订阅了 `pages`——**`finished` 变了没人听**，首帧画完就停住，退出再进（重新拿对象）才变。
+
+两处修：
+
+1. 卡片单独订阅 `finished`：
+
+```kotlin
+val finishedNow = DownloadManager.updatedDownloadInfo(info) { finished }
+```
+
+2. 下载页**等对账跑完再收起 loading**（上限 400ms，别把白屏拖长）：
+
+```kotlin
+var reconciled by rememberSaveable { mutableStateOf(false) }
+LaunchedEffect(isInitialized) { …run…; reconciled = true }
+// 列表 remember 里：while (!reconciled && waited < 400) delay(16)
+```
+
+这样第一眼看到的就是对账后的状态，而不是先「未启动」再跳一下。
+
+### 二、文案缺进度
+
+`STATE_NONE` 分支原来只给「已暂停」一个字符串。判据抽成纯函数：
+
+```kotlin
+data class PausedProgress(val finished: Int, val pages: Int)   // ui/main/PausedProgress.kt
+fun downloadPausedProgress(state: Int, finished: Int, pages: Int): PausedProgress?
+```
+
+- `STATE_NONE` + `0 < finished` + `pages > 0` → 「已暂停 · 18/24」；
+- 一页没下 → 未启动；
+- **满页但没结算**（杀在最后一页之后）→ 「已暂停 · 24/24」——确实停下来了，写 24/24 比「未启动」诚实；
+- 页数未知（`pages = 0`）→ 不硬拼分数，回到「未启动」。
+
+`DownloadCardStatusTest` 5 条钉住这几种（含 `STATE_DOWNLOAD` / `FINISH` / `FAILED` 不走这条）。
+
+### 三、顺带：服务端补一条明确的告警
+
+上一轮「点开始没反应」的真因是 extra 读写方法不配对，`Bundle` 只打一条 W 就返回 null。
+现在 `handleIntent` 在**两个 extra 都拿不到**时打：
+
+```
+W DownloadService: start_range without keys/gidList, ignored（检查写入端的 putXxxExtra 是否配对）
+```
+
+### 四、设备判据
+
+冷启动进下载页，第一眼（不退出重进）应显示：
+
+```
+已暂停 · 18/24
+```
+
+日志：`adb logcat -s DownloadReconcile DownloadService` 能看到
+`reconcile … dbFinished=0 action=Keep`，随后卡片就该更新。

@@ -199,6 +199,68 @@ class SyncHarnessTest {
         )
     }
 
+    /**
+     * 量一次完整同步：请求数、上传字节、下载字节、各步耗时。
+     *
+     * 为什么要这么做：`ops.jsonl` 长到 1.1 MB 之后，「同步一轮到底花多少」只能靠猜。
+     * 这里用一层录制 transport 把每个请求的 method / path / 请求体大小 / 响应体大小 / 耗时
+     * 全打出来，再给一行汇总——优化前后跑同一个夹具，三列数字直接对比。
+     *
+     * `-e label before|after` 只是给日志打个标记，方便从 logcat 里挑出来。
+     *
+     * ```
+     * adb shell am instrument -w -e class com.hippo.ehviewer.sync.SyncHarnessTest#syncStats \
+     *   -e label before $R
+     * ```
+     */
+    @Test
+    fun syncStats() = runBlocking<Unit> {
+        val label = argValue("label") ?: "run"
+        val dev = SyncClientFactory.deviceIdOf()
+        val store = FileSyncLogStore()
+        val ops = store.loadOps(dev)
+        val logBytes = com.ehviewer.core.sync.SyncCodec.encodeAll(ops).encodeToByteArray().size
+        val baseUrl = Settings.webDavUrl.value.orEmpty().trimEnd('/')
+        val inner = OkHttpDavTransport()
+        var n = 0
+        var up = 0L
+        var down = 0L
+        var elapsed = 0L
+        val recording = object : com.ehviewer.core.sync.DavTransport {
+            override suspend fun execute(request: com.ehviewer.core.sync.DavRequest): com.ehviewer.core.sync.DavResponse {
+                val t0 = System.currentTimeMillis()
+                val response = inner.execute(request)
+                val dt = System.currentTimeMillis() - t0
+                n += 1
+                val reqBytes = request.body?.size ?: 0
+                up += reqBytes
+                down += response.body.size
+                elapsed += dt
+                val path = if (baseUrl.isNotEmpty() && request.url.startsWith(baseUrl)) {
+                    request.url.removePrefix(baseUrl)
+                } else {
+                    request.url
+                }
+                Log.i(
+                    tag,
+                    "REQ #$n ${request.method} $path req=${reqBytes}B resp=${response.body.size}B" +
+                        " ${dt}ms -> ${response.status}",
+                )
+                return response
+            }
+        }
+        val report = runCatching { SyncRunner.run(recording) }.getOrElse { failure ->
+            Log.i(tag, "SYNC-STATS label=$label FAILED ${failure.javaClass.simpleName}: ${failure.message}")
+            throw failure
+        }
+        Log.i(
+            tag,
+            "SYNC-STATS label=$label ops=${ops.size} logBytes=$logBytes requests=$n" +
+                " upload=$up download=$down totalMs=$elapsed" +
+                " pushed=${report.pushedOps} pulled=${report.pulledOps} devices=${report.devices}",
+        )
+    }
+
     /** 本机日志整体规模（条数、最大 seq）—— 并发测试前后对得上。 */
     @Test
     fun dumpLog() = runBlocking<Unit> {
