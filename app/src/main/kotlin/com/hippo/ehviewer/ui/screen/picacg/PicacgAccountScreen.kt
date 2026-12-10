@@ -33,8 +33,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import com.ehviewer.core.source.picacg.PicacgFake
-import com.hippo.ehviewer.BuildConfig
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.picacg.PicacgRepository
 import com.hippo.ehviewer.ui.DrawerHandle
@@ -46,14 +44,13 @@ import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import kotlinx.coroutines.launch
 
 /**
- * 哔咔账号页（内测）。
+ * 哔咔账号页。
  *
  * 哔咔所有业务接口都要登录（列表、详情、阅读），所以这里是进源之前的必经之路。
  * 密码只在成功登录后加密落盘（AndroidKeyStore），401 时用它自动重登一次；
  * 时间不同步（1029）会提示校准系统时间，不会反复重试。
  *
- * 下面还挂了分流/画质/排序三项（Settings），改了会重建源实例；
- * debug 包额外有「内测假数据」开关，用本地假响应把 UI 走通。
+ * 下面还挂了分流/画质/排序三项（Settings），改了会重建源实例。
  */
 @Destination<RootGraph>
 @Composable
@@ -70,7 +67,7 @@ fun AnimatedVisibilityScope.PicacgAccountScreen(navigator: DestinationsNavigator
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(text = "哔咔账号 · 内测") },
+                title = { Text(text = "哔咔账号") },
                 navigationIcon = { NavigationIcon() },
             )
         },
@@ -160,13 +157,9 @@ fun AnimatedVisibilityScope.PicacgAccountScreen(navigator: DestinationsNavigator
     }
 }
 
-/** 分流 / 画质 / 排序（改了重建源）+ debug 包的内测假数据开关。 */
+/** 分流 / 画质 / 排序（改了重建源）。 */
 @Composable
 private fun PicacgTuningBlock() {
-    var fake by remember { mutableStateOf(Settings.picacgFake.value) }
-    var fakeSignedOut by remember { mutableStateOf(PicacgFake.signedOut) }
-    var fakeExpiredToken by remember { mutableStateOf(PicacgFake.expiredToken) }
-
     Text(text = "哔咔设置", style = MaterialTheme.typography.titleSmall)
     Spacer(Modifier.height(6.dp))
 
@@ -198,60 +191,6 @@ private fun PicacgTuningBlock() {
         },
     )
 
-    if (BuildConfig.DEBUG) {
-        Spacer(Modifier.height(10.dp))
-        Text(
-            text = "内测假数据：用本地生成的响应和图片走通 UI，不联网。只有 debug 包有这一项。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(6.dp))
-        FilterChip(
-            selected = fake,
-            onClick = {
-                fake = !fake
-                Settings.picacgFake.value = fake
-                PicacgRepository.resetSource()
-                PicacgRepository.syncState()
-            },
-            label = { Text(text = if (fake) "内测假数据：开" else "内测假数据：关") },
-        )
-        if (fake) {
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = "模拟未登录：打开后假数据的业务请求回 code=1005，用来看「网络收藏需要登录」那些界面。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(6.dp))
-            FilterChip(
-                selected = fakeSignedOut,
-                onClick = {
-                    fakeSignedOut = !fakeSignedOut
-                    PicacgFake.signedOut = fakeSignedOut
-                    PicacgRepository.resetSource()
-                    PicacgRepository.syncState()
-                },
-                label = { Text(text = if (fakeSignedOut) "模拟未登录：开" else "模拟未登录：关") },
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = "模拟直链过期：打开后正文页直链第一次是过期的（取图回 401），" +
-                    "阅读器回详情刷新直链后才能取到图——用来验「401 → 刷新 → 重放一次」。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(6.dp))
-            FilterChip(
-                selected = fakeExpiredToken,
-                onClick = {
-                    fakeExpiredToken = !fakeExpiredToken
-                    PicacgFake.expiredToken = fakeExpiredToken
-                },
-                label = { Text(text = if (fakeExpiredToken) "模拟直链过期：开" else "模拟直链过期：关") },
-            )
-        }
-    }
     Spacer(Modifier.height(24.dp))
 }
 

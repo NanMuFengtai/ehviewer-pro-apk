@@ -300,7 +300,7 @@ private val htmangaNavItems = arrayOf(
 /**
  * 哔咔抽屉入口。
  *
- * 「收藏」只在已登录（或内测假数据）时出现：没登录点进去只能看到一句「去登录」，
+ * 「收藏」只在已登录时出现：没登录点进去只能看到一句「去登录」，
  * 不如不显示——但收藏本身是登录后才有的能力，隐藏比置灰更诚实。
  */
 private fun picacgNavItems(signedIn: Boolean): Array<DrawerEntry> = buildList {

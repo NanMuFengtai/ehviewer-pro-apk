@@ -7,16 +7,16 @@ import kotlin.concurrent.Volatile
 import kotlin.concurrent.atomics.AtomicReference
 
 /**
- * 内测用的假数据（只在 debug 包 + 设置开关都满足时生效）。
+ * 哔咔的**测试夹具**：按真机响应形状拼 JSON，供单测和 iOS 冒烟路由使用。
  *
- * 放在 core 是为了两端都能用：Android 已经用它把「列表 → 详情 → 章节 → 阅读器」走通，
- * iOS 在拿到真实账号之前也能靠它验完同样的链路，不用再各写一份夹具。
+ * App 的生产路径不引用它——内测假数据开关已经去掉，真账号链路（登录/列表/详情/
+ * 章节/下载/收藏）在真接口上跑通，界面不再需要假数据兜底。
  *
- * 所有 JSON 都按真机响应形状拼；**图片字节这里是空实现**——
- * 图片格式（PNG/WebP）各端自己生成，Android 在 `PicacgFakeImages`，
- * iOS 用 UIKit 画一张即可。图片地址的判定（[isFakeImage]）统一在这里。
+ * 还留在 `commonMain` 是因为 iOS 的 `shared/` 冒烟路由（`DSH_SMOKE_ROUTE=picacg*`）
+ * 直接引用它；真要挪进 `commonTest`，得同时把那段 iOS 冒烟代码一起去掉。
  *
- * 它**不模拟**网络失败、限流这些，那些等真实账号再验。
+ * 所有 JSON 都按真机响应形状拼；**图片字节这里是空实现**，
+ * 图片地址的判定（[isFakeImage]）统一在这里。
  */
 object PicacgFake {
 
@@ -154,7 +154,7 @@ object PicacgFake {
             "\"title\":" + str(comic.title),
             "\"author\":" + str(comic.author),
             "\"chineseTeam\":\"测试汉化组\"",
-            "\"description\":\"这是内测假数据，用来验证列表/详情/章节的结构。真实内容要等账号到位。\"",
+            "\"description\":\"这是测试数据集，用来验证列表/详情/章节的结构。真实内容走站点接口。\"",
             "\"tags\":[\"巨乳\",\"中出\",\"校服\"]",
             "\"categories\":[\"女裝\"]",
             "\"likesCount\":${1000 + (seed % 40) * 37}",

@@ -67,7 +67,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * 哔咔详情页（内测）：封面 / 标题 / 作者 / 页数 / 标签 / 简介 + **章节列表**。
+ * 哔咔详情页：封面 / 标题 / 作者 / 页数 / 标签 / 简介 + **章节列表**。
  *
  * 哔咔是一本书多话，所以「阅读」不是一步直达：先选话，或者点「开始阅读」从第一话继续。
  * 进度按 (本子 id, 话) 存在 [PicacgHistory] 里，每一话各自记得自己读到哪。
@@ -126,7 +126,7 @@ fun AnimatedVisibilityScope.PicacgDetailScreen(
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
-                title = { Text(text = "哔咔 · 内测", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                title = { Text(text = "哔咔", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = { NavigationIcon() },
                 actions = {
                     TextButton(onClick = { favMenuOpen = true }) {

@@ -71,9 +71,6 @@ class PicacgListViewModel(private val args: PicacgListArgs) : ViewModel() {
     var signedIn by mutableStateOf(PicacgRepository.signedIn())
         private set
 
-    var fake by mutableStateOf(PicacgRepository.fakeMode())
-        private set
-
     var period by mutableStateOf(args.period)
         private set
 
@@ -108,7 +105,6 @@ class PicacgListViewModel(private val args: PicacgListArgs) : ViewModel() {
     /** 从账号页回来时刷新：刚登录的话直接把列表拉起来。 */
     fun onResume() {
         val now = PicacgRepository.signedIn()
-        fake = PicacgRepository.fakeMode()
         val loginChanged = now != signedIn
         signedIn = now
         if (!picacgShouldReloadOnResume(args.mode, now, loginChanged)) return
@@ -118,7 +114,6 @@ class PicacgListViewModel(private val args: PicacgListArgs) : ViewModel() {
 
     private fun syncLogin() {
         signedIn = PicacgRepository.signedIn()
-        fake = PicacgRepository.fakeMode()
     }
 
     fun reload() {

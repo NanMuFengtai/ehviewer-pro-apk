@@ -21,7 +21,7 @@ import org.junit.Test
 /**
  * picacg 下载计划层（[PicacgDownloader]）的行为。
  *
- * 全部跑在内测假数据上（[PicacgFake]），不联网、不需要账号：
+ * 全部跑在测试夹具上（[PicacgFake]），不联网、不需要账号：
  * 假数据正好是「一本 48 页 · 2 话」，每话 12 页，页地址是 `fake-image:p<话>-<页>`，
  * 所以「章节间有没有串」可以直接从 URL 前缀看出来。
  */

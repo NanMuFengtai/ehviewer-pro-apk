@@ -73,7 +73,6 @@ import com.hippo.ehviewer.ktor.Cronet
 import com.hippo.ehviewer.ktor.configureClient
 import com.hippo.ehviewer.ktor.configureCommon
 import com.hippo.ehviewer.ktor.isCronetAvailable
-import com.hippo.ehviewer.picacg.PicacgDownloadGlue
 import com.hippo.ehviewer.picacg.PicacgDownloader
 import com.hippo.ehviewer.ui.keepNoMediaFileStatus
 import com.hippo.ehviewer.ui.screen.detailCache
@@ -124,8 +123,6 @@ class EhApplication : Application(), SingletonImageLoader.Factory {
         HtmangaDownloader.install()
         // 哔咔：一本书多话，取页器返回带章节的 DownloadPlan（目录每话一个子目录）
         PicacgDownloader().install()
-        // 内测假数据的图片本地生成（debug 包才装）
-        PicacgDownloadGlue.installFakeImages()
         // 阅读器调试控制通道（debug 包）：am broadcast 发步骤串，进程不重启，见 ReaderHarness
         if (BuildConfig.DEBUG) {
             ContextCompat.registerReceiver(
