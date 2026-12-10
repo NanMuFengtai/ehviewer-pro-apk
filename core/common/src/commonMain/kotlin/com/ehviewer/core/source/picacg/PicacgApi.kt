@@ -172,8 +172,11 @@ internal class PicacgApi(
      * Unauthorized / RateLimited 等，所以这里返回 Unit。
      */
     suspend fun setFavorite(id: String, favorite: Boolean) {
-        val path = if (favorite) PicacgEndpoints.favorite(id) else PicacgEndpoints.unfavorite(id)
-        data(path, method = "POST", body = "{}")
+        // 服务端只有一个「取反」接口，没有加入/移出两条路径。
+        // 所以先读当前状态：已经一致就不发请求；不一致才 POST 切换一次。
+        // 不读就切的话，界面状态过期（另一台设备改过）时会把用户的意图反过来执行。
+        if (comic(id).isFavourite == favorite) return
+        data(PicacgEndpoints.favourite(id), method = "POST", body = "{}")
     }
 
     /** 当前是否已在网络收藏里（详情接口的 `isFavourite`）。 */

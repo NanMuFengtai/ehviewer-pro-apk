@@ -247,3 +247,26 @@ Chapters（多话本）
 - 登录 / 收藏（接口 `/login`、`/favorite` 需要账号，先留空）
 - 下载管理（禁漫页图走 `cacheDir/jm2`，阅读时自动缓存，但没接下载页）
 - 评论区、排行榜分类（榜单元数据接口未接）
+
+---
+
+## 真链路实测（2026-12-10，真账号）
+
+工具：`tools/jm-chain-probe.py`（读 `D:/dev/credentials/hentaiworld-accounts.txt`，不打印密码/cookie）。
+
+```
+== 登录      uid=6675925 level=8 level_name=蘊含的太陽，cookie 7 条
+== 列表      /categories/filter total=10000 本页 80
+== 详情      /album?id=1497392 series=0（单话本）name 长 31
+== 章节      /chapter?id=1497392 images=118
+== 去乱序    scramble_id=220980 segments=2，图 1280x2048 / 161930 字节
+             按 JmImages.descramble 的规则（段倒序、余数并进第一段）还原后标题完整、无错位
+== 收藏      total=32 → POST /favorite type=add → 再 POST type=remove → total 回到 32
+```
+
+结论：
+
+- 登录、列表、专辑、章节、图源、去乱序、收藏开关七条都通；
+- 列表数据的条目在响应里的键是 **`content`**（不是 `list`；`list` 是网页接口那套），
+  我们脚本一开始按 `list` 取，得到 0 条——这点写进来免得以后又踩；
+- 收藏是「切换」语义（回包 `type=add|remove`），脚本验完自动还原，收藏数 32 → 32 不变。
