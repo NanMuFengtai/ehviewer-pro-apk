@@ -119,7 +119,7 @@ class VerificationTest {
     }
 
     @Test fun fourNames() {
-        assertEquals((abis.keys + "universal").map { "EhViewer-1.15.2-$it.apk" }.toSet(), attachmentPlan(metadata(), "v1.15.2").map { it.second }.toSet())
+        assertEquals((abis.keys + "universal").map { "HentaiWorld-1.15.2-$it.apk" }.toSet(), attachmentPlan(metadata(), "v1.15.2").map { it.second }.toSet())
     }
 
     @Test fun matrixMetadataRequiresItsExactArchitecture() {
@@ -139,7 +139,7 @@ class VerificationTest {
                 "mode" to "verified-payload", "tag" to "v1.15.5", "version" to "1.15.5", "versionCode" to 180069,
                 "source_commit" to source, "source_dirty" to false, "source_status" to emptyList<String>(),
                 "diagnostics" to mapOf("retention_days" to 90),
-                "attachments" to listOf(mapOf("abi" to abi, "name" to "EhViewer-1.15.5-$abi.apk", "sha256" to "a".repeat(64))),
+                "attachments" to listOf(mapOf("abi" to abi, "name" to "HentaiWorld-1.15.5-$abi.apk", "sha256" to "a".repeat(64))),
             )
         }
         assertEquals(4, releasePartsPlan(parts(), "v1.15.5", source).size)

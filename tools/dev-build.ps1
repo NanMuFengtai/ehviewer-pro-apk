@@ -1,4 +1,4 @@
-﻿#requires -Version 5.1
+#requires -Version 5.1
 <#
   本地调试构建脚本（Windows）。
   用法：
@@ -48,7 +48,7 @@ if ($Offline) { $args = @('-offline') + $args }
 & $gradle @args
 $code = $LASTEXITCODE
 
-# 出包后统一改名，产物固定为 out\很太之家.apk（安装后显示的名字同样是「很太之家」）
+# 出包后统一改名，产物固定为 out\HentaiWorld.apk（安装后显示的名字同样是「HentaiWorld」）
 if ($code -eq 0 -and $Task -eq ':app:assembleDebug') {
     # AGP 9 的产物在 outputs\apk\debug（intermediates\apk\debug 这个老路径已不存在，别再找它）。
     # 有 universal 包就优先拷贝它：一个文件任何设备都能装。
@@ -61,8 +61,9 @@ if ($code -eq 0 -and $Task -eq ':app:assembleDebug') {
     if ($apk) {
         $outDir = Join-Path $projectRoot 'out'
         New-Item -ItemType Directory -Force -Path $outDir | Out-Null
-        # 文件名用码点拼，避免脚本在 PowerShell 5.1 下被按 ANSI 读取导致中文乱码
-        $appName = -join ([char]0x5F88, [char]0x592A, [char]0x4E4B, [char]0x5BB6) # 很太之家
+        # 品牌改成 HentaiWorld 之后产物名直接用 ASCII，不再用码点拼（这本来是为了绕
+        # PowerShell 5.1 按 ANSI 读脚本导致的中文乱码，改成英文名之后这个坑一起没了）
+        $appName = "HentaiWorld"
         $target = Join-Path $outDir "$appName.apk"
         Copy-Item $apk.FullName $target -Force
         Write-Host "APK -> $target ($([math]::Round($apk.Length / 1MB, 1)) MB, $($apk.Name))" -ForegroundColor Green
