@@ -16,4 +16,6 @@
   ~ If not, see <https://www.gnu.org/licenses/>.
   -->
 <network-security-config>
+    <!-- HentaiWorld：显式禁止明文流量，所有站点走 HTTPS -->
+    <base-config cleartextTrafficPermitted="false" />
 </network-security-config>

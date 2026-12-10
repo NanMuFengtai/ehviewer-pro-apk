@@ -14,7 +14,7 @@
   ~ limitations under the License.
   -->
 <resources>
-    <string name="app_name" translatable="false">很太之家 Pro</string>
+    <string name="app_name" translatable="false">HentaiWorld</string>
     <string name="site_e" translatable="false">e-hentai</string>
     <string name="site_ex" translatable="false">exhentai</string>
     <!-- Theme -->
@@ -341,6 +341,36 @@
     <string name="settings_read_reverse_volume">Reverse volume keys</string>
     <string name="settings_block_extraneous_ads">[Experimental] Block extraneous ads</string>
     <string name="settings_ads_placeholder">[Optional] Pick placeholder to replace ads</string>
+    <string name="settings_storage">Storage</string>
+    <string name="storage_total_summary">%1$d files</string>
+    <string name="storage_note">Sizes are read from the app\'s own directories, the same bytes that du reports. Clearing a cache only removes what can be rebuilt.</string>
+    <string name="storage_saf_note">The download folder is on external storage (SAF), so its size is not included here.</string>
+    <string name="storage_thumbnails">Thumbnail cache</string>
+    <string name="storage_thumbnails_summary">Clearing only makes covers load slower next time</string>
+    <string name="storage_reader_cache">Reader image cache</string>
+    <string name="storage_reader_cache_summary">Pages cached while reading; cleared pages load again from the source</string>
+    <string name="storage_confirm_reader_cache">Cached reader pages will be removed and fetched again when you open the gallery.</string>
+    <string name="storage_download_images">Downloaded images</string>
+    <string name="storage_download_images_summary">The books themselves; you can download them again</string>
+    <string name="storage_download_archives">CBZ archives</string>
+    <string name="storage_download_archives_summary">Exported archives, one per chapter</string>
+    <string name="storage_database">Database</string>
+    <string name="storage_database_summary">Favorites, history, downloads and sync state; not clearable</string>
+    <string name="storage_sync_log">Sync log</string>
+    <string name="storage_sync_log_summary">May hold operations not pushed yet; not clearable</string>
+    <string name="storage_app_log">Logs</string>
+    <string name="storage_app_log_summary">Diagnostics only; clearing does not touch sync history</string>
+    <string name="storage_temp">Temporary files</string>
+    <string name="storage_temp_summary">Exports, update downloads and caches that are rebuilt on demand</string>
+    <string name="storage_other">Other</string>
+    <string name="storage_other_summary">Tag translations and other small files</string>
+    <string name="storage_clean">Clear</string>
+    <string name="storage_clean_done">Cleared %1$s</string>
+    <string name="storage_confirm_title">Clear %1$s?</string>
+    <string name="storage_confirm_download">This deletes downloaded books from this device. You can download them again.</string>
+    <string name="storage_confirm_thumbnails">Covers will be downloaded again as you scroll.</string>
+    <string name="storage_confirm_logs">Log files will be removed. Sync history is not affected.</string>
+    <string name="storage_confirm_temp">Temporary files will be removed; they are recreated when needed.</string>
     <string name="settings_download">Download</string>
     <string name="settings_download_download_location">Download location</string>
     <string name="settings_download_cant_get_download_location">Can\'t get download location</string>
@@ -402,7 +432,7 @@
     <string name="settings_advanced_backup_favorite_failed">Backup favorite list failed</string>
     <string name="settings_about">About</string>
     <string name="settings_about_declaration" translatable="false">EhViewer</string>
-    <string name="settings_about_declaration_summary">EhViewer is not affiliated with E-Hentai.org in any way</string>
+    <string name="settings_about_declaration_summary">HentaiWorld is not affiliated with any of the sites it indexes</string>
     <string name="settings_about_author">Author</string>
     <string name="settings_about_author_summary" translatable="false">&lt;del&gt;Hippo &amp;lt;ehviewersu$gmail.com&amp;gt;&lt;/del&gt;&lt;br&gt;&lt;del&gt;NekoInverter&lt;/del&gt;&lt;br&gt;&lt;del&gt;飛鳥澪&lt;/del&gt;&lt;br&gt;Foolbar</string>
     <string name="settings_about_latest_release">Latest release</string>
@@ -508,7 +538,7 @@
     <string name="pick_new_download_location">Pick a new location</string>
     <string name="dont_show_again">Don\'t show again</string>
     <string name="open_settings">Open settings</string>
-    <string name="app_link_not_verified_message">For Android 12 and newer, you need to manually add link to verified links in order to open E-Hentai links in EhViewer.</string>
+    <string name="app_link_not_verified_message">For Android 12 and newer, you need to manually add link to verified links in order to open gallery links in HentaiWorld.</string>
     <string name="app_link_not_verified_title">App links not verified</string>
     <string name="open_by_default">Open by default</string>
     <string name="backup_before_update">Backup data before update</string>

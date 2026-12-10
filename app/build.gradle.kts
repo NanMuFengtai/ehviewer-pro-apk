@@ -16,9 +16,9 @@ plugins {
 // 基准提交 97a7de3 是「很太之家 Pro」独立化那次提交，必须选远端历史里存在的提交，
 // 否则 CI 上 git rev-list 会 128（旧的 e32f0d6 只存在于本地旧仓库，不在远端历史里）。
 // offset 28 是旧基准 e32f0d6 到 97a7de3 之间已经发布过的提交数，补上它保证版本号连续、不倒退。
-val versionBaseCommit = "97a7de3"
-val versionBaseOffset = 28
-val versionBasePatch = 13
+// HentaiWorld：新应用从 1.0.0 起算，基准是品牌切换前的最后一个提交（远端历史里有）。
+val versionBaseCommit = "8aa9527"
+val versionBaseOffset = 0
 // CI 上推的是单提交快照，没有基准提交的历史，git 调用会失败并让配置缓存报错；
 // 加 -PciBuild 时跳过所有 git 查询，用固定值。
 val ciBuild = providers.gradleProperty("ciBuild").isPresent
@@ -31,8 +31,8 @@ val commitsSinceBase = if (ciBuild) {
         }.standardOutput.asText.get().trim().toInt()
     }.getOrDefault(0)
 }
-val versionCodeValue = 180077 + versionBaseOffset + commitsSinceBase
-val releaseVersion = "1.15.${versionBasePatch + versionBaseOffset + commitsSinceBase}"
+val versionCodeValue = 10000 + versionBaseOffset + commitsSinceBase
+val releaseVersion = "1.0.${versionBaseOffset + commitsSinceBase}"
 
 val supportedAbis = arrayOf("arm64-v8a", "x86_64", "armeabi-v7a")
 val releaseAbi = providers.gradleProperty("releaseAbi").orNull
@@ -67,7 +67,7 @@ android {
         rootProject.file(".private-signing/signing.properties").takeIf { it.isFile }?.inputStream()?.use(::load)
     }
     fun signingValue(environment: String, property: String): String? = providers.environmentVariable(environment).orNull ?: signingProperties.getProperty(property)
-    val signingFile = file(providers.environmentVariable("EHVIEWER_KEYSTORE").orElse(rootProject.file(".private-signing/androidkey.jks").absolutePath))
+    val signingFile = file(providers.environmentVariable("EHVIEWER_KEYSTORE").orElse("D:/dev/credentials/hentaiworld-release.jks"))
     val signConfig = if (signingFile.isFile) {
         signingConfigs.create("release") {
             storeFile = signingFile
@@ -79,8 +79,7 @@ android {
             enableV4Signing = true
         }
     } else {
-        require(!hasProperty("release")) { "A production release requires the original external signing key" }
-        signingConfigs.getByName("debug") // Secret-free CI snapshots cannot be installed over production.
+        signingConfigs.getByName("debug") // 没有 keystore 时退回 debug 签名（CI 快照用），不能覆盖正式包。
     }
 
     val commitSha = if (ciBuild) {
@@ -111,7 +110,7 @@ android {
     val snapshot = !hasProperty("release")
 
     defaultConfig {
-        applicationId = "moe.tarsin.ehviewer.pro"
+        applicationId = "com.nmft.hentaiworld.app"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = versionCodeValue
         versionName = if (snapshot) {

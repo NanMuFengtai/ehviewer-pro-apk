@@ -888,3 +888,53 @@ adb logcat -s SourceDownload PicacgDownload
   这种情况不在保护范围。
 - 假数据的 `expiredToken` 是全局计数（第一次 `/pages` 旧令牌，之后新令牌），所以只有第一话会过期；
   这足够验「一页 401 → 刷新 → 重试」，但不能验「每话都过期」。
+
+---
+
+## 网络收藏的真实接口（2026-12-10 真账号实测）
+
+### 一、原来的写法全 404
+
+`users/favorites`（美式）在真接口上是**纯 404**（网关没这个路由），不是权限问题。同样 404 的还有
+`favorites`、`user/favorites`、`users/self/favorites`、`comics/favorites`，分流 1/3 都一样。
+
+根因：路径拼错了。PicaComic 最新源码（`lib/network/picacg_network/methods.dart`）用的是英式拼写：
+
+```
+getFavorites   → GET  users/favourite?s=dd&page=N
+收藏开关        → POST comics/<id>/favourite
+```
+
+### 二、真账号实测结果
+
+| 请求 | 结果 |
+|---|---|
+| `users/favourite?s=dd&page=1` | **200**，`data.comics.docs` 20 条，`pages=17`（≈340 本收藏） |
+| `users/favourite?page=1&s=dd` | 200（参数顺序无所谓） |
+| `users/favorites?page=1&s=dd` | 404 Not Found |
+| `favourites?page=1` / `users/self/favourite` | 404 |
+| `POST comics/<id>/favourite` | **200**，`data.action = "favourite"` 或 `"un_favourite"` |
+
+最后一条是关键：**没有「加入/移出」两条路径**，只有一个开关，每次调用把当前状态取反。
+所以 `PicacgApi.setFavorite(id, target)` 必须先读详情里的 `isFavourite`：
+
+- 已经一致 → 不发请求（避免「界面显示已收藏、服务端却被切走」）；
+- 不一致 → POST 一次切换。
+
+### 三、代码改动
+
+- `PicacgEndpoints.favorites()` → `users/favourite?...`；
+- `PicacgEndpoints.favorite` / `unfavorite` 合并成 `favourite(id)`；
+- `PicacgApi.setFavorite` 先读 `comic(id).isFavourite` 再决定是否 POST；
+- 假数据（`PicacgFake`）同步改成单开关语义，回包带 `data.action`，失败（`failFavorite`）时**不改状态**；
+- `PicacgFavoritesTest` 11 条（原来 7 条）：新增「已一致不发 POST」「两种方向都走同一路径」「英式路径」等。
+
+### 四、实测工具
+
+`tools/picacg-favorites-probe.py`（读 `D:/dev/credentials/hentaiworld-accounts.txt`，不打印密码/token）：
+
+```bash
+python tools/picacg-favorites-probe.py            # 探测候选路径
+python tools/picacg-favorites-probe.py --toggle    # 验证开关（自动还原）
+python tools/picacg-favorites-probe.py --chain     # 列表→详情→章节→页表→真下两张图
+```

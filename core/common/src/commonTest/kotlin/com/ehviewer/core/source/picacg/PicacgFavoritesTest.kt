@@ -13,11 +13,13 @@ import kotlinx.coroutines.runBlocking
 /**
  * picacg 网络收藏：请求形状 + 错误映射。
  *
- * 没有真账号，所以「字段名、方法、成功/失败码」全靠这份假传输层钉住。
- * 重点不是「能收藏」，而是：
- * - 加入和移出走**两个不同路径**（`/favorite`、`/unfavorite`）；
- * - 未登录时**不发请求**，直接 Unauthorized（UI 据此把菜单项置灰）；
- * - 服务端 200 但信封 code != 0 也是失败，不能当成功。
+ * 2026-12-10 用真账号把真接口打通了，结论和原来的假设**不一样**：
+ * - 列表是 `users/favourite`（英式），美式 `users/favorites` 是 404；
+ * - 收藏是**一个开关**：`POST comics/<id>/favourite` 把当前状态取反，
+ *   回包 `data.action` 是 `favourite` / `un_favourite`，没有 `/favorite`、`/unfavorite` 两条路径。
+ *
+ * 所以「要收藏」必须先读详情里的 `isFavourite`：已经一致就不发请求，不一致才切一刀。
+ * 不读直接切，界面状态过期时会把用户的意图反过来执行。
  */
 private class RecordingHttp(
     private val reply: (url: String, method: String) -> SourceResponse,
@@ -25,6 +27,7 @@ private class RecordingHttp(
     data class Call(val url: String, val method: String, val headers: Map<String, String>, val body: String)
 
     val calls = mutableListOf<Call>()
+    val posts get() = calls.filter { it.method == "POST" }
 
     override suspend fun get(url: String, headers: Map<String, String>, range: LongRange?): SourceResponse {
         calls += Call(url, "GET", headers, "")
@@ -50,27 +53,64 @@ class PicacgFavoritesTest {
 
     private val id = "5f7a1b2c3d4e5f6a7b8c9d0e"
 
+    /** 详情回包：收藏状态由参数决定，其余字段够解析就行。 */
+    private fun detail(favourite: Boolean) = ok(
+        """{"code":200,"message":"success","data":{"comic":{"_id":"$id","title":"t","author":"a",""" +
+            """"pagesCount":12,"isFavourite":$favourite,"tags":[],"categories":[]}}}""",
+    )
+
+    private val toggleOk = ok("""{"code":200,"message":"success","data":{"action":"favourite"}}""")
+
     @Test
-    fun addFavoritePostsToFavoritePath() = runBlocking {
-        val http = RecordingHttp { _, _ -> ok() }
+    fun favouriteWhenNotFavouritedTogglesOnce() = runBlocking {
+        val http = RecordingHttp { url, method ->
+            if (method == "GET") {
+                detail(false)
+            } else if (url.endsWith("/favourite")) {
+                toggleOk
+            } else {
+                ok()
+            }
+        }
         picacg(http).setFavorite(id, true)
 
-        val call = http.calls.single()
-        assertEquals("POST", call.method)
-        assertTrue(call.url.endsWith("/comics/$id/favorite"), call.url)
+        // 先读状态（GET 详情），再 POST 一次开关
+        assertEquals(2, http.calls.size, http.calls.joinToString { "${it.method} ${it.url}" })
+        assertEquals("GET", http.calls[0].method)
+        assertTrue(http.calls[0].url.endsWith("/comics/$id"), http.calls[0].url)
+        assertEquals("POST", http.calls[1].method)
+        assertTrue(http.calls[1].url.endsWith("/comics/$id/favourite"), "真接口是英式 favourite：${http.calls[1].url}")
         // 签名头必须在（picacg 所有业务请求都要），token 由会话给
-        assertEquals("jwt-token", call.headers["authorization"])
-        assertTrue(call.headers.containsKey("signature"), call.headers.toString())
+        assertEquals("jwt-token", http.calls[1].headers["authorization"])
+        assertTrue(http.calls[1].headers.containsKey("signature"), http.calls[1].headers.toString())
     }
 
     @Test
-    fun removeFavoriteUsesUnfavoritePath() = runBlocking {
-        val http = RecordingHttp { _, _ -> ok() }
+    fun unfavouriteWhenFavouritedTogglesTheSamePath() = runBlocking {
+        val http = RecordingHttp { _, method -> if (method == "GET") detail(true) else toggleOk }
         picacg(http).setFavorite(id, false)
 
-        val call = http.calls.single()
-        assertEquals("POST", call.method)
-        assertTrue(call.url.endsWith("/comics/$id/unfavorite"), call.url)
+        assertEquals(2, http.calls.size)
+        assertTrue(http.posts.single().url.endsWith("/comics/$id/favourite"), http.posts.single().url)
+    }
+
+    @Test
+    fun noPostWhenAlreadyInDesiredState() = runBlocking {
+        // 状态已经一致：不能白切一刀，否则界面显示「已收藏」、服务端却被切走
+        val http = RecordingHttp { _, _ -> detail(true) }
+        picacg(http).setFavorite(id, true)
+
+        assertEquals(1, http.calls.size)
+        assertTrue(http.posts.isEmpty(), "只该读一次详情，不该 POST")
+    }
+
+    @Test
+    fun noPostWhenAlreadyNotFavourited() = runBlocking {
+        val http = RecordingHttp { _, _ -> detail(false) }
+        picacg(http).setFavorite(id, false)
+
+        assertEquals(1, http.calls.size)
+        assertTrue(http.posts.isEmpty())
     }
 
     @Test
@@ -85,12 +125,9 @@ class PicacgFavoritesTest {
 
     @Test
     fun envelopeErrorIsNotSuccess(): Unit = runBlocking {
-        // 服务端 200 但信封里是 401：这条不处理，界面就会「显示收藏成功、其实没收藏」
-        val http = RecordingHttp {
-                _,
-                _,
-            ->
-            ok("""{"code":1005,"message":"unauthorized","error":1005,"data":{}}""")
+        // 服务端 200 但信封里是 1005：这条不处理，界面就会「显示收藏成功、其实没收藏」
+        val http = RecordingHttp { _, method ->
+            if (method == "GET") detail(false) else ok("""{"code":1005,"message":"unauthorized","error":1005,"data":{}}""")
         }
         assertFailsWith<SourceException.Unauthorized> {
             picacg(http).setFavorite(id, true)
@@ -99,7 +136,9 @@ class PicacgFavoritesTest {
 
     @Test
     fun httpErrorBecomesSourceException(): Unit = runBlocking {
-        val http = RecordingHttp { _, _ -> ok("""{"error":"boom"}""", status = 500) }
+        val http = RecordingHttp { _, method ->
+            if (method == "GET") detail(false) else ok("""{"error":"boom"}""", status = 500)
+        }
         assertFailsWith<SourceException.Http> {
             picacg(http).setFavorite(id, true)
         }
@@ -107,21 +146,16 @@ class PicacgFavoritesTest {
 
     @Test
     fun favoriteStateReadsIsFavourite(): Unit = runBlocking {
-        val http = RecordingHttp { _, _ ->
-            ok(
-                """{"code":200,"message":"success","data":{"comic":{"_id":"$id","title":"t","author":"a",""" +
-                    """"pagesCount":12,"isFavourite":true,"tags":[],"categories":[]}}}""",
-            )
-        }
+        val http = RecordingHttp { _, _ -> detail(true) }
         val state = picacg(http).favoriteState(id)
         assertTrue(state)
         assertTrue(http.calls.single().url.endsWith("/comics/$id"))
     }
 
     @Test
-    fun favoritesListIsPaged(): Unit = runBlocking {
+    fun favoritesListUsesBritishSpellingAndIsPaged(): Unit = runBlocking {
         val http = RecordingHttp { url, _ ->
-            if (url.startsWith("https://picaapi.picacomic.com/users/favorites")) {
+            if (url.contains("/users/favourite")) {
                 ok(
                     """{"code":200,"message":"success","data":{"comics":{"docs":[""" +
                         """{"_id":"$id","title":"收藏的","author":"a","pagesCount":12,"tags":[],"categories":[]}""" +
@@ -136,7 +170,9 @@ class PicacgFavoritesTest {
         assertEquals(1, page.galleries.size)
         assertEquals("收藏的", page.galleries.first().title)
         assertTrue(page.hasMore, "pages=2 时第一页后面还有")
-        assertTrue(http.calls.single().url.contains("/users/favorites?page=1"), http.calls.single().url)
+        // 真接口是 users/favourite；美式 /favorites 实测 404
+        assertTrue(http.calls.single().url.contains("/users/favourite?page=1"), http.calls.single().url)
+        assertTrue(http.calls.single().url.contains("s=dd"), http.calls.single().url)
     }
 
     @Test

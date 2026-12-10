@@ -100,8 +100,8 @@ suspend fun requestInstallPermission(): Boolean = with(ctx) {
 
 context(ctx: Context)
 suspend fun installPackage(file: File) = with(ctx) {
-    val canInstall = requestInstallPermission()
-    check(canInstall) { getString(R.string.permission_denied) }
+    // HentaiWorld：不再声明 REQUEST_INSTALL_PACKAGES（它是杀软判高危的头号特征）。
+    // 改为把 APK 交给系统安装器，由用户在安装界面上确认。
     val contentUri = withIOContext { FileProvider.getUriForFile(ctx, "$packageName.fileprovider", file) }
     val intent = Intent(Intent.ACTION_VIEW).apply {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
