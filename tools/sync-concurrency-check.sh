@@ -20,7 +20,7 @@ B="${2:-emulator-5554}"
 URL="${3:-http://10.0.2.2:18096}"
 GID="${4:-900001}"
 
-PKG="moe.tarsin.ehviewer.pro.debug"
+PKG="com.nmft.hentaiworld.app.debug"
 TEST_PKG="$PKG.test"
 RUNNER="$TEST_PKG/androidx.test.runner.AndroidJUnitRunner"
 CLS="com.hippo.ehviewer.sync.SyncHarnessTest"

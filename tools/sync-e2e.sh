@@ -32,7 +32,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 ADB="${ADB:-/d/dev/android-toolchain/sdk/platform-tools/adb.exe}"
-PKG="moe.tarsin.ehviewer.pro.debug"
+PKG="com.nmft.hentaiworld.app.debug"
 RUNNER="$PKG.test/androidx.test.runner.AndroidJUnitRunner"
 CLS="com.hippo.ehviewer.sync.SyncHarnessTest"
 APK="app/build/outputs/apk/debug/app-universal-debug.apk"

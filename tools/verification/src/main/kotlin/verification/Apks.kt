@@ -47,7 +47,7 @@ fun elfAlignment(data: ByteArray, abi: String): List<Long> {
 data class ApkInput(val abi: String, val file: String, val version: String, val code: Int)
 
 /** 很太之家 Pro 的正式包名；debug 变体是它加 `.debug` 后缀。校验工具里统一用这两个常量。 */
-const val APP_ID = "moe.tarsin.ehviewer.pro"
+const val APP_ID = "com.nmft.hentaiworld.app"
 const val DEBUG_APP_ID = "$APP_ID.debug"
 
 fun apkInputs(metadata: Map<String, Any?>, applicationId: String, expectedAbis: Set<String> = abis.keys + "universal"): List<ApkInput> {

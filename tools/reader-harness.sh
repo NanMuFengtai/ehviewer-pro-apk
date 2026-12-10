@@ -17,8 +17,8 @@ set -euo pipefail
 
 SERIAL="${ANDROID_SERIAL:-}"
 ADB="${ADB:-adb}"
-PKG="moe.tarsin.ehviewer.pro.debug"
-ACTION="moe.tarsin.ehviewer.pro.READER_HARNESS"
+PKG="com.nmft.hentaiworld.app.debug"
+ACTION="com.nmft.hentaiworld.app.READER_HARNESS"
 STEPS="${1:-state}"
 AUTO_NEXT="${2:-1}"
 

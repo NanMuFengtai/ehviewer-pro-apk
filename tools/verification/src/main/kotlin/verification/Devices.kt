@@ -31,7 +31,7 @@ fun deviceTests(sdk: Path, serial: String, output: Path, app: Path, test: Path, 
     // Some API 26 logd versions reject clearing an active buffer. Keep the error
     // in the report; clearing historical logs is not a prerequisite for JUnit.
     runCatching { run(ADB_LOG_NAME, "logcat", "-c") }
-    val result = run("instrumentation.log", "shell", "am", "instrument", "-w", "-r", "moe.tarsin.ehviewer.pro.debug.test/androidx.test.runner.AndroidJUnitRunner")
+    val result = run("instrumentation.log", "shell", "am", "instrument", "-w", "-r", "com.nmft.hentaiworld.app.debug.test/androidx.test.runner.AndroidJUnitRunner")
     run("native-errors.log", "logcat", "-d", "-s", "AndroidRuntime:E", "libc:F", "DEBUG:F")
     val tests = instrumentationTestCount(result)
     return mapOf("serial" to serial, "api" to api, "page_size" to pages, "tests" to tests, "apks" to digests, "result" to "PASS")
