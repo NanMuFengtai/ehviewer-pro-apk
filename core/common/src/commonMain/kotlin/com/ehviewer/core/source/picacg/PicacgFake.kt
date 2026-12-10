@@ -98,17 +98,12 @@ object PicacgFake {
 
     private fun isFavourite(id: String): Boolean = id in favorites.load()
 
-    private fun addFavourite(id: String) {
+    /** 取反一次，返回切换后的状态（真接口就是这个语义）。 */
+    private fun toggleFavourite(id: String): Boolean {
         while (true) {
             val current = favorites.load()
-            if (favorites.compareAndSet(current, current + id)) return
-        }
-    }
-
-    private fun removeFavourite(id: String) {
-        while (true) {
-            val current = favorites.load()
-            if (favorites.compareAndSet(current, current - id)) return
+            val next = if (id in current) current - id else current + id
+            if (favorites.compareAndSet(current, next)) return id in next
         }
     }
 
@@ -126,7 +121,8 @@ object PicacgFake {
     /**
      * 让收藏接口失败（只在内测假数据里用）。
      *
-     * 打开后 favorite/unfavorite 返回 401，用来验「失败时界面不假装成功」。
+     * 打开后收藏开关（`POST comics/<id>/favourite`）回 1005，用来验「失败时界面不假装成功」；
+     * 此时**不改**收藏状态（真服务端失败也不会切）。
      * 收不到真账号时，失败分支只有这条路径能验。
      */
     @Volatile
@@ -251,11 +247,15 @@ object PicacgFake {
             "\"total\":${ids.size},\"limit\":20,\"page\":1,\"pages\":${if (ids.isEmpty()) 0 else 1}}}}"
     }
 
-    /** 收藏接口的回包：成功是 `data:{}`；[failFavorite] 打开时给 401，看界面会不会假装成功。 */
-    private fun favoriteResponse(): String = if (failFavorite) {
-        "{\"code\":1005,\"message\":\"unauthorized\",\"error\":1005,\"data\":{}}"
-    } else {
-        "{\"code\":200,\"message\":\"success\",\"data\":{}}"
+    /**
+     * 收藏开关的回包：真接口是 `{"data":{"action":"favourite"|"un_favourite"}}`。
+     * [failFavorite] 打开时给 1005，看界面会不会假装成功（此时**不改**收藏状态）。
+     */
+    private fun favoriteResponse(nowFavourite: Boolean?): String = when {
+        failFavorite || nowFavourite == null ->
+            "{\"code\":1005,\"message\":\"unauthorized\",\"error\":1005,\"data\":{}}"
+        else ->
+            "{\"code\":200,\"message\":\"success\",\"data\":{\"action\":\"${if (nowFavourite) "favourite" else "un_favourite"}\"}}"
     }
 
     private fun categoriesBody(): String = "{\"code\":200,\"message\":\"success\",\"data\":{\"categories\":[" +
@@ -283,16 +283,13 @@ object PicacgFake {
                 pagesBody(order)
             }
             path.contains("/recommendation") -> listBody(4)
-            // 收藏：POST comics/<id>/favorite | /unfavorite
-            path.endsWith("/unfavorite") -> {
-                removeFavourite(path.removeSuffix("/unfavorite").substringAfter("comics/"))
-                favoriteResponse()
+            // 收藏：POST comics/<id>/favourite 是**一个开关**（真接口取反，回包带 action）；
+            // 列表是 users/favourite（英式）。美式 /favorite、/favorites 在真接口上是 404。
+            path.endsWith("/favourite") -> {
+                val id = path.removeSuffix("/favourite").substringAfter("comics/")
+                favoriteResponse(if (failFavorite) null else toggleFavourite(id))
             }
-            path.endsWith("/favorite") -> {
-                addFavourite(path.removeSuffix("/favorite").substringAfter("comics/"))
-                favoriteResponse()
-            }
-            path.startsWith("users/favorites") -> favoritesBody()
+            path.startsWith("users/favourite") -> favoritesBody()
             Regex("comics/[0-9a-f]{24}$").matches(path) ->
                 "{\"code\":200,\"message\":\"success\",\"data\":{\"comic\":${comicById(path.substringAfter("comics/"))}}}"
             Regex("comics\\?page=\\d+").containsMatchIn(path) -> {

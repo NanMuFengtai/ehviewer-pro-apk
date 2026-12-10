@@ -57,18 +57,17 @@ internal object PicacgEndpoints {
     fun comic(id: String): String = "comics/${percentEncode(id)}"
 
     /**
-     * 网络收藏的加入 / 移出。
+     * 网络收藏的**开关**（2026-12-10 真账号实测：一个接口，不是加入/移出两个路径）。
      *
-     * 哔咔没有「夹子」概念，一对一的开关：`POST comics/<id>/favorite` 加入、
-     * `POST comics/<id>/unfavorite` 取消，**同一个 id 再收藏一次是幂等的**。
-     * 路径写法照 PicaComic 的 `picacg_network`；真机没账号时由假 HTTP 单测钉住。
+     * `POST comics/<id>/favourite` 把当前状态取反，回包 `data.action` 是
+     * `"favourite"` 或 `"un_favourite"`。
+     *
+     * 拼写是**英式 favourite**：美式 `/favorite`、`/unfavorite` 在真接口上 404。
      */
-    fun favorite(id: String): String = "comics/${percentEncode(id)}/favorite"
+    fun favourite(id: String): String = "comics/${percentEncode(id)}/favourite"
 
-    fun unfavorite(id: String): String = "comics/${percentEncode(id)}/unfavorite"
-
-    /** 我的网络收藏列表（分页）。 */
-    fun favorites(page: Int, sort: String = DEFAULT_SORT): String = "users/favorites?page=$page&s=${percentEncode(sort)}"
+    /** 我的网络收藏列表（分页）。同样是英式 `users/favourite`；`users/favorites` 是 404。 */
+    fun favorites(page: Int, sort: String = DEFAULT_SORT): String = "users/favourite?page=$page&s=${percentEncode(sort)}"
 
     fun eps(id: String, page: Int): String = "comics/${percentEncode(id)}/eps?page=$page"
 
