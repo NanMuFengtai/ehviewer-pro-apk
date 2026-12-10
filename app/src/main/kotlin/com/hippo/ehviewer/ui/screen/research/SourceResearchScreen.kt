@@ -313,7 +313,7 @@ private fun ResearchCard(item: ResearchItem, onClick: () -> Unit) {
                     )
                 }
                 ResearchSource.PICACG -> {
-                    // 走 picacg 现有封面组件：内测假数据（fake-image:）也能出图
+                    // 走 picacg 现有封面组件（Coil）
                     val gallery = item.payload as? SourceGallery
                     PicacgImage(image = gallery?.cover, modifier = Modifier.fillMaxSize())
                 }

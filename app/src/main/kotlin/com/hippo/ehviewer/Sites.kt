@@ -15,7 +15,7 @@ object Sites {
     const val HITOMI = 3
     const val HTMANGA = 4
 
-    /** 哔咔（picacg），内测中：没有账号时列表页只会显示「去登录」。 */
+    /** 哔咔（picacg）：没有账号时列表页只会显示「去登录」。 */
     const val PICACG = 5
 
     val all = intArrayOf(EH, NHENTAI, JM, HITOMI, HTMANGA, PICACG)

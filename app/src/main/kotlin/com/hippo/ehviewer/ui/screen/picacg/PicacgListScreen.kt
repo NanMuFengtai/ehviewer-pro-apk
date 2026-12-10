@@ -57,7 +57,7 @@ import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 private val PICACG_PERIODS = listOf("today", "week", "month")
 
 /**
- * 哔咔列表页（内测）：最新 / 热门 / 分类 / 搜索。
+ * 哔咔列表页：最新 / 热门 / 分类 / 搜索。
  *
  * 必须登录：没登录时不发请求，整页只有一个「去登录」——
  * 这跟其他源不一样，用户第一次进来要能看懂。
@@ -77,7 +77,7 @@ fun AnimatedVisibilityScope.PicacgListScreen(
 
     LaunchedEffect(Unit) { vm.ensureLoaded() }
 
-    // 从账号页回来时刷新登录态：刚登录/刚开内测假数据的话，列表要自动拉起来
+    // 从账号页回来时刷新登录态：刚登录的话，列表要自动拉起来
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -107,9 +107,9 @@ fun AnimatedVisibilityScope.PicacgListScreen(
         title = when {
             vm.appliedQuery.isNotBlank() -> "${vm.appliedQuery} · 哔咔"
             args.mode == PICACG_MODE_POPULAR -> "热门 · ${picacgPeriodLabel(vm.period)} · 哔咔"
-            args.mode == PICACG_MODE_CATEGORY -> "分类 · ${vm.category.ifBlank { "哔咔" }} · 内测"
+            args.mode == PICACG_MODE_CATEGORY -> "分类 · ${vm.category.ifBlank { "哔咔" }} · 哔咔"
             args.mode == PICACG_MODE_FAVORITES -> "收藏 · 哔咔"
-            else -> "最新 · 哔咔 · 内测"
+            else -> "最新 · 哔咔"
         },
         searchFieldHint = "搜标题或标签",
         searchFieldState = searchFieldState,
@@ -117,7 +117,6 @@ fun AnimatedVisibilityScope.PicacgListScreen(
         Column(modifier = Modifier.padding(contentPadding).fillMaxSize()) {
             if (!vm.signedIn) {
                 PicacgLoginGate(
-                    fake = vm.fake,
                     onLogin = { navigator.navigate(PicacgAccountScreenDestination) },
                 )
                 return@Column
@@ -214,7 +213,7 @@ fun AnimatedVisibilityScope.PicacgListScreen(
 
 /** 未登录时的整页提示：不重试、不空列表，只给一个明确的去处。 */
 @Composable
-private fun PicacgLoginGate(fake: Boolean, onLogin: () -> Unit) {
+private fun PicacgLoginGate(onLogin: () -> Unit) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(
             modifier = Modifier.padding(24.dp),
@@ -240,14 +239,6 @@ private fun PicacgLoginGate(fake: Boolean, onLogin: () -> Unit) {
                     .padding(horizontal = 20.dp, vertical = 10.dp),
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
             )
-            if (fake) {
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    text = "当前是内测假数据（debug 包 + 设置开关）",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
         }
     }
 }

@@ -5,12 +5,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.ehviewer.core.source.SourceException
 import com.ehviewer.core.source.SourceHttp
-import com.ehviewer.core.source.picacg.PicacgFake
-import com.ehviewer.core.source.picacg.PicacgFakeHttp
-import com.ehviewer.core.source.picacg.PicacgFakeSession
 import com.ehviewer.core.source.picacg.PicacgSession
 import com.ehviewer.core.source.picacg.PicacgSource
-import com.hippo.ehviewer.BuildConfig
 import com.hippo.ehviewer.Settings
 
 /** 账号页要显示的状态。 */
@@ -19,7 +15,6 @@ data class PicacgAccountState(
     val email: String? = null,
     val error: String? = null,
     val checking: Boolean = false,
-    val fake: Boolean = false,
 )
 
 /**
@@ -27,9 +22,6 @@ data class PicacgAccountState(
  *
  * 两个源实例：登录本身没有 token，走不带 401 重试的裸传输层；
  * 业务请求走 [PicacgAuthedHttp]（401 会重登一次）。签名、错误映射是同一套。
- *
- * **内测假数据**：debug 包打开 `Settings.picacgFake` 后，源换成 [PicacgFakeHttp] +
- * 一个「已登录」的假会话，图片也在本地生成，不联网就能把 UI 走通。
  */
 object PicacgRepository {
 
@@ -44,40 +36,25 @@ object PicacgRepository {
     private val authedHttp by lazy { PicacgAuthedHttp(realHttp, session) }
 
     @Volatile
-    private var cachedFake: PicacgSource? = null
-
-    @Volatile
     private var cachedReal: PicacgSource? = null
 
-    /** 内测假数据只在 debug 包生效。 */
-    fun fakeMode(): Boolean = BuildConfig.DEBUG && Settings.picacgFake.value
-
-    /** 浏览用的源；开关/设置变了要 [resetSource] 重建。 */
-    fun source(): PicacgSource = if (fakeMode()) {
-        cachedFake ?: PicacgSource(http = PicacgFakeHttp, session = PicacgFakeSession).also { cachedFake = it }
-    } else {
-        cachedReal ?: PicacgSource(
-            http = authedHttp,
-            session = session,
-            sort = Settings.picacgSort.value,
-            channel = Settings.picacgChannel.value,
-            imageQuality = Settings.picacgImageQuality.value,
-        ).also { cachedReal = it }
-    }
+    /** 浏览用的源；设置变了要 [resetSource] 重建。 */
+    fun source(): PicacgSource = cachedReal ?: PicacgSource(
+        http = authedHttp,
+        session = session,
+        sort = Settings.picacgSort.value,
+        channel = Settings.picacgChannel.value,
+        imageQuality = Settings.picacgImageQuality.value,
+    ).also { cachedReal = it }
 
     /** 分流/画质/排序改了以后调用，下一次请求用新参数。 */
     fun resetSource() {
         cachedReal = null
-        cachedFake = null
     }
 
-    /**
-     * 内测假数据下不恒为 true：`PicacgFake.signedOut` 打开时按「未登录」处理，
-     * 这样「网络收藏项置灰」这种只有未登录才出现的界面在设备上才验得到。
-     */
-    fun signedIn(): Boolean = if (fakeMode()) !PicacgFake.signedOut else session.signedIn
+    fun signedIn(): Boolean = session.signedIn
 
-    fun accountEmail(): String? = if (fakeMode()) "内测假数据" else session.email
+    fun accountEmail(): String? = session.email
 
     var state by mutableStateOf(PicacgAccountState())
         private set
@@ -91,11 +68,6 @@ object PicacgRepository {
      * 不恢复就会显示「需要登录」。有存过账号密码才自动登一次，没有就老实显示去登录。
      */
     suspend fun restoreIfNeeded() {
-        if (fakeMode()) {
-            restored = true
-            state = PicacgAccountState(signedIn = true, email = "内测假数据", fake = true)
-            return
-        }
         if (session.signedIn) {
             syncState()
             return
@@ -136,7 +108,6 @@ object PicacgRepository {
             signedIn = signedIn(),
             email = accountEmail() ?: Settings.picacgEmail.value.takeIf { it.isNotBlank() },
             error = session.lastError?.let { picacgErrorText(IllegalStateException(it)) },
-            fake = fakeMode(),
         )
     }
 }
