@@ -305,8 +305,8 @@ PICACG_EMAIL=... PICACG_PASSWORD=... python tools/picacg-record/record.py
 | 列表页 | `ui/screen/picacg/PicacgListScreen/ViewModel`（最新/热门/分类/搜索，登录闸门） | **已完成**（假数据走通） |
 | 详情页 + 章节列表 | `PicacgDetailScreen/ViewModel` | **已完成**（假数据走通） |
 | 阅读器 | `PicacgPageLoader` + `ReaderScreenArgs.Picacg` + 进度按 (gid, chapter) | **已完成**（假数据走通） |
-| 站点入口 | 抽屉胶囊加「哔」，导航标「内测」 | **已完成** |
-| 内测假数据 | `PicacgFake` / `PicacgFakeHttp`，debug 包 + 设置开关 | **已完成** |
+| 站点入口 | 抽屉胶囊加「哔」，导航标「最新 / 热门 / 分类 / 收藏」 | **已完成**（内测后缀已收） |
+| 内测假数据 | 曾是 debug 包 + 设置开关的假响应；真账号验通后**整体移除**，`PicacgFake` 只留作单测/iOS 冒烟夹具 | **已移除（2026-12-10）** |
 | 列表/详情/章节/设置/阅读器 UI | `ui/screen/picacg/` | 见上，结构已通 |
 | 相关推荐卡片 | 详情页底部横向 8 张（`PicacgSource.related` 单独拉一次） | **已完成**（假数据下可点进详情） |
 | 会话恢复 | `restoreIfNeeded()`：进源时若有存过账号就自动登一次 | **已完成** |
@@ -585,7 +585,7 @@ UI 据此把「网络收藏」那行置灰并写一句「哔咔网络收藏需�
 - 数据走 core 的 `favorites(page)`，分页、空态、失败重试都沿用列表页那套；
 - 空态文案是「还没有网络收藏 / 在详情页点「收藏 → 加入网络收藏」，这里就会列出来」；
 - 未登录整页显示「哔咔需要登录」，**不发请求**；
-- 抽屉入口「收藏（内测）」**只在已登录（或内测假数据已登录）时出现**——没登录点进去只能看到一句「去登录」，不如不显示。
+- 抽屉入口「收藏」**只在已登录（或内测假数据已登录）时出现**——没登录点进去只能看到一句「去登录」，不如不显示。
 
 ### 「取消收藏后返回，那一条要消失」
 
@@ -613,7 +613,7 @@ UI 据此把「网络收藏」那行置灰并写一句「哔咔网络收藏需�
 - 是内存开关，重启 App 自动恢复成已登录。
 
 设备实录：打开后详情页收藏菜单变成「网络收藏（需登录）」+「哔咔网络收藏需要登录，当前只切换本地收藏」，
-抽屉里的「收藏（内测）」同时消失。截图 `40-picacg-fav-signedout.png`。
+抽屉里的「收藏」同时消失。截图 `40-picacg-fav-signedout.png`。
 
 ### 一个假数据的坑（值得记）
 
@@ -938,3 +938,43 @@ python tools/picacg-favorites-probe.py            # 探测候选路径
 python tools/picacg-favorites-probe.py --toggle    # 验证开关（自动还原）
 python tools/picacg-favorites-probe.py --chain     # 列表→详情→章节→页表→真下两张图
 ```
+
+---
+
+## 内测假数据下线（2026-12-10）
+
+真账号链路验通之后，哔咔不再是「内测源」，假数据从用户可见面整体收掉。
+
+### 一、用户看得见的变化
+
+| 位置 | 之前 | 现在 |
+| --- | --- | --- |
+| 账号页标题 | `哔咔账号 · 内测` | `哔咔账号` |
+| 账号页底部 | 「内测假数据 / 模拟未登录 / 模拟直链过期」三个开关（debug 包） | 整块删除，只剩分流 / 画质 / 排序 |
+| 站点标签 | `最新（内测）`、`热门（内测）`、`分类（内测）`、`收藏（内测）` | `最新`、`热门`、`分类`、`收藏`（base 同步去掉 `(beta)`） |
+| 列表页标题 | `最新 · 哔咔 · 内测` / `分类 · X · 内测` | `最新 · 哔咔` / `分类 · X · 哔咔` |
+| 详情页标题 | `哔咔 · 内测` | `哔咔` |
+| 未登录拦截页 | 底部多一行「当前是内测假数据」 | 只有「哔咔需要登录 / 去登录」 |
+
+### 二、代码侧删了什么
+
+- `Settings.picacgFake`（`picacg_fake` 偏好键）删除，老用户机器上这条键会在下次启动的自然清理里留在 DataStore，不再有人读。
+- `PicacgRepository`：`fakeMode()` / `cachedFake` / `PicacgAccountState.fake` 全部去掉，`source()` / `signedIn()` / `accountEmail()` / `restoreIfNeeded()` 只剩真实路径。
+- 删文件：`picacg/PicacgDownloadGlue.kt`（假图接下载链路的胶水）、`picacg/PicacgFakeImages.kt`（本地画 PNG）。
+- `download/source/DownloadTransfer.kt`：去掉 `fakeImageProvider` 钩子（非 http(s) 地址的兜底），下载只走 OkHttp。
+- `picacg/PicacgImages.kt`：去掉 `fake-image:` / 假图床分支与 `fakePathOf`，`fetchBytes` 直接 `PicacgHttp.bytes`。
+- `PicacgShared.kt`：封面不再本地画图，一律 Coil。
+- `EhApplication`：不再安装假图钩子。
+- 列表 VM / 登录拦截页 / 详情页标题跟进去掉 `fake` 参数与角标。
+
+### 三、`PicacgFake` 为什么没删
+
+它是单测的假 HTTP，同时 iOS 的 `shared/` 冒烟路由（`DSH_SMOKE_ROUTE=picacg*`）直接引用它（`PicacgFakeHttp` / `PicacgFakeSession` / `numberOf` / `signedOut`）。
+iOS 已停工但 CI 的 iOS 编译门禁还在跑，所以这次**没有把它挪进 `commonTest`**——挪了就得同时删那段 iOS 冒烟代码，那是果匠的范围。
+现状：**App 生产代码零引用**，文件头已改成「测试夹具」。要彻底移出 commonMain，等 iOS 复工或码匠点头一起清。
+
+### 四、验证
+
+- `spotlessCheck` ✅；`core:common` / `core:data` / `app` 单测全绿；`assembleDebug` 与 `assembleRelease` 出得来。
+- `aapt2 dump badging` 与 `strings.xml` 里搜不到「内测」「beta」。
+- 假数据相关单测（`PicacgFakeTest` / `PicacgFakeTokenTest` / `PicacgFavoritesTest` / `PicacgDownloaderTest`）照旧全绿——去的是生产路径，不是夹具。
