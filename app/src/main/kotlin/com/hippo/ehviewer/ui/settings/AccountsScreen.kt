@@ -19,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.ehviewer.core.i18n.R
+import com.ehviewer.core.network.EhCookieStore
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.jm.JmAuth
@@ -66,7 +67,17 @@ fun AnimatedVisibilityScope.AccountsScreen(navigator: DestinationsNavigator) = S
         ) {
             AccountRow(
                 title = "E-Hentai / ExHentai",
-                summary = if (hasSignedIn) ehDisplayName?.ifBlank { "已登录" } ?: "已登录" else "未登录",
+                summary = if (hasSignedIn) {
+                    // Cookie 登录不会写 displayName，退一步显示会员号，总比一句「已登录」有用
+                    ehDisplayName?.takeIf { it.isNotBlank() }
+                        ?: EhCookieStore.getIdentityCookies()
+                            .firstOrNull { it.first == EhCookieStore.KEY_IPB_MEMBER_ID }
+                            ?.second
+                            ?.let { "会员 $it" }
+                        ?: "已登录"
+                } else {
+                    "未登录"
+                },
                 onClick = { navigator.navigate(EhAccountScreenDestination) },
             )
             AccountRow(
