@@ -68,53 +68,14 @@ fun AnimatedVisibilityScope.EhScreen(navigator: DestinationsNavigator) = Screen(
             )
         },
     ) { paddingValues ->
-        val copiedToClipboard = stringResource(id = R.string.copied_to_clipboard)
         Column(
             modifier = Modifier
                 .nestedScroll(scrollBehavior.nestedScrollConnection)
                 .verticalScroll(rememberScrollState())
                 .padding(paddingValues),
         ) {
+            // 站内功能留在这一页；账号（登录/退出/看 Cookie）搬到 EhAccountScreen
             if (hasSignedIn) {
-                val displayName by Settings.displayName.collectAsState()
-                Preference(
-                    title = stringResource(id = R.string.account_name),
-                    summary = displayName,
-                ) {
-                    launch {
-                        val cookies = EhCookieStore.getIdentityCookies()
-                        awaitConfirmationOrCancel(
-                            confirmText = R.string.settings_eh_sign_out,
-                            dismissText = R.string.settings_eh_clear_igneous,
-                            showCancelButton = cookies.last().second != null,
-                            onCancelButtonClick = { EhCookieStore.clearIgneous() },
-                            secure = true,
-                        ) {
-                            Column {
-                                val warning = stringResource(id = R.string.settings_eh_identity_cookies_signed)
-                                val state = rememberTextFieldState(cookies.joinToString("\n") { (k, v) -> "$k: $v" })
-                                Text(text = AnnotatedString.fromHtml(warning))
-                                Spacer(modifier = Modifier.size(dimensionResource(id = com.hippo.ehviewer.R.dimen.keyline_margin)))
-                                OutlinedTextField(
-                                    state = state,
-                                    readOnly = true,
-                                    trailingIcon = {
-                                        IconButton(
-                                            onClick = {
-                                                copyTextToClipboard(state.text, true)
-                                                // Avoid double notify user since system have done that on Tiramisu above
-                                                if (!isAtLeastT) launchSnackBar(copiedToClipboard)
-                                            },
-                                        ) {
-                                            Icon(imageVector = Icons.Default.ContentCopy, contentDescription = null)
-                                        }
-                                    },
-                                )
-                            }
-                        }
-                        EhUtils.signOut()
-                    }
-                }
                 val gallerySite = Settings.gallerySite.asMutableState()
                 SimpleMenuPreferenceInt(
                     title = stringResource(id = R.string.settings_eh_gallery_site),

@@ -24,10 +24,10 @@ import com.hippo.ehviewer.jm.JmAuth
 import com.hippo.ehviewer.nhentai.NhentaiSession
 import com.hippo.ehviewer.picacg.PicacgRepository
 import com.hippo.ehviewer.ui.Screen
+import com.hippo.ehviewer.ui.destinations.EhAccountScreenDestination
 import com.hippo.ehviewer.ui.destinations.JmLoginScreenDestination
 import com.hippo.ehviewer.ui.destinations.NhentaiAccountScreenDestination
 import com.hippo.ehviewer.ui.destinations.PicacgAccountScreenDestination
-import com.hippo.ehviewer.ui.destinations.SignInScreenDestination
 import com.hippo.ehviewer.ui.main.NavigationIcon
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
@@ -64,7 +64,7 @@ fun AnimatedVisibilityScope.AccountsScreen(navigator: DestinationsNavigator) = S
             AccountRow(
                 title = "E-Hentai / ExHentai",
                 summary = if (hasSignedIn) ehDisplayName?.ifBlank { "已登录" } ?: "已登录" else "未登录",
-                onClick = { navigator.navigate(SignInScreenDestination) },
+                onClick = { navigator.navigate(EhAccountScreenDestination) },
             )
             AccountRow(
                 title = stringResource(R.string.settings_nhentai_account),
