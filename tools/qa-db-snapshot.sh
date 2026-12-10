@@ -19,7 +19,7 @@ set -u
 
 ADB=${ADB:-/d/dev/android-toolchain/sdk/platform-tools/adb.exe}
 SERIAL=${SERIAL:-emulator-5554}
-PKG=${PKG:-moe.tarsin.ehviewer.pro.debug}
+PKG=${PKG:-com.nmft.hentaiworld.app.debug}
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SNAPDIR="$ROOT/qa-evidence/db-snapshots"
 PY=${PY:-/c/Users/feng/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/python/python.exe}

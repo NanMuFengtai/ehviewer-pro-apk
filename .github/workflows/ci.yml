@@ -166,10 +166,10 @@ jobs:
           test -s app/build/outputs/mapping/release/mapping.txt
           test -s app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip
           tools/verification/build/install/verification/bin/verification native-sources > reports/native-sources.json
-          tools/verification/build/install/verification/bin/verification diagnostics --sdk "$ANDROID_HOME" --application-id moe.tarsin.ehviewer.pro > reports/native-diagnostics.json
+          tools/verification/build/install/verification/bin/verification diagnostics --sdk "$ANDROID_HOME" --application-id com.nmft.hentaiworld.app > reports/native-diagnostics.json
           tools/verification/build/install/verification/bin/verification bytecode > reports/android-bytecode.json
           tools/verification/build/install/verification/bin/verification apks app/build/outputs/apk/release --sdk "$ANDROID_HOME" --test-signing > reports/release-apks.json
-          tools/verification/build/install/verification/bin/verification apks app/build/outputs/apk/debug --sdk "$ANDROID_HOME" --debug --application-id moe.tarsin.ehviewer.pro.debug > reports/debug-apks.json
+          tools/verification/build/install/verification/bin/verification apks app/build/outputs/apk/debug --sdk "$ANDROID_HOME" --debug --application-id com.nmft.hentaiworld.app.debug > reports/debug-apks.json
       - name: Prepare snapshot APKs
         if: steps.snapshot.outputs.build == 'true'
         env:
