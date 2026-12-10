@@ -1,6 +1,6 @@
 ﻿#requires -Version 5.1
 <#
-  把 out\很太之家.apk 发布成 GitHub Release，供 App 的「檢查更新」读取。
+  把 out\HentaiWorld.apk 发布成 GitHub Release，供 App 的「檢查更新」读取。
 
   用法：
     .\tools\publish-release.ps1 -Notes "评论分批加载 / N 站标签样式"
@@ -19,8 +19,10 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 if ([string]::IsNullOrWhiteSpace($Apk)) {
-    $apkName = -join ([char]0x5F88, [char]0x592A, [char]0x4E4B, [char]0x5BB6) # 很太之家
-    $Apk = Join-Path $root "out\${apkName}Pro.apk"
+    # 和 dev-build.ps1 的产物名保持一致（原来这里是「很太之家Pro.apk」、那边产「很太之家.apk」，
+    # 两边对不上，publish 不带 -Apk 就会找不到文件）
+    $apkName = "HentaiWorld"
+    $Apk = Join-Path $root "out\$apkName.apk"
 }
 if (-not (Test-Path $Apk)) { throw "找不到 APK：$Apk" }
 
@@ -50,7 +52,7 @@ $notesFile = Join-Path $env:TEMP "ehviewer-release-$buildTime.md"
 $assetName = "default.apk"
 
 # gh 不认 "路径#别名" 这种写法，中文路径还会被截断
-# （实测 很太之家Pro.apk 上传后变成 Pro.apk）。上传前统一复制到临时目录、
+# （实测 很太之家Pro.apk 上传后变成 Pro.apk，所以这里改成 ASCII 名再传）。上传前统一复制到临时目录、
 # 再以 default.apk 这个名字传上去，资产名才稳定。
 $uploadDir = Join-Path $env:TEMP "ehviewer-release-$buildTime"
 New-Item -ItemType Directory -Force -Path $uploadDir | Out-Null
@@ -80,13 +82,13 @@ if ($exists) {
     & gh release upload $tag $uploadSrc --repo $Repo --clobber
 } else {
     Write-Host "创建 Release $tag ..." -ForegroundColor Cyan
-    & gh release create $tag $uploadSrc --repo $Repo --title "很太之家 $tag" --notes-file $notesFile
+    & gh release create $tag $uploadSrc --repo $Repo --title "HentaiWorld $tag" --notes-file $notesFile
 }
 if ($LASTEXITCODE -ne 0) { throw "gh 发布失败（exit $LASTEXITCODE）" }
 
 # 正文必须跟着资产一起更新。只覆盖资产不刷正文时，客户端会用旧 SHA256
 # 去校验新包，结果就是「下載的檔案校驗失敗，已丟棄」。
-& gh release edit $tag --repo $Repo --title "很太之家 $tag" --notes-file $notesFile
+& gh release edit $tag --repo $Repo --title "HentaiWorld $tag" --notes-file $notesFile
 if ($LASTEXITCODE -ne 0) { throw "刷新 Release 正文失败（exit $LASTEXITCODE）" }
 
 # 以 GitHub 自己算的 digest 回读核对，确认线上就是本地这个包。

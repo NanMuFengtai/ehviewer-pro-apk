@@ -343,14 +343,14 @@ jobs:
               *universal*) abi=universal ;;
               *) echo "::error::Unrecognized preview APK name: $name"; exit 1 ;;
             esac
-            cp "$apk" "release/EhViewer-${version}-${abi}.apk"
+            cp "$apk" "release/HentaiWorld-${version}-${abi}.apk"
           done
-          expected=$(printf 'EhViewer-%s-%s.apk\n' "$version" arm64-v8a "$version" armeabi-v7a "$version" universal "$version" x86_64 | sort)
+          expected=$(printf 'HentaiWorld-%s-%s.apk\n' "$version" arm64-v8a "$version" armeabi-v7a "$version" universal "$version" x86_64 | sort)
           actual=$(find release -type f | sed 's,^.*/,,' | sort)
           [[ "$actual" == "$expected" ]] || { echo "::error::Expected exactly four preview APKs."; echo "$actual"; exit 1; }
 
           notes=$(cat <<NOTES
-          > **预览包（preview）**：用 debug 密钥签名，**不能覆盖安装原版很太之家**，只能全新安装（或先卸载原版）。
+          > **预览包（preview）**：包名已换成 `com.nmft.hentaiworld.app`，**与旧版「很太之家」包名不同，装上去是另一个 App**——旧版数据不会自动带过去，要先导出数据库再导入。
           > 原因是仓库还没配原版签名密钥（\`ANDROID_KEYSTORE_BASE64\`）。配好之后，新提交的下一次发布会自动改走正式签名。
 
           - 版本：\`v${version}\`（APK 内 versionName 为 \`${version}-SNAPSHOT\`）
@@ -478,7 +478,7 @@ jobs:
         run: |
           set -euo pipefail
           version=${RELEASE_TAG#v}
-          expected=$(printf 'EhViewer-%s-%s.apk\n' "$version" arm64-v8a "$version" armeabi-v7a "$version" universal "$version" x86_64 | sort)
+          expected=$(printf 'HentaiWorld-%s-%s.apk\n' "$version" arm64-v8a "$version" armeabi-v7a "$version" universal "$version" x86_64 | sort)
           actual=$(find apks -type f | sed 's,^.*/,,' | sort)
           [[ "$actual" == "$expected" ]] || { echo "::error::Expected exactly four APKs."; exit 1; }
           [[ $(jq -r .source_commit manifest/release-manifest.json) == "$SOURCE_SHA" ]] || { echo "::error::Manifest source commit differs."; exit 1; }
