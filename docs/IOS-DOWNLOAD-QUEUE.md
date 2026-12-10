@@ -103,9 +103,54 @@ object DownloadQueues { enqueue / startNext / markDone / markFailed / requeue / 
 
 ---
 
-## 6. 实拍与结果（待回填）
+## 6. 实拍与结果
 
-> run id、`[queue]` 日志、四张截图。
+冒烟 [run 48214037496](https://github.com/NanMuFengtai/ehviewer-pro-apk/actions/runs/48214037496)：
+**SUCCESS，83 分 05 秒**，**`ALIVE=85 / GONE=0`**（原来 83 条，本轮 +2）。
+
+队列 = [4380650（18 页，真下）, 999999999（**不存在的 gid**，必然失败）]。
+
+```
+[queue] enqueue add=2 total=0->2 keys=HITOMI:4380650,HITOMI:999999999
+[queue] start HITOMI:4380650 index=1/2 pending=1 attempts=1
+[queue] done HITOMI:4380650 progress=1/2 failed=0
+[queue] start HITOMI:999999999 index=2/2 pending=0 attempts=1     ← 第 1 本完成，第 2 本自动开始
+[queue] failed HITOMI:999999999 state=失败，继续下一本             ← 失败只标那一本
+[queue] idle done=1 failed=1 pending=0 total=2 paused=false
+```
+
+![队列 2/2：完成 1 · 失败 1，失败项标红并给「重试失败 1」，失败那本的卡片也标红](D:/dev/EhViewerPro-ios/out/queue2/downloads-queue-done.png)
+
+截图里同时能看到三件事：横幅的「队列 2/2 + 完成/失败/排队」、红色的「失败：队列·不存在的书」、
+以及失败那本卡片自己的红字「队列：失败（可点顶部『重试失败』重排）」和「重试」按钮。
+
+取消那条：
+
+```
+[smoke] queue cancel: 已清掉 4380650，强制重下
+[queue] start HITOMI:4380650 index=1/2 ...
+[queue] done HITOMI:4380650 progress=1/2 failed=0
+[queue] start HITOMI:999999999 index=2/2 ...
+[queue] failed HITOMI:999999999 ...
+[queue] pause running=- pending=0 total=2      ← 暂停命令执行了，但队列已经跑完
+[queue] cancel cleared=2
+```
+
+### 6.1 没验成的一条（如实记）
+
+**「下到一半暂停」这一帧没抓到**：18 页那本在 runner 上 3.5 秒内就下完了，暂停定时器落在
+「队列已经跑完」之后，所以 `pause` 那行是 `running=- pending=0`，截图里看不到「已暂停」横幅。
+`cancel cleared=2` 是有效的（清队动作确实执行了）。
+
+暂停的**状态转移**由 core 单测覆盖（`pause()` 把 RUNNING 退回 PENDING、`resume()` 后 attempts=2），
+但「暂停中的横幅长什么样」这一帧要等下次跑：把夹具换成更慢的书、或者把暂停定时器压到 1 秒。
+按收工时的约定没有为它再跑一轮。
+
+### 6.2 上一版夹具的错误（值得记）
+
+第一版用 `999003` 当「必然失败」的条目——结果它是个真实存在的 hitomi 本（26 页），
+下成功了，等于没验到失败路径；同一版里暂停那条也因为书已下完而空跑。
+第二版换成 `999999999`（不存在的 gid）+ 取消那条先删掉再重下，才拿到上面这些证据。
 
 ---
 
