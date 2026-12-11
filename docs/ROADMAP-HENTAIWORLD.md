@@ -2,7 +2,26 @@
 
 > 这份是唯一的总表。每晚开工先看这里，做完一项勾一项；数字与结论以本表 + `docs/ACCEPTANCE.md` 为准。
 
-## 0. 现状基线（12-11 19:45 夜间更新）
+## 0. 现状基线（12-11 21:10 夜间收口）
+
+| 项 | 值 |
+|---|---|
+| 代码 | `main` 本地到 `8d72588`（待推 2 个提交：i18n 标题、配置 exportedAt） |
+| 发布 | GitHub 正式版 **`v1.0.74`**（universal，自家签名，Latest）；`v1.0.70` 是上一版 |
+| 测试 | app / core:common / core:data 全绿，`lintRelease` + `spotlessCheck` 通过；仪器测 `LocalFavoriteMirrorTest` 3 条在 shubook 上过 |
+| 冒烟 | `tools/qa-smoke.sh` 10 步在 5560 全绿（步 10 带 `--apk` 才跑覆盖安装） |
+| 磁盘 | 删了 17 个已合并 worktree，`D:` 47G 余量 |
+
+### 12-11 夜完成（第三段）
+
+- **全部收藏页**：长按一行 → 确认 → 先删站内（`SourceFavorites.remove`）、成功后清本地镜像；站内失败保持原样并说明原因。
+- **从各站同步收藏**：`FavoriteSync` —— E 站走网络收藏夹分页（最多 10 页），另外三源走 `SourceFavorites.list`（各 3 页），单源失败只跳过该源。
+- **合并下载页**：行内细进度条（只有未完成且有总页数时显示）、回到前台自动重读、右上角跳「下载管理」（按当前筛选的源决定进哪一页）。
+- **i18n**：合并历史/下载页标题走资源；base 的「The World is Big and the panda sit alone」换成 `Nothing here yet`。
+- **冒烟判据去语言依赖**：`drawer_is_open` 之前只认中文「关闭导航菜单」，英文机上假红；步 9 的入口正则也改成「全部收藏|All favourites」（原来会匹配到各源自己的收藏页，假绿）。
+- **配置导出**：真机上导出成 `hentaiworld-config-<时间戳>.json`，键名 + type 标签往返；`exportedAt` 修正为真实时间戳。
+
+## 0b. 原基线（12-11 19:45）
 
 | 项 | 值 |
 |---|---|
