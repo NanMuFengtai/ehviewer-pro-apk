@@ -7,7 +7,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -27,10 +31,13 @@ import com.hippo.ehviewer.download.UnifiedDownloads
 import com.hippo.ehviewer.ui.DrawerHandle
 import com.hippo.ehviewer.ui.Screen
 import com.hippo.ehviewer.ui.common.SourceFilterChips
+import com.hippo.ehviewer.ui.destinations.DownloadsScreenDestination
+import com.hippo.ehviewer.ui.destinations.NhentaiDownloadsScreenDestination
 import com.hippo.ehviewer.ui.main.NavigationIcon
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
+import com.ramcosta.composedestinations.spec.Direction
 
 /**
  * 合并下载：五源的下载记录合成一张列表，每行带源标记与完成度，可按源筛。
@@ -61,6 +68,13 @@ fun AnimatedVisibilityScope.UnifiedDownloadsScreen(navigator: DestinationsNaviga
             TopAppBar(
                 title = { Text(text = "下载") },
                 navigationIcon = { NavigationIcon() },
+                actions = {
+                    // 合并页只负责「看」，真正的管理（暂停/重试/删）还在各源自己的下载页：
+                    // 按当前筛选跳到对应的管理页，全部时进共享下载页（E/哔咔/hitomi/绅士都归它）。
+                    IconButton(onClick = { navigator.navigate(manageDestination(selected)) }) {
+                        Icon(Icons.Default.Settings, contentDescription = "下载管理")
+                    }
+                },
             )
         },
     ) { padding ->
@@ -104,6 +118,13 @@ fun AnimatedVisibilityScope.UnifiedDownloadsScreen(navigator: DestinationsNaviga
             }
         }
     }
+}
+
+/** 「下载管理」跳到哪个页面：按当前筛选的源决定，全部就用共享下载页。 */
+private fun manageDestination(selected: Set<Int>): Direction = when {
+    selected.size != 1 -> DownloadsScreenDestination
+    Sites.NHENTAI in selected -> NhentaiDownloadsScreenDestination
+    else -> DownloadsScreenDestination
 }
 
 /** 次行：状态 · 体积（规范 §2.4），别把进度和体积混在一行说不清。 */
