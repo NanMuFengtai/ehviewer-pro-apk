@@ -79,3 +79,56 @@ Plan(allowed: Boolean, failure: Failure?, result: State)
 2. **iOS 的网络收藏只做「加入默认夹」**：`EhSource.addFavorite` 写死 `favcat=0`，没有 10 个夹、没有移出接口，等账号到了补齐。
 3. **详情页收藏按钮的点击问题**（2026-12-06 修复）：`FilledTertiaryIconToggleButton` 走的 M3 1.9 `FilledIconButton(shapes=...)` 点击失效，语义树有 bounds 但指针不命中。已换成标准 `IconButton` + 背景 + `size(40.dp)`。这条是本仓库目前唯一一个「代码在、点不动」的问题，修复后仍需设备复验。
 4. **本地收藏的镜像列**是冗余数据，写入口漏同步会让列表和详情状态不一致；新增写入口时记得同步。
+
+## 7. 站内收藏的统一接口（`SourceFavorites`，2026-12-11）
+
+用户要的「收藏一次，站内和本地各存一份」需要一个能按源增删查「站内那一边」的东西。
+接口在 app 层 `com.hippo.ehviewer.favorites.SourceFavorites`，**只碰站点，不碰本地库**：
+
+```kotlin
+interface SourceFavorites {
+    val source: String                                  // SiteKey 口径：eh / nhentai / picacg / jm
+    suspend fun isFavorite(galleryId: Long, extra: String? = null): Boolean
+    suspend fun add(galleryId: Long, title: String, extra: String? = null): Boolean
+    suspend fun remove(galleryId: Long, extra: String? = null): Boolean
+    suspend fun list(page: Int): List<FavoriteItem>     // page 从 1 开始
+}
+data class FavoriteItem(val galleryId: Long, val title: String, val extra: String? = null)
+```
+
+`SourceFavoritesRegistry.of(source)` 取实现；hitomi / htmanga 没有账号体系，返回 null。
+
+### 7.1 四个源各是什么口径
+
+| 源 | 「站内」是什么 | 实现 |
+| --- | --- | --- |
+| `eh` | 就是本地 `LOCAL_FAVORITES`（E 站网络收藏夹是另一个概念，不在本接口里） | `EhSourceFavorites` → `EhDB.putLocalFavorites / removeLocalFavorites / localFavoritesPage` |
+| `nhentai` | `Authorization: User <token>` + `POST/DELETE /api/v2/galleries/<id>/favorite` | `NhentaiSourceFavorites` → `NhentaiApi.favoriteState / setFavorite / favorites` |
+| `picacg` | 英式 `POST comics/<id>/favourite`（**开关**） | `PicacgSourceFavorites` → `PicacgRepository.source().favoriteState / setFavorite / favorites` |
+| `jm` | `POST /favorite`（**也是开关**） | `JmSourceFavorites` → `JmApi.album(id).is_favorite` + `JmApi.toggleFavorite` |
+
+### 7.2 三条硬规矩
+
+1. **开关型站点先读再写。** 哔咔和禁漫的接口点一下就是取反：本来就收藏的书直接 toggle 会**取消**。
+   所以两边都是「先读状态 → 一致就不发请求 → 不一致才切 → 用返回值确认」。
+2. **失败不许假装成功。** 没登录抛 `FavoritesNotSignedInException`，请求/解析失败抛
+   `FavoritesRequestException`（带 `source` 和 `cause`）。`add` 返回 false 的意思是
+   「请求成功但站点没把它变成已收藏」，调用方要当失败处理。
+3. **哔咔必须给完整 id。** 库里的 `GID` 只是 24 位 id 的 60 bit 前缀，接口只要完整 id：
+   `extra` 优先，没有就读 `GALLERIES.GID_TEXT`（`EhDB.gidTextOf`），两边都没有直接抛异常、不发请求。
+
+### 7.3 双写怎么配合
+
+UI 侧（码匠接）写本地成功后调 `add`；站内失败只记录、不回滚本地。反过来从站内拉到本地时用
+`list(page)` 翻页，`FavoriteItem.extra` 带回原源要用的字段（EH 的 token、picacg 的完整 id）。
+
+### 7.4 测试
+
+`app/src/test/kotlin/com/hippo/ehviewer/favorites/SourceFavoritesTest.kt`，17 条，全部走注入的假实现
+（假 store / 假 gateway），不联网、不开库：
+
+- EH：增删幂等、分页 50 条、页码 0 按第 1 页；
+- nhentai：服务端状态即结果（`set(false)` 回 false 才算移出成功）、未登录抛异常、失败包 cause、列表标题映射；
+- 禁漫：已收藏时 add **不发 toggle**、未收藏时才 toggle、本来没收藏时 remove 不发请求、未登录抛异常；
+- 哔咔：`extra` 当完整 id、缺 extra 时读库里的 `GID_TEXT`、两边都缺时**一次请求都不发**、列表能把完整 id 换回 `gid`；
+- 注册表：四源都有、hitomi/htmanga 返回 null。

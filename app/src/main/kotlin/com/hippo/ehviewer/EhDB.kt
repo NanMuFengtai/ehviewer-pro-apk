@@ -447,6 +447,29 @@ object EhDB {
         return dao.contains(site, gid)
     }
 
+    /**
+     * 收藏双写用：本地收藏按时间倒序分页（只读）。
+     *
+     * EH 的「站内收藏」就是这张表，`SourceFavorites` 的 EH 实现直接读它，
+     * 所以这里不新开表、不改结构，只把「按站点取一页 GALLERIES 行」这件事收在一处。
+     * `offset` / `limit` 由调用方算（页码换算不属于数据层）。
+     */
+    suspend fun localFavoritesPage(site: String, limit: Int, offset: Int): List<GalleryEntity> {
+        if (limit <= 0) return emptyList()
+        val rows = db.localFavoritesDao().list()
+            .filter { it.site == site }
+            .sortedByDescending { it.time }
+            .drop(offset)
+            .take(limit)
+        if (rows.isEmpty()) return emptyList()
+        val byGid = db.galleryDao().listByGids(site, rows.map { it.gid }).associateBy { it.gid }
+        // 按收藏时间排序，而不是按 DAO 返回顺序
+        return rows.mapNotNull { byGid[it.gid] }
+    }
+
+    /** picacg 的完整 id 存在 `GALLERIES.GID_TEXT`；调用方没带 `extra` 时用它兜底。 */
+    suspend fun gidTextOf(site: String, gid: Long): String? = db.galleryDao().loadGidText(site, gid)
+
     suspend fun putLocalFavorites(galleryInfo: GalleryInfo) {
         putGalleryInfo(galleryInfo.asEntity())
         db.localFavoritesDao().upsert(LocalFavoriteInfo(site = galleryInfo.site, gid = galleryInfo.gid))
