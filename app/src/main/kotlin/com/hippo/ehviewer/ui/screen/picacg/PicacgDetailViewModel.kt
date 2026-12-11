@@ -7,7 +7,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ehviewer.core.source.SourceGallery
 import com.ehviewer.core.source.SourceGalleryDetail
+import com.ehviewer.core.source.picacg.PicacgId
 import com.hippo.ehviewer.EhDB
+import com.hippo.ehviewer.Sites
+import com.hippo.ehviewer.favorites.FavoriteMirror
 import com.hippo.ehviewer.picacg.PicacgChapterDownload
 import com.hippo.ehviewer.picacg.PicacgDownloads
 import com.hippo.ehviewer.picacg.PicacgRepository
@@ -116,6 +119,19 @@ class PicacgDetailViewModel(private val id: String) : ViewModel() {
             val next = !(networkFavorited ?: false)
             PicacgRepository.source().setFavorite(id, next)
             networkFavorited = next
+            // 双写：站内成功后镜像到本机（哔咔的 gid 只能取前 15 位，完整 id 另存 gidText）
+            val gid = runCatching { PicacgId.toLongGid(id) }.getOrDefault(0L)
+            if (next) {
+                FavoriteMirror.onFavorited(
+                    site = Sites.PICACG,
+                    gid = gid,
+                    gidText = id,
+                    title = detail?.gallery?.title ?: id,
+                    thumbKey = detail?.gallery?.cover?.urls?.firstOrNull(),
+                )
+            } else {
+                FavoriteMirror.onUnfavorited(Sites.PICACG, gid)
+            }
             true
         } catch (e: Throwable) {
             favMessage = picacgErrorText(e)

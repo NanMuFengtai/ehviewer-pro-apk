@@ -173,6 +173,7 @@ import com.hippo.ehviewer.ui.destinations.SignInScreenDestination
 import com.hippo.ehviewer.ui.destinations.SubscriptionScreenDestination
 import com.hippo.ehviewer.ui.destinations.ToplistScreenDestination
 import com.hippo.ehviewer.ui.destinations.UnifiedDownloadsScreenDestination
+import com.hippo.ehviewer.ui.destinations.UnifiedFavoritesScreenDestination
 import com.hippo.ehviewer.ui.destinations.UnifiedHistoryScreenDestination
 import com.hippo.ehviewer.ui.destinations.WhatshotScreenDestination
 import com.hippo.ehviewer.ui.main.SITE_SWITCH_ANIMATION_MS
@@ -713,7 +714,17 @@ class MainActivity : AppCompatActivity() {
                                                 DownloadManager.notifyFlow.collect { recompute() }
                                             }
                                         }
-                                        // 全局两页：历史与下载都是六源合并的，不随当前源变化（规范 §1.3）
+                                        // 全局三页：收藏、历史、下载都是六源合并的，不随当前源变化（规范 §1.3）
+                                        NavigationDrawerItem(
+                                            label = { Text(text = "收藏") },
+                                            selected = currentDestination == UnifiedFavoritesScreenDestination,
+                                            onClick = {
+                                                navigator.navigate(UnifiedFavoritesScreenDestination)
+                                                closeDrawer()
+                                            },
+                                            modifier = Modifier.padding(horizontal = 12.dp),
+                                            icon = { Icon(Icons.Default.Favorite, contentDescription = null) },
+                                        )
                                         NavigationDrawerItem(
                                             label = { Text(text = stringResource(id = R.string.history)) },
                                             selected = currentDestination == UnifiedHistoryScreenDestination,

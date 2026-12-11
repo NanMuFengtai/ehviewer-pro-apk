@@ -5,6 +5,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.hippo.ehviewer.Sites
+import com.hippo.ehviewer.favorites.FavoriteMirror
 import com.hippo.ehviewer.nhentai.NhentaiApi
 import com.hippo.ehviewer.nhentai.NhentaiCdn
 import com.hippo.ehviewer.nhentai.NhentaiDetailCache
@@ -69,7 +71,21 @@ class NhentaiDetailViewModel(private val id: Long) : ViewModel() {
         }
         viewModelScope.launch {
             runCatching { NhentaiApi.setFavorite(current.id, !(favorited ?: false)) }
-                .onSuccess { favorited = it.favorited }
+                .onSuccess {
+                    favorited = it.favorited
+                    // 双写：站内成功后镜像到本机
+                    if (it.favorited) {
+                        FavoriteMirror.onFavorited(
+                            site = Sites.NHENTAI,
+                            gid = current.id,
+                            gidText = current.id.toString(),
+                            title = current.title.pretty,
+                            thumbKey = current.thumbnail.path,
+                        )
+                    } else {
+                        FavoriteMirror.onUnfavorited(Sites.NHENTAI, current.id)
+                    }
+                }
                 .onFailure { AppLog.w(TAG, "toggle favorite ${current.id} failed", it) }
         }
     }

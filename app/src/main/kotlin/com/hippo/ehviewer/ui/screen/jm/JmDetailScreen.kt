@@ -57,6 +57,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import com.ehviewer.core.i18n.R
+import com.hippo.ehviewer.Sites
+import com.hippo.ehviewer.favorites.FavoriteMirror
 import com.hippo.ehviewer.jm.JmApi
 import com.hippo.ehviewer.jm.JmAuth
 import com.hippo.ehviewer.jm.JmDownloader
@@ -160,7 +162,21 @@ fun AnimatedVisibilityScope.JmDetailScreen(
                                     favoriteBusy = true
                                     scope.launch {
                                         runCatching { JmApi.toggleFavorite(current.albumId) }
-                                            .onSuccess { JmFavorites.mark(current.albumId, it) }
+                                            .onSuccess { favorited ->
+                                                JmFavorites.mark(current.albumId, favorited)
+                                                // 双写：站内成功后再写本机一份，失败只记日志
+                                                if (favorited) {
+                                                    FavoriteMirror.onFavorited(
+                                                        site = Sites.JM,
+                                                        gid = current.albumId,
+                                                        gidText = current.albumId.toString(),
+                                                        title = current.name,
+                                                        thumbKey = null,
+                                                    )
+                                                } else {
+                                                    FavoriteMirror.onUnfavorited(Sites.JM, current.albumId)
+                                                }
+                                            }
                                         favoriteBusy = false
                                     }
                                 }

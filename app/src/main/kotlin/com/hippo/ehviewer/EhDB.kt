@@ -473,6 +473,66 @@ object EhDB {
     /** picacg 的完整 id 存在 `GALLERIES.GID_TEXT`；调用方没带 `extra` 时用它兜底。 */
     suspend fun gidTextOf(site: String, gid: Long): String? = db.galleryDao().loadGidText(site, gid)
 
+    /**
+     * 收藏双写：任意源的书也在本机留一份收藏。
+     *
+     * 站内收藏由各源自己的接口负责（nhentai/picacg/禁漫/Room FAVORITES），
+     * 这里只保证「本机有一份」——站内掉了本地还在，合并收藏页也才有东西可列。
+     */
+    suspend fun mirrorLocalFavorite(
+        site: String,
+        gid: Long,
+        gidText: String?,
+        title: String,
+        thumbKey: String?,
+    ) {
+        val dao = db.galleryDao()
+        val existing = dao.load(site, gid)
+        if (existing == null) {
+            val entity = GalleryEntity(
+                gid = gid,
+                token = "",
+                title = title,
+                titleJpn = null,
+                thumbKey = thumbKey,
+                category = 0,
+                posted = null,
+                uploader = null,
+                rating = 0f,
+                simpleTags = null,
+                pages = 0,
+                simpleLanguage = null,
+                favoriteSlot = -2,
+                site = site,
+            )
+            entity.gidText = gidText
+            dao.insertOrIgnore(listOf(entity))
+        }
+        db.localFavoritesDao().upsert(LocalFavoriteInfo(site = site, gid = gid))
+        dao.markLocalFavorited(site, gid, true)
+    }
+
+    /** 取消收藏时的本地镜像清理：只动本地，站内由调用方先处理。 */
+    suspend fun unmirrorLocalFavorite(site: String, gid: Long) {
+        db.localFavoritesDao().deleteByKey(site, gid)
+        db.galleryDao().markLocalFavorited(site, gid, false)
+    }
+
+    /**
+     * 合并收藏页用：本地收藏全站条目，按收藏时间倒序。
+     *
+     * 按站点分组批量取（别逐条 load，那是 N+1），再按时间排回去。
+     */
+    suspend fun localFavoritesAll(): List<GalleryEntity> {
+        val rows = db.localFavoritesDao().list()
+        if (rows.isEmpty()) return emptyList()
+        val byKey = rows.groupBy { it.site }.flatMap { (site, list) ->
+            val entities = db.galleryDao().listByGids(site, list.map { it.gid }).associateBy { it.gid }
+            list.mapNotNull { row -> entities[row.gid]?.let { row.time to it } }
+        }
+        return byKey.sortedByDescending { it.first }.map { it.second }
+    }
+
     suspend fun putLocalFavorites(galleryInfo: GalleryInfo) {
         putGalleryInfo(galleryInfo.asEntity())
         db.localFavoritesDao().upsert(LocalFavoriteInfo(site = galleryInfo.site, gid = galleryInfo.gid))

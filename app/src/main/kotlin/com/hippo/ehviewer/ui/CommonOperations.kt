@@ -366,7 +366,9 @@ private suspend fun doModifyFavorites(
             favoriteSlot = choice.slot
             favoriteName = Settings.favCat[choice.slot]
             favoriteNote = note
-            localFavorited = localNow
+            // 双写：站内收藏成功的同时本地也留一份（站内掉线/被删时本地还在）
+            if (!localNow) EhDB.putLocalFavorites(galleryInfo)
+            localFavorited = true
             true
         }
     }
