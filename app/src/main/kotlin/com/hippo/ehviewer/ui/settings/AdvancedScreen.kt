@@ -325,7 +325,7 @@ fun AnimatedVisibilityScope.AdvancedScreen(navigator: DestinationsNavigator) = S
                 title = "导入配置…",
                 summary = "只覆盖文件里带的设置项；收藏、历史、下载记录不受影响",
                 contract = ActivityResultContracts.OpenDocument(),
-                key = "application/json",
+                key = arrayOf("application/json"),
             ) { uri ->
                 uri?.let {
                     runCatching {

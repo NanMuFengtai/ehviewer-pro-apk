@@ -35,11 +35,11 @@ import com.hippo.ehviewer.ui.destinations.HtmangaDetailScreenDestination
 import com.hippo.ehviewer.ui.destinations.JmDetailScreenDestination
 import com.hippo.ehviewer.ui.destinations.NhentaiDetailScreenDestination
 import com.hippo.ehviewer.ui.destinations.PicacgDetailScreenDestination
-import com.hippo.ehviewer.ui.screen.HitomiDetailArgs
-import com.hippo.ehviewer.ui.screen.HtmangaDetailArgs
-import com.hippo.ehviewer.ui.screen.JmDetailArgs
-import com.hippo.ehviewer.ui.screen.NhentaiDetailArgs
 import com.hippo.ehviewer.ui.screen.TokenArgs
+import com.hippo.ehviewer.ui.screen.hitomi.HitomiDetailArgs
+import com.hippo.ehviewer.ui.screen.htmanga.HtmangaDetailArgs
+import com.hippo.ehviewer.ui.screen.jm.JmDetailArgs
+import com.hippo.ehviewer.ui.screen.nhentai.NhentaiDetailArgs
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 
 /**

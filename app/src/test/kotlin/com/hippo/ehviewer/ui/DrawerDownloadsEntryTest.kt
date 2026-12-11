@@ -2,7 +2,10 @@ package com.hippo.ehviewer.ui
 
 import com.ehviewer.core.i18n.R
 import com.hippo.ehviewer.ui.destinations.DownloadsScreenDestination
+import com.hippo.ehviewer.ui.destinations.HistoryScreenDestination
+import com.hippo.ehviewer.ui.destinations.JmHistoryScreenDestination
 import com.hippo.ehviewer.ui.destinations.NhentaiDownloadsScreenDestination
+import com.hippo.ehviewer.ui.destinations.NhentaiHistoryScreenDestination
 import com.hippo.ehviewer.ui.destinations.SettingsScreenDestination
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -18,28 +21,33 @@ import org.junit.Test
  */
 class DrawerDownloadsEntryTest {
 
-    /** 用页面目的地判断，别看 label：三个站点共用同一个 DownloadsScreen。 */
-    private fun hasSharedDownloads(site: Int) = navItemsOf(site).any { it.direction == DownloadsScreenDestination }
-
+    /**
+     * 下载与历史已经收成抽屉顶部的**全局入口**（六源合并页），
+     * 各源自己的入口列表里不该再出现它们——否则同一个功能两个入口，
+     * 用户点哪个都说得通，只有一个是对的。
+     */
     @Test
-    fun multiSourceSitesExposeTheSharedDownloadsPage() {
-        assertTrue("哔咔抽屉应该有下载入口", hasSharedDownloads(Sites.PICACG))
-        assertTrue("hitomi 抽屉应该有下载入口", hasSharedDownloads(Sites.HITOMI))
-        assertTrue("绅士漫画抽屉应该有下载入口", hasSharedDownloads(Sites.HTMANGA))
-        // E 站本来就有，别在加入口时把它弄丢
-        assertTrue("E 站抽屉应该有下载入口", hasSharedDownloads(Sites.EH))
+    fun sourceListsNoLongerCarryDownloadsOrHistory() {
+        val forbidden = listOf(
+            DownloadsScreenDestination,
+            NhentaiDownloadsScreenDestination,
+            HistoryScreenDestination,
+            NhentaiHistoryScreenDestination,
+            JmHistoryScreenDestination,
+        )
+        listOf(Sites.EH, Sites.NHENTAI, Sites.PICACG, Sites.HITOMI, Sites.HTMANGA).forEach { site ->
+            val entries = navItemsOf(site)
+            forbidden.forEach { dest ->
+                assertFalse(
+                    "站点 $site 的入口列表里不该再有 ${dest.javaClass.simpleName}（改走全局合并页）",
+                    entries.any { it.direction == dest },
+                )
+            }
+        }
     }
 
     @Test
-    fun nhentaiKeepsItsOwnDownloadsPage() {
-        // nhentai 有自己的下载页（另一套数据），不能顺手换成共用的那个
-        val entries = navItemsOf(Sites.NHENTAI)
-        assertTrue(entries.any { it.direction == NhentaiDownloadsScreenDestination })
-        assertFalse(entries.any { it.direction == DownloadsScreenDestination })
-    }
-
-    @Test
-    fun picacgFavoritesFollowLoginButDownloadsDoNot() {
+    fun picacgFavoritesFollowLogin() {
         val signedIn = navItemsOf(Sites.PICACG, picacgSignedIn = true)
         val signedOut = navItemsOf(Sites.PICACG, picacgSignedIn = false)
 
@@ -47,10 +55,6 @@ class DrawerDownloadsEntryTest {
         fun hasFavorites(entries: Array<DrawerEntry>) = entries.any { it.label == R.string.picacg_favorites }
         assertTrue("登录后抽屉里应该有收藏", hasFavorites(signedIn))
         assertFalse("未登录不该给收藏入口（点进去只有一句去登录）", hasFavorites(signedOut))
-
-        // 下载不依赖登录：没登录也能看自己下过什么
-        assertTrue(signedIn.any { it.direction == DownloadsScreenDestination })
-        assertTrue(signedOut.any { it.direction == DownloadsScreenDestination })
     }
 
     @Test

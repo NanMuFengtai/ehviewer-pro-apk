@@ -6,6 +6,7 @@ import com.ehviewer.core.model.SiteKey
 import com.hippo.ehviewer.Sites
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -76,12 +77,14 @@ class DownloadDrawerBadgeTest {
     // ---------------- 入口构造
 
     @Test
-    fun everyDownloadsEntryUsesTheSameFactory() {
-        // E 站和三个多源站点必须指向同一个入口——各写一行就是加徽标时漏掉某站的根因
+    fun downloadsAreASingleGlobalEntryNow() {
+        // 六源各自的下载入口已经合并成抽屉顶部一条全局入口，各源列表里不该再有
         val expected = downloadDrawerEntry()
-        listOf(Sites.EH, Sites.PICACG, Sites.HITOMI, Sites.HTMANGA).forEach { site ->
-            val entry = navItemsOf(site).firstOrNull { it.direction == expected.direction }
-            assertEquals("站点 $site 的下载入口应该由 downloadDrawerEntry() 构造", expected, entry)
+        listOf(Sites.EH, Sites.PICACG, Sites.HITOMI, Sites.HTMANGA, Sites.NHENTAI).forEach { site ->
+            assertTrue(
+                "站点 $site 的入口列表里不该再有下载行（已收进全局入口）",
+                navItemsOf(site).none { it.direction == expected.direction },
+            )
         }
     }
 

@@ -73,42 +73,42 @@ object ConfigExport {
         }
     }
 
+    // 每种类型都带 type 标签：JSON 的数字不分 Int/Long/Float/Double，
+    // 不标注的话导回来 16L 会变成 Int、2.5f 会变成 Double，写回设置就是错类型。
     private fun encodeValue(value: Any): JsonElement? = when (value) {
-        is Boolean -> JsonPrimitive(value)
-        is Int -> JsonPrimitive(value)
-        is Long -> JsonPrimitive(value)
-        is Float -> JsonPrimitive(value)
-        is Double -> JsonPrimitive(value)
-        is String -> JsonPrimitive(value)
-        is Set<*> -> buildJsonObject {
-            put("type", "stringSet")
-            put(
-                "value",
-                buildJsonArray { value.filterIsInstance<String>().forEach { add(JsonPrimitive(it)) } },
-            )
-        }
-        is ByteArray -> buildJsonObject {
-            put("type", "bytes")
-            put("value", base64(value))
-        }
+        is Boolean -> typed("bool", JsonPrimitive(value))
+        is Int -> typed("int", JsonPrimitive(value))
+        is Long -> typed("long", JsonPrimitive(value))
+        is Float -> typed("float", JsonPrimitive(value))
+        is Double -> typed("double", JsonPrimitive(value))
+        is String -> typed("string", JsonPrimitive(value))
+        is Set<*> -> typed(
+            "stringSet",
+            buildJsonArray { value.filterIsInstance<String>().forEach { add(JsonPrimitive(it)) } },
+        )
+        is ByteArray -> typed("bytes", JsonPrimitive(base64(value)))
         else -> null
     }
 
+    private fun typed(type: String, value: JsonElement) = buildJsonObject {
+        put("type", type)
+        put("value", value)
+    }
+
     private fun decodeValue(element: JsonElement): Any? {
-        if (element is JsonObject) {
-            return when (element["type"]?.jsonPrimitive?.content) {
-                "stringSet" -> element["value"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull() }?.toSet()
-                "bytes" -> element["value"]?.jsonPrimitive?.contentOrNull()?.let(::unBase64)
-                else -> null
-            }
+        val obj = element as? JsonObject ?: return null
+        val value = obj["value"] ?: return null
+        return when (obj["type"]?.jsonPrimitive?.content) {
+            "bool" -> value.jsonPrimitive.booleanOrNull
+            "int" -> value.jsonPrimitive.intOrNull
+            "long" -> value.jsonPrimitive.longOrNull
+            "float" -> value.jsonPrimitive.floatOrNull
+            "double" -> value.jsonPrimitive.doubleOrNull
+            "string" -> value.jsonPrimitive.contentOrNull()
+            "stringSet" -> (value as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull() }?.toSet()
+            "bytes" -> value.jsonPrimitive.contentOrNull()?.let(::unBase64)
+            else -> null
         }
-        val primitive = element as? JsonPrimitive ?: return null
-        if (primitive.isString) return primitive.content
-        return primitive.booleanOrNull
-            ?: primitive.intOrNull
-            ?: primitive.longOrNull
-            ?: primitive.floatOrNull
-            ?: primitive.doubleOrNull
     }
 
     private fun JsonPrimitive.contentOrNull(): String? = if (isString) content else content

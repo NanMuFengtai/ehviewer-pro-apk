@@ -26,7 +26,7 @@ abstract class DataStorePreferences(private val dataStore: DataStore<Preferences
     suspend fun snapshot(): Snapshot = data.first()
 
     /** 导出用：整份设置的原始键值（见 [asTransferMap]）。 */
-    suspend fun transferValues(): Map<String, Any> = data.first().asTransferMap()
+    suspend fun transferValues(): Map<String, Any> = dataStore.data.first().asTransferMap()
 
     /**
      * 导入用：把 [values] 写回去。
