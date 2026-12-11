@@ -175,7 +175,7 @@ import com.hippo.ehviewer.ui.destinations.ToplistScreenDestination
 import com.hippo.ehviewer.ui.destinations.WhatshotScreenDestination
 import com.hippo.ehviewer.ui.main.SITE_SWITCH_ANIMATION_MS
 import com.hippo.ehviewer.ui.main.SiteAccent
-import com.hippo.ehviewer.ui.main.SiteSwitcher
+import com.hippo.ehviewer.ui.main.SourceCapsule
 import com.hippo.ehviewer.ui.screen.asDst
 import com.hippo.ehviewer.ui.screen.asDstWith
 import com.hippo.ehviewer.ui.screen.hitomi.HITOMI_MODE_LATEST
@@ -631,7 +631,8 @@ class MainActivity : AppCompatActivity() {
                         drawerContent = {
                             ModalDrawerSheet(
                                 drawerState = navDrawerState,
-                                modifier = Modifier.widthIn(max = (windowWidth - 56.dp).coerceAtLeast(0.dp))
+                                // 规范 §1.1：屏宽 84% 且不超过 320dp，窄屏上别再被压成 240dp
+                                modifier = Modifier.widthIn(min = 280.dp, max = (windowWidth * 0.84f).coerceAtMost(320.dp))
                                     .onSizeChanged { minOffset = -it.width.toFloat() },
                                 // 必须带 Top：只给 Start 时内容从屏幕最顶端排起，站点胶囊压在状态栏下面，
                                 // 那一段正好被状态栏吃掉点击——表现就是「顶格了，按都按不到」。
@@ -648,8 +649,8 @@ class MainActivity : AppCompatActivity() {
                                         .fillMaxHeight()
                                         .background(
                                             Brush.verticalGradient(
-                                                0f to drawerAccent.copy(alpha = 0.26f),
-                                                0.42f to drawerAccent.copy(alpha = 0.10f),
+                                                0f to drawerAccent.copy(alpha = 0.08f),
+                                                0.30f to Color.Transparent,
                                                 1f to Color.Transparent,
                                             ),
                                         ),
@@ -658,7 +659,7 @@ class MainActivity : AppCompatActivity() {
                                         modifier = Modifier.verticalScroll(scrollState)
                                             .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Bottom)),
                                     ) {
-                                        SiteSwitcher(
+                                        SourceCapsule(
                                             site = visualSite,
                                             onSwitch = { target ->
                                                 if (target != site) {
