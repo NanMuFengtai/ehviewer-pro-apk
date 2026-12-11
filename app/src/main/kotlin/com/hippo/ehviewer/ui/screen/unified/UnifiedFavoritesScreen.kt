@@ -110,7 +110,7 @@ fun AnimatedVisibilityScope.UnifiedFavoritesScreen(navigator: DestinationsNaviga
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(text = stringResource(id = com.ehviewer.core.i18n.R.string.favourite)) },
+                title = { Text(text = stringResource(id = com.ehviewer.core.i18n.R.string.all_favourites)) },
                 navigationIcon = { NavigationIcon() },
                 actions = {
                     if (syncing) {

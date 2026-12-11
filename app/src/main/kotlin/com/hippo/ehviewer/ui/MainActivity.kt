@@ -716,7 +716,7 @@ class MainActivity : AppCompatActivity() {
                                         }
                                         // 全局三页：收藏、历史、下载都是六源合并的，不随当前源变化（规范 §1.3）
                                         NavigationDrawerItem(
-                                            label = { Text(text = stringResource(id = R.string.favourite)) },
+                                            label = { Text(text = stringResource(id = R.string.all_favourites)) },
                                             selected = currentDestination == UnifiedFavoritesScreenDestination,
                                             onClick = {
                                                 navigator.navigate(UnifiedFavoritesScreenDestination)
