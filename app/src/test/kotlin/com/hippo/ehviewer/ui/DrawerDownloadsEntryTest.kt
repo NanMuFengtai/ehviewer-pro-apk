@@ -3,6 +3,7 @@ package com.hippo.ehviewer.ui
 import com.ehviewer.core.i18n.R
 import com.hippo.ehviewer.ui.destinations.DownloadsScreenDestination
 import com.hippo.ehviewer.ui.destinations.NhentaiDownloadsScreenDestination
+import com.hippo.ehviewer.ui.destinations.SettingsScreenDestination
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -53,11 +54,13 @@ class DrawerDownloadsEntryTest {
     }
 
     @Test
-    fun everyDrawerKeepsSettingsLast() {
-        // 设置永远收尾，加入口时别插到它后面
+    fun noDrawerCarriesSettingsAsAnEntry() {
+        // 设置已经收成抽屉左下角的一个纯图标按钮，不再占导航行。
+        // 这条同时钉住老 bug：设置一旦混进入口列表，它就会参与 start 计算。
         listOf(Sites.EH, Sites.NHENTAI, Sites.PICACG, Sites.HITOMI, Sites.HTMANGA).forEach { site ->
             val entries = navItemsOf(site)
-            assertEquals("站点 $site 的设置入口应该在最末", "SettingsScreenDestination", entries.last().direction.javaClass.simpleName)
+            assertFalse("站点 $site 的抽屉里不该再有设置行", entries.any { it.direction == SettingsScreenDestination })
+            assertTrue("站点 $site 的抽屉不该空", entries.isNotEmpty())
         }
     }
 

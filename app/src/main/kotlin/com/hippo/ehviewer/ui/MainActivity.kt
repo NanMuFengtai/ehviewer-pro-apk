@@ -70,6 +70,7 @@ import androidx.compose.material3.DrawerDefaults
 import androidx.compose.material3.DrawerState
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
@@ -102,6 +103,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
@@ -244,7 +246,6 @@ private val ehNavItems = arrayOf(
     DrawerEntry(FavouritesScreenDestination, R.string.favourite, Icons.Default.Favorite),
     DrawerEntry(HistoryScreenDestination, R.string.history, Icons.Default.History),
     downloadDrawerEntry(),
-    DrawerEntry(SettingsScreenDestination, R.string.settings, Icons.Default.Settings),
 )
 
 private val nhentaiNavItems = arrayOf(
@@ -266,14 +267,12 @@ private val nhentaiNavItems = arrayOf(
     ),
     DrawerEntry(NhentaiHistoryScreenDestination, R.string.history, Icons.Default.History),
     DrawerEntry(NhentaiDownloadsScreenDestination, R.string.downloads, Icons.Default.Download),
-    DrawerEntry(SettingsScreenDestination, R.string.settings, Icons.Default.Settings),
 )
 
 private val jmNavItems = arrayOf(
     DrawerEntry(JmListScreenDestination(), R.string.jm_site, Icons.Default.Home),
     DrawerEntry(JmFavoriteScreenDestination, R.string.jm_favorites, Icons.Default.Favorite),
     DrawerEntry(JmHistoryScreenDestination, R.string.history, Icons.Default.History),
-    DrawerEntry(SettingsScreenDestination, R.string.settings, Icons.Default.Settings),
 )
 
 private val hitomiNavItems = arrayOf(
@@ -288,13 +287,11 @@ private val hitomiNavItems = arrayOf(
         Icons.Default.Whatshot,
     ),
     downloadDrawerEntry(),
-    DrawerEntry(SettingsScreenDestination, R.string.settings, Icons.Default.Settings),
 )
 
 private val htmangaNavItems = arrayOf(
     DrawerEntry(HtmangaListScreenDestination(HtmangaListArgs()), R.string.htmanga_site, Icons.Default.Home),
     downloadDrawerEntry(),
-    DrawerEntry(SettingsScreenDestination, R.string.settings, Icons.Default.Settings),
 )
 
 /**
@@ -314,7 +311,6 @@ private fun picacgNavItems(signedIn: Boolean): Array<DrawerEntry> = buildList {
             ),
         )
     }
-    add(DrawerEntry(SettingsScreenDestination, R.string.settings, Icons.Default.Settings))
 }.toTypedArray()
 
 private val picacgBaseNavItems = arrayOf(
@@ -755,6 +751,24 @@ class MainActivity : AppCompatActivity() {
                                                 )
                                             }
                                         }
+                                    }
+                                    // 设置收成左下角一个纯图标按钮，不再占抽屉里的导航行（对齐 PicaComic）。
+                                    // 贴着底部系统栏 inset，手势条机型上不会被挡住。
+                                    IconButton(
+                                        onClick = {
+                                            navigator.navigate(SettingsScreenDestination)
+                                            closeDrawer()
+                                        },
+                                        modifier = Modifier
+                                            .align(Alignment.BottomStart)
+                                            .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Bottom))
+                                            .padding(start = 12.dp, bottom = 12.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Settings,
+                                            contentDescription = stringResource(id = R.string.settings),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
                                     }
                                 }
                             }
