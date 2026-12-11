@@ -122,6 +122,25 @@ tap_label() {
     return 1
 }
 
+# tap_source_tab "禁漫|JM" [轮数] —— 点内容页顶部源标签条上的某个源。
+#
+# 标签条只把「当前源附近」滚进可见区，别的源可能在屏幕外（比如在禁漫上想点 E-Hentai，
+# E 已经被滚出去了）。所以找不到就横滑标签条再试，别拿坐标硬猜。
+tap_source_tab() {
+    local pats="$1" tries="${2:-3}" i
+    for i in $(seq 1 "$tries"); do
+        if tap_label "$pats" 4; then return 0; fi
+        # 左右交替滑：目标在右边就向左滑、在左边就向右滑，别只往一个方向找
+        if (( i % 2 == 1 )); then
+            adbdev shell input swipe 950 295 300 295 300
+        else
+            adbdev shell input swipe 300 295 950 295 300
+        fi
+        sleep 1
+    done
+    return 1
+}
+
 tap_label_desc() {
     local pats="$1" secs="${2:-6}" p
     local IFS='|'
@@ -375,7 +394,7 @@ step5_switch_site() {
     begin 5 "切源：内容页顶部源标签条，点禁漫，内容页与抽屉条目结构跟着换"
     ensure_content_page >/dev/null 2>&1 || true
     # 源切换已从抽屉折叠胶囊移到内容页顶部的常驻标签条（12-11 夜）：一步点到，不再开抽屉
-    tap_label "禁漫|JM" 8 || die "在顶部源标签条点到禁漫" "源标签条里找不到禁漫"
+    tap_source_tab "禁漫|JM" 3 || die "在顶部源标签条点到禁漫" "源标签条里找不到禁漫"
     sleep 3
     local fg
     fg=$(foreground)
@@ -387,8 +406,8 @@ step5_switch_site() {
     close_drawer_if_open || true
     pass "切到禁漫：抽屉结构换成禁漫（无订阅项）"
 
-    # 切回 E 站，别把设备留在别的源上
-    tap_label "E-Hentai" 6 || true
+    # 切回 E 站，别把设备留在别的源上（切到禁漫后 E 会被滚出屏幕，要横滑回来）
+    tap_source_tab "E-Hentai" 4 || true
     sleep 3
 }
 
