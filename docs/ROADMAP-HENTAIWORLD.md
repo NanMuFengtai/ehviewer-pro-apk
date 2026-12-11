@@ -2,7 +2,27 @@
 
 > 这份是唯一的总表。每晚开工先看这里，做完一项勾一项；数字与结论以本表 + `docs/ACCEPTANCE.md` 为准。
 
-## 0. 现状基线（12-11 10:10 热修更新）
+## 0. 现状基线（12-11 19:45 夜间更新）
+
+| 项 | 值 |
+|---|---|
+| 代码 | `main` = `fbb19db`（已推），合入 `feat/unified-data-read`、`feat/source-favorites`、`chore/qa-smoke`、`chore/hitomi-qa` |
+| 测试 | app / core:common / core:data 全绿；`spotlessCheck` + `lintRelease` 通过（含合并进来的 15+17 条新单测） |
+| 新 IA | 抽屉＝源胶囊（折叠）+ 收藏/历史/下载三条全局合并入口 + 左下角齿轮设置；各源列表不再有下载/历史行 |
+| 数据合并 | `UnifiedHistory` / `UnifiedDownloads` / `localFavoritesAll` 三套只读聚合；收藏双写已在四个详情页接线 |
+| 配置导出 | 高级设置 → 导出配置到下载目录 / 导入配置（JSON，键名+类型原样往返） |
+| 磁盘 | 清掉 17 个已合并的旧 worktree，`D:` 从 606M 回到 47G；**还挂着 8 个正在用的，别删** |
+
+### 12-11 夜完成（第二段）
+
+- **抽屉统一（规范 IA-UNIFIED）**：源胶囊折叠式、宽度 min(84%, 320dp)、顶部渐变收到 8%/30%、三条全局入口、左下角齿轮（content-desc=设置）。
+- **合并历史 / 合并下载 / 合并收藏**三页：chip 按源筛，行内源标记（E/N/H/漫/禁/哔 + 色），点条目按站点回原源详情。
+- **收藏双写**：E 站设网络槽位时补写本地、禁漫/哔咔/nhentai 收档成功后镜像本地；本地失败只记日志。
+- **配置导出/导入**：`core` 加 Preferences 原样导出，app 层 JSON（Set/ByteArray 带 type 标签，避免 Int/Long/Float/Double 混淆）。
+- **测试设施**：`docs/QA-SMOKE.md` + `tools/qa-smoke.sh`（9 步，失败留证 + 真实退出码），基线 948 条全绿。
+
+## 0b. 原基线（12-11 10:10 热修）
+
 
 | 项 | 值 |
 |---|---|

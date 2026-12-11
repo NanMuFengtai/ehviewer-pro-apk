@@ -132,3 +132,20 @@ UI 侧（码匠接）写本地成功后调 `add`；站内失败只记录、不�
 - 禁漫：已收藏时 add **不发 toggle**、未收藏时才 toggle、本来没收藏时 remove 不发请求、未登录抛异常；
 - 哔咔：`extra` 当完整 id、缺 extra 时读库里的 `GID_TEXT`、两边都缺时**一次请求都不发**、列表能把完整 id 换回 `gid`；
 - 注册表：四源都有、hitomi/htmanga 返回 null。
+
+### 7.5 双写的落地位置（12-11 夜，码匠）
+
+实际接线比 7.3 更简单：**站内成功后由调用方调一次镜像**，不经过 `SourceFavorites` 之外的第二层抽象。
+
+| 位置 | 改动 |
+| --- | --- |
+| `ui/CommonOperations.kt` `doModifyFavorites` | E 站设网络收藏夹成功后补写本地（原先只在「本来就本地收藏」时保留，等于没双写） |
+| `ui/screen/jm/JmDetailScreen.kt` | `JmApi.toggleFavorite` 成功后按方向调 `FavoriteMirror.onFavorited / onUnfavorited` |
+| `ui/screen/picacg/PicacgDetailViewModel.kt` | `setFavorite` 成功后镜像；`gid` 用 `PicacgId.toLongGid(id)`，完整 id 存 `GID_TEXT` |
+| `ui/screen/nhentai/NhentaiDetailViewModel.kt` | `NhentaiApi.setFavorite` 成功后镜像 |
+
+`favorites/FavoriteMirror.kt` 只管两件事：写 `LOCAL_FAVORITES` + `GALLERIES.LOCAL_FAVORITED`，以及失败时记一行日志。
+**本地镜像失败不影响站内结果**——不能因为写本地失败就把「已经收藏成功」报成失败。
+
+合并收藏页 `UnifiedFavoritesScreen` 读的就是这份本地镜像（`EhDB.localFavoritesAll()`）：
+六个源天然带站点列，站内掉了本地还在。按站点分组批量取，不做逐条查询。
