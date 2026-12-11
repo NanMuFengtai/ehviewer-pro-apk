@@ -155,6 +155,41 @@ class DatabaseHarnessTest {
     }
 
     /**
+     * 外键与完整性自检：`PRAGMA foreign_key_check` + `PRAGMA integrity_check`。
+     *
+     * 迁移验收的判据之一（「四表条数一致、版本到 v27、外键无违规」）。行数对得上但外键悬空，
+     * 是孤儿行没被过滤的典型症状——比如 23→24 那次画师子表查错源表，行数一个字不差、外键全炸。
+     * 所以这一条必须和行数分开看。
+     */
+    @Test
+    fun foreignCheck() = runBlocking<Unit> {
+        withContext<Unit>(Dispatchers.IO) {
+            val dbFile = appCtx.getDatabasePath("eh.db")
+            SQLiteDatabase.openDatabase(dbFile.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { raw ->
+                val violations = mutableListOf<String>()
+                raw.rawQuery("PRAGMA foreign_key_check", null).use { c ->
+                    var n = 0
+                    while (c.moveToNext()) {
+                        if (n < 20) {
+                            violations += (0 until c.columnCount).joinToString("/") { i ->
+                                if (c.isNull(i)) "NULL" else c.getString(i)
+                            }
+                        }
+                        n += 1
+                    }
+                    Log.i(tag, "FKCHECK violations=$n sample=$violations")
+                }
+                raw.rawQuery("PRAGMA integrity_check", null).use { c ->
+                    val msgs = mutableListOf<String>()
+                    while (c.moveToNext()) msgs += c.getString(0)
+                    Log.i(tag, "INTEGRITY result=${msgs.joinToString(";").take(200)}")
+                }
+                Log.i(tag, "FKCHECK userVersion=${readUserVersion(dbFile)} size=${dbFile.length()}")
+            }
+        }
+    }
+
+    /**
      * 造一份「来自更新版本」的备份（`user_version=99`），用来验迁移失败的恢复路径。
      *
      * 只改副本，不碰线上库。把它放进 `databases/` 覆盖、再冷启动即可。
