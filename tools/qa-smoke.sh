@@ -31,7 +31,9 @@ trap 'rm -rf "$TMP"' EXIT
 
 # 文案会随系统语言变：抽屉里的「收藏」是写死的简体，其余走资源（中/英两套都要认）。
 L_SETTINGS="设置|Settings"
-L_FAVOURITE="收藏|Favourite"
+# 全局那条叫「全部收藏 / All favourites」，跟各源自己的「收藏 / Favourite」是两个入口：
+# 只写 "收藏|Favourite" 会先匹配到各源那条，进的就是站内收藏页（假绿）。
+L_FAVOURITE="全部收藏|All favourites"
 L_HISTORY="历史|History"
 L_DOWNLOADS="下载|Downloads"
 L_APPEARANCE="外观|Appearance"
@@ -202,8 +204,9 @@ ensure_content_page() {
     return 1
 }
 
-# 抽屉打开时无障碍描述是「关闭导航菜单」；关着时汉堡没有描述，只能按坐标点。
-drawer_is_open() { dump_ui && grep -qF "关闭导航菜单" "$TMP/ui.lines"; }
+# 抽屉打开时无障碍描述是「关闭导航菜单」/「Close navigation menu」；关着时汉堡没有描述，只能按坐标点。
+# 注意：判据不能绑死中文——英文机上描述是 "Close navigation menu"，写死中文会假红（5560 上就踩过）。
+drawer_is_open() { dump_ui && { grep -qF "关闭导航菜单" "$TMP/ui.lines" || grep -qi "close navigation menu" "$TMP/ui.lines"; }; }
 
 open_drawer() {
     local i
