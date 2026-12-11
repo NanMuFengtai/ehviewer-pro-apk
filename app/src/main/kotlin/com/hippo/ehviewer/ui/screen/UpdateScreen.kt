@@ -94,8 +94,19 @@ fun AnimatedVisibilityScope.UpdateScreen(navigator: DestinationsNavigator) = Scr
         }
     }
 
+    /**
+     * 没给「安装未知应用」授权就先跳去授权页，别让用户先下一个 12 MB 再被告知装不上。
+     */
+    fun ensureInstallPermission(): Boolean {
+        if (Updater.canInstallPackages(context)) return true
+        Updater.openInstallPermission(context)
+        message = "已跳到系统的授权页：给 HentaiWorld 打开「安装未知应用」，回来再点一次下载"
+        return false
+    }
+
     fun downloadAndInstall(target: Updater.Release) {
         if (downloading) return
+        if (!ensureInstallPermission()) return
         downloading = true
         progress = 0f
         downloadedLabel = ""
@@ -111,7 +122,10 @@ fun AnimatedVisibilityScope.UpdateScreen(navigator: DestinationsNavigator) = Scr
                 if (token != downloadToken) return@launch
                 if (Updater.verify(file, target)) {
                     downloading = false
-                    Updater.install(context, file)
+                    // 下载这几分钟里用户可能把授权关掉了，装之前再问一次
+                    if (ensureInstallPermission()) {
+                        Updater.install(context, file)
+                    }
                 } else {
                     message = "下载的文件校验失败，已丢弃，请重试"
                     file.delete()
@@ -232,7 +246,7 @@ fun AnimatedVisibilityScope.UpdateScreen(navigator: DestinationsNavigator) = Scr
 
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "安装时系统会问一次「允许安装未知应用」，允许后才能覆盖安装。" +
+                text = "第一次更新会跳到系统的「安装未知应用」授权页，给 HentaiWorld 打上勾再回来点下载。" +
                     "更新只能装同一个签名的包，换签名必须先卸载。",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

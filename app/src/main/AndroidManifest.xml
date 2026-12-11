@@ -13,6 +13,10 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- 应用内更新必须声明这条：没有它，系统连「安装未知应用」这个开关都不会
+         为 HentaiWorld 建出来，点安装只会弹一句「没有权限安装」且不跳转。
+         12-10 为压报毒删过一次，代价就是自更新彻底失效，现补回。 -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />

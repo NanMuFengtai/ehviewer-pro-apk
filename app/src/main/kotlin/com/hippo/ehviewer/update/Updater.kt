@@ -3,7 +3,10 @@ package com.hippo.ehviewer.update
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import androidx.core.content.FileProvider
+import androidx.core.net.toUri
 import com.hippo.ehviewer.BuildConfig
 import com.hippo.ehviewer.util.AppLog
 import java.io.File
@@ -216,6 +219,26 @@ object Updater {
     }
 
     /** 交给系统安装器；用户第一次需要允许「安装未知应用」。 */
+    // 有没有拿到「安装未知应用」的授权。没有授权直接 startActivity 装 APK，
+    // 系统只会甩一句「没有权限安装」（还不跳转），所以调用方必须先问这一句。
+    fun canInstallPackages(context: Context): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.O || context.packageManager.canRequestPackageInstalls()
+
+    // 打开本应用的「安装未知应用」授权页。有的 ROM 把这一页藏起来了（或直接没有），
+    // 所以再退一步到应用详情，至少让用户能自己找到权限入口。
+    fun openInstallPermission(context: Context) {
+        val pkgUri = "package:${context.packageName}".toUri()
+        val candidates = buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                add(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, pkgUri))
+            }
+            add(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri))
+        }
+        for (intent in candidates) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (runCatching { context.startActivity(intent) }.isSuccess) return
+        }
+    }
+
     fun install(context: Context, apk: File) {
         val uri: Uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apk)
         val intent = Intent(Intent.ACTION_VIEW).apply {

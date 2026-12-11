@@ -22,6 +22,7 @@ import androidx.lifecycle.LifecycleOwner
 import com.ehviewer.core.i18n.R
 import com.ehviewer.core.util.withIOContext
 import com.ehviewer.core.util.withUIContext
+import com.hippo.ehviewer.update.Updater
 import java.io.File
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.fetchAndIncrement
@@ -100,8 +101,12 @@ suspend fun requestInstallPermission(): Boolean = with(ctx) {
 
 context(ctx: Context)
 suspend fun installPackage(file: File) = with(ctx) {
-    // HentaiWorld：不再声明 REQUEST_INSTALL_PACKAGES（它是杀软判高危的头号特征）。
-    // 改为把 APK 交给系统安装器，由用户在安装界面上确认。
+    // 安装未知应用必须由本 App 发起且已授权；没授权时系统只回一句「没有权限安装」，
+    // 所以这里先跳到授权页，别让用户以为安装器坏了。
+    if (!Updater.canInstallPackages(this)) {
+        Updater.openInstallPermission(this)
+        return@with
+    }
     val contentUri = withIOContext { FileProvider.getUriForFile(ctx, "$packageName.fileprovider", file) }
     val intent = Intent(Intent.ACTION_VIEW).apply {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
