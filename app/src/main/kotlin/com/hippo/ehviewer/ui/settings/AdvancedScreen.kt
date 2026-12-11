@@ -50,6 +50,7 @@ import com.hippo.ehviewer.asMutableState
 import com.hippo.ehviewer.client.EhEngine
 import com.hippo.ehviewer.client.data.FavListUrlBuilder
 import com.hippo.ehviewer.collectAsState
+import com.hippo.ehviewer.config.ConfigExport
 import com.hippo.ehviewer.database.ImportCandidateVerdict
 import com.hippo.ehviewer.database.databaseExportFileName
 import com.hippo.ehviewer.database.evaluateImportCandidate
@@ -300,6 +301,44 @@ fun AnimatedVisibilityScope.AdvancedScreen(navigator: DestinationsNavigator) = S
                             .onFailure { launchSnackbar("打不开文件管理器：${it.message}") }
                     },
                 )
+            }
+            // 配置单独一份：只带设置项，能随手发出去、也能随手删，不掺收藏与历史。
+            var configPath by remember { mutableStateOf<String?>(null) }
+            WorkPreference(
+                title = "导出配置到下载目录",
+                summary = configPath ?: "只带设置：主题、站点、阅读器、下载、筛选，不含收藏与历史",
+            ) {
+                runCatching {
+                    val target = downloadLocation / ConfigExport.suggestFileName()
+                    val text = ConfigExport.exportJson()
+                    okio.FileSystem.SYSTEM.write(target) { writeUtf8(text) }
+                    target
+                }.onSuccess { path ->
+                    configPath = "已导出：$path"
+                    launchSnackbar("已导出配置：$path")
+                }.onFailure {
+                    logcat(it)
+                    launchSnackbar("导出配置失败：${it.message}")
+                }
+            }
+            LauncherPreference(
+                title = "导入配置…",
+                summary = "只覆盖文件里带的设置项；收藏、历史、下载记录不受影响",
+                contract = ActivityResultContracts.OpenDocument(),
+                key = "application/json",
+            ) { uri ->
+                uri?.let {
+                    runCatching {
+                        val text = ctx.contentResolver.openInputStream(it)?.bufferedReader()?.use { r -> r.readText() }
+                            ?: throw IllegalStateException("读不到这个文件")
+                        ConfigExport.importJson(text)
+                    }.onSuccess { count ->
+                        launchSnackbar("已导入配置：$count 项设置（重启后全部生效）")
+                    }.onFailure {
+                        logcat(it)
+                        launchSnackbar("导入配置失败：${it.message}")
+                    }
+                }
             }
             // 老路径留着：下载目录被改成 SAF 地址、或者想直接存到别处的人还要它。
             LauncherPreference(

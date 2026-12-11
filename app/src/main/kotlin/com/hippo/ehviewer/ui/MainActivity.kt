@@ -172,6 +172,8 @@ import com.hippo.ehviewer.ui.destinations.SettingsScreenDestination
 import com.hippo.ehviewer.ui.destinations.SignInScreenDestination
 import com.hippo.ehviewer.ui.destinations.SubscriptionScreenDestination
 import com.hippo.ehviewer.ui.destinations.ToplistScreenDestination
+import com.hippo.ehviewer.ui.destinations.UnifiedDownloadsScreenDestination
+import com.hippo.ehviewer.ui.destinations.UnifiedHistoryScreenDestination
 import com.hippo.ehviewer.ui.destinations.WhatshotScreenDestination
 import com.hippo.ehviewer.ui.main.SITE_SWITCH_ANIMATION_MS
 import com.hippo.ehviewer.ui.main.SiteAccent
@@ -244,8 +246,6 @@ private val ehNavItems = arrayOf(
     DrawerEntry(WhatshotScreenDestination, R.string.whats_hot, Icons.Default.Whatshot),
     DrawerEntry(ToplistScreenDestination, R.string.toplist, Icons.Default.FormatListNumbered),
     DrawerEntry(FavouritesScreenDestination, R.string.favourite, Icons.Default.Favorite),
-    DrawerEntry(HistoryScreenDestination, R.string.history, Icons.Default.History),
-    downloadDrawerEntry(),
 )
 
 private val nhentaiNavItems = arrayOf(
@@ -265,14 +265,11 @@ private val nhentaiNavItems = arrayOf(
         R.string.nhentai_favorites,
         Icons.Default.Favorite,
     ),
-    DrawerEntry(NhentaiHistoryScreenDestination, R.string.history, Icons.Default.History),
-    DrawerEntry(NhentaiDownloadsScreenDestination, R.string.downloads, Icons.Default.Download),
 )
 
 private val jmNavItems = arrayOf(
     DrawerEntry(JmListScreenDestination(), R.string.jm_site, Icons.Default.Home),
     DrawerEntry(JmFavoriteScreenDestination, R.string.jm_favorites, Icons.Default.Favorite),
-    DrawerEntry(JmHistoryScreenDestination, R.string.history, Icons.Default.History),
 )
 
 private val hitomiNavItems = arrayOf(
@@ -286,12 +283,10 @@ private val hitomiNavItems = arrayOf(
         R.string.hitomi_popular,
         Icons.Default.Whatshot,
     ),
-    downloadDrawerEntry(),
 )
 
 private val htmangaNavItems = arrayOf(
     DrawerEntry(HtmangaListScreenDestination(HtmangaListArgs()), R.string.htmanga_site, Icons.Default.Home),
-    downloadDrawerEntry(),
 )
 
 /**
@@ -329,7 +324,6 @@ private val picacgBaseNavItems = arrayOf(
         R.string.picacg_category,
         Icons.AutoMirrored.Default.Label,
     ),
-    downloadDrawerEntry(),
 )
 
 // internal：抽屉入口该不该有「下载」由单测直接钉（别靠手点）。
@@ -719,6 +713,36 @@ class MainActivity : AppCompatActivity() {
                                                 DownloadManager.notifyFlow.collect { recompute() }
                                             }
                                         }
+                                        // 全局两页：历史与下载都是六源合并的，不随当前源变化（规范 §1.3）
+                                        NavigationDrawerItem(
+                                            label = { Text(text = stringResource(id = R.string.history)) },
+                                            selected = currentDestination == UnifiedHistoryScreenDestination,
+                                            onClick = {
+                                                navigator.navigate(UnifiedHistoryScreenDestination)
+                                                closeDrawer()
+                                            },
+                                            modifier = Modifier.padding(horizontal = 12.dp),
+                                            icon = { Icon(Icons.Default.History, contentDescription = null) },
+                                        )
+                                        NavigationDrawerItem(
+                                            label = { Text(text = stringResource(id = R.string.downloads)) },
+                                            selected = currentDestination == UnifiedDownloadsScreenDestination,
+                                            onClick = {
+                                                navigator.navigate(UnifiedDownloadsScreenDestination)
+                                                closeDrawer()
+                                            },
+                                            modifier = Modifier.padding(horizontal = 12.dp),
+                                            icon = { Icon(Icons.Default.Download, contentDescription = null) },
+                                            badge = downloadBadge?.let { text ->
+                                                {
+                                                    Text(
+                                                        text = text,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                }
+                                            },
+                                        )
                                         // 直接按视觉站点渲染：不做交叉淡化，避免新旧两组列表半透明叠在一起发白
                                         Column {
                                             navItemsOf(visualSite, PicacgRepository.signedIn()).forEachIndexed { index, entry ->

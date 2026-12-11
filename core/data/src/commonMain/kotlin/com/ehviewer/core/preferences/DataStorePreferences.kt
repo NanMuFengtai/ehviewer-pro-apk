@@ -25,6 +25,21 @@ abstract class DataStorePreferences(private val dataStore: DataStore<Preferences
 
     suspend fun snapshot(): Snapshot = data.first()
 
+    /** 导出用：整份设置的原始键值（见 [asTransferMap]）。 */
+    suspend fun transferValues(): Map<String, Any> = data.first().asTransferMap()
+
+    /**
+     * 导入用：把 [values] 写回去。
+     *
+     * [clearFirst] 为 true 时先清空再写（整份覆盖）；false 时只覆盖文件里带的键（合并）。
+     */
+    suspend fun applyTransferValues(values: Map<String, Any>, clearFirst: Boolean = false) {
+        dataStore.edit { prefs ->
+            if (clearFirst) prefs.clear()
+            prefs.putTransferValues(values)
+        }
+    }
+
     suspend fun withMutableSnapshot(block: (MutableSnapshot) -> Unit) {
         dataStore.edit {
             block(MutableSnapshot(it))
