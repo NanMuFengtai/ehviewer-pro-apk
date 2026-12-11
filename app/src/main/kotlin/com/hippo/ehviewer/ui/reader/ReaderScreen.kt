@@ -1,26 +1,35 @@
 package com.hippo.ehviewer.ui.reader
 
 import android.content.Context
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.MutatorMutex
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -45,7 +54,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -83,6 +94,9 @@ import arrow.core.raise.ensure
 import arrow.core.right
 import com.ehviewer.core.i18n.R
 import com.ehviewer.core.model.BaseGalleryInfo
+import com.ehviewer.core.model.GalleryInfo
+import com.ehviewer.core.model.GalleryInfo.Companion.NOT_FAVORITED
+import com.ehviewer.core.model.SiteKey
 import com.ehviewer.core.reader.AUTO_NEXT_CHAPTER_STEP_MS
 import com.ehviewer.core.reader.AutoNextCancelReason
 import com.ehviewer.core.reader.AutoNextChapterState
@@ -100,6 +114,7 @@ import com.ehviewer.core.util.launchIO
 import com.ehviewer.core.util.unreachable
 import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.client.EhUtils
 import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.download.DownloadManager
 import com.hippo.ehviewer.download.archiveFile
@@ -121,12 +136,32 @@ import com.hippo.ehviewer.nhentai.useNhentaiPageLoader
 import com.hippo.ehviewer.picacg.usePicacgPageLoader
 import com.hippo.ehviewer.ui.MainActivity
 import com.hippo.ehviewer.ui.Screen
+import com.hippo.ehviewer.ui.common.QuickAction
+import com.hippo.ehviewer.ui.common.QuickActionBar
+import com.hippo.ehviewer.ui.common.QuickActionId
+import com.hippo.ehviewer.ui.common.buildQuickActions
+import com.hippo.ehviewer.ui.destinations.HitomiDetailScreenDestination
+import com.hippo.ehviewer.ui.destinations.HtmangaDetailScreenDestination
+import com.hippo.ehviewer.ui.destinations.JmDetailScreenDestination
+import com.hippo.ehviewer.ui.destinations.NhentaiDetailScreenDestination
+import com.hippo.ehviewer.ui.destinations.PicacgDetailScreenDestination
 import com.hippo.ehviewer.ui.destinations.ReaderScreenDestination
+import com.hippo.ehviewer.ui.destinations.SourceResearchScreenDestination
+import com.hippo.ehviewer.ui.screen.asDst
+import com.hippo.ehviewer.ui.screen.hitomi.HitomiDetailArgs
+import com.hippo.ehviewer.ui.screen.htmanga.HtmangaDetailArgs
+import com.hippo.ehviewer.ui.screen.jm.JmDetailArgs
+import com.hippo.ehviewer.ui.screen.nhentai.NhentaiDetailArgs
+import com.hippo.ehviewer.ui.screen.research.ResearchSource
+import com.hippo.ehviewer.ui.screen.research.siteKey
+import com.hippo.ehviewer.ui.startDownload
 import com.hippo.ehviewer.ui.theme.EhTheme
+import com.hippo.ehviewer.ui.toggleFavoriteQuick
 import com.hippo.ehviewer.ui.tools.DialogState
 import com.hippo.ehviewer.ui.tools.awaitInputText
 import com.hippo.ehviewer.ui.tools.dialog
 import com.hippo.ehviewer.util.AppLog
+import com.hippo.ehviewer.util.FavouriteStatusRouter
 import com.hippo.ehviewer.util.displayString
 import com.hippo.ehviewer.util.hasAds
 import com.ramcosta.composedestinations.annotation.Destination
@@ -151,6 +186,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import moe.tarsin.coroutines.runSuspendCatching
 import moe.tarsin.snackbar
 import moe.tarsin.string
 import okio.Path.Companion.toPath
@@ -286,12 +322,19 @@ fun AnimatedVisibilityScope.ReaderScreen(args: ReaderScreenArgs, navigator: Dest
             is Either.Right -> {
                 val loader = result.value
                 val info = (args as? ReaderScreenArgs.Gallery)?.info
+                // 快捷条的「换源」「详情」要按站点走：阅读器参数里只有 E 站带 info，
+                // 其它源要靠 args 自己拼路由，所以在这里一次性算好传下去
+                val sourceKey = readerSourceKeyOf(args)
+                val openDetail = readerDetailNav(args, navigator)
+                val openSourceResearch: ((String, String) -> Unit)? = { source, query ->
+                    navigator.navigate(SourceResearchScreenDestination(source = source, query = query))
+                }
                 key(loader) {
                     // 错误页的「回列表」：在这里注入一次，PagerItem 直接取，不用穿四层参数
                     CompositionLocalProvider(
                         LocalReaderExit provides { navigator.popBackStack() },
                     ) {
-                        ReaderScreen(loader, info)
+                        ReaderScreen(loader, info, sourceKey, openDetail, openSourceResearch)
                     }
                 }
             }
@@ -301,7 +344,16 @@ fun AnimatedVisibilityScope.ReaderScreen(args: ReaderScreenArgs, navigator: Dest
 
 @Composable
 context(activity: MainActivity, _: SnackbarHostState, _: DialogState, _: CoroutineScope, _: DestinationsNavigator)
-fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
+fun ReaderScreen(
+    pageLoader: PageLoader,
+    info: BaseGalleryInfo?,
+    /** 当前源的 [SiteKey]；换源重搜要用，archive 没有源所以是 null。 */
+    sourceKey: String? = null,
+    /** 打开详情页；各源的详情路由不一样，由外层按 [ReaderScreenArgs] 拼好。 */
+    onOpenDetail: (() -> Unit)? = null,
+    /** 换源重搜（source, query）；同样由外层拼路由——这里拿不到 navigator（匿名 context receiver）。 */
+    onSwitchSource: ((String, String) -> Unit)? = null,
+) {
     LaunchedEffect(Unit) {
         val orientation = activity.requestedOrientation
         Settings.orientationMode.valueFlow()
@@ -413,6 +465,86 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
     }
     val syncState = rememberSliderPagerDoubleSyncState(lazyListState, pagerState, pageLoader)
     var appbarVisible by remember { mutableStateOf(false) }
+
+    // ---- 统一快捷操作条（收藏 / 下载 / 分享 / 换源 / 详情） ----
+    // 组件在 ui/common/QuickActionBar.kt，五处共用；这里只负责「谁呼出、点下去做什么」。
+    // 手势选了长按：阅读器里横滑已经是翻页、双击是缩放，拿走任一个都会破坏阅读手感。
+    var quickBarVisible by remember { mutableStateOf(false) }
+    var quickBarPage by remember { mutableStateOf<Page?>(null) }
+    val quickGallery = info as? GalleryInfo
+    // 收藏状态订阅同一条 FavouriteStatusRouter：详情页改了这边跟着变，这边改了详情页跟着变
+    val favouriteState: State<Boolean> = if (quickGallery != null) {
+        FavouriteStatusRouter.collectAsState(quickGallery) {
+            it.favoriteSlot != NOT_FAVORITED || it.localFavorited
+        }
+    } else {
+        remember { mutableStateOf(false) }
+    }
+    val favouriteLock = remember { MutatorMutex() }
+    val currentPageIndex = (syncState.sliderValue - 1).coerceIn(0, (pageLoader.size - 1).coerceAtLeast(0))
+    // 换源重搜只支持 E / N / H / 绅士漫画 / 哔咔；禁漫本来就不进这个页面（见 ResearchSources.kt）
+    val canSwitchSource = sourceKey != null &&
+        ResearchSource.entries.any { it.siteKey == sourceKey } &&
+        pageLoader.title.isNotBlank()
+    val quickActions = buildQuickActions(
+        favoriteLabel = stringResource(R.string.favourite),
+        downloadLabel = stringResource(R.string.download),
+        shareLabel = stringResource(R.string.action_share),
+        switchSourceLabel = stringResource(R.string.quick_action_switch_source),
+        detailLabel = stringResource(R.string.quick_action_detail),
+        favoriteSelected = favouriteState.value,
+        favoriteEnabled = quickGallery != null,
+        downloadEnabled = quickGallery != null,
+        shareEnabled = pageLoader.size > 0,
+        switchSourceEnabled = canSwitchSource && onSwitchSource != null,
+        detailEnabled = onOpenDetail != null,
+    )
+    // 写成 lambda 而不是局部函数：context receiver（navigator / DialogState / SnackbarHostState）
+    // 不会传进局部函数，lambda 里才拿得到
+    val onQuickAction: (QuickAction) -> Unit = handler@{ action ->
+        when (action.id) {
+            QuickActionId.FAVORITE -> {
+                val gallery = info as? GalleryInfo ?: return@handler
+                launchIO {
+                    favouriteLock.mutate {
+                        runSuspendCatching { toggleFavoriteQuick(gallery) }
+                            .onSuccess { added ->
+                                snackbar(
+                                    if (added) {
+                                        string(R.string.add_to_favorite_success)
+                                    } else {
+                                        string(R.string.remove_from_favorite_success)
+                                    },
+                                )
+                            }
+                            .onFailure { snackbar(string(R.string.add_to_favorite_failure)) }
+                    }
+                }
+            }
+            QuickActionId.DOWNLOAD -> {
+                val gallery = info ?: return@handler
+                launch { startDownload(false, gallery) }
+            }
+            QuickActionId.SHARE -> {
+                // 分享的是「当前这一页的图」，和长按页面菜单里的分享是同一条路径
+                val page = pageLoader.pages.getOrNull(currentPageIndex) ?: return@handler
+                launchIO { with(pageLoader) { shareImage(page, info) } }
+            }
+            QuickActionId.SWITCH_SOURCE -> {
+                val source = sourceKey ?: return@handler
+                val open = onSwitchSource ?: return@handler
+                val query = quickSourceQuery(source, pageLoader.title)
+                if (query.isEmpty()) return@handler
+                quickBarVisible = false
+                open(source, query)
+            }
+            QuickActionId.DETAIL -> {
+                val open = onOpenDetail ?: return@handler
+                quickBarVisible = false
+                open()
+            }
+        }
+    }
     val isWebtoon by rememberUpdatedState(ReadingModeType.isWebtoon(effectiveReadingMode))
     // 自动翻页：进入阅读器时按设置决定要不要直接开跑；底栏也有开关
     val autoPageInterval by Settings.autoPageInterval.collectAsState()
@@ -606,37 +738,47 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
             Settings.showNavigationOverlayNewUser.value = false
             mutableStateOf(showOnStart)
         }
-        val onSelectPage = { page: Page ->
-            if (Settings.readerLongTapAction.value) {
-                launch {
-                    val blocked = page.status is PageStatus.Blocked
-                    dialog { cont ->
-                        fun dispose() {
-                            // Material3 的 sheet 会在「用户 dismiss」和「收起动画结束」各回调一次，
-                            // 不判重就会二次 resume 续体，直接抛 IllegalStateException 闪退
-                            if (cont.isActive) cont.resume(Unit)
-                        }
-                        val state = rememberBottomSheetState(SheetValue.Hidden)
-                        ModalBottomSheet(
-                            onDismissRequest = { dispose() },
-                            modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)),
-                            sheetState = state,
-                            contentWindowInsets = { WindowInsets() },
-                        ) {
-                            ReaderPageSheetMeta(
-                                retry = { pageLoader.retryPage(page.index) },
-                                retryOrigin = { pageLoader.retryPage(page.index, true) },
-                                share = { launchIO { with(pageLoader) { shareImage(page, info) } } },
-                                copy = { launchIO { with(pageLoader) { copy(page) } } },
-                                save = { launchIO { with(pageLoader) { save(page) } } },
-                                saveTo = { launchIO { with(pageLoader) { saveTo(page) } } },
-                                showAds = { page.unblock() }.takeIf { blocked },
-                                dismiss = { launch { state.hide().also { dispose() } } },
-                            )
-                        }
+        // 页面级动作（重试 / 原图 / 分享 / 复制 / 保存）单独抽出来：
+        // 长按现在先出统一快捷条，这一组挂在条下面那行「本页操作」里。
+        val openPageSheet: (Page) -> Unit = { page ->
+            launch {
+                val blocked = page.status is PageStatus.Blocked
+                dialog { cont ->
+                    fun dispose() {
+                        // Material3 的 sheet 会在「用户 dismiss」和「收起动画结束」各回调一次，
+                        // 不判重就会二次 resume 续体，直接抛 IllegalStateException 闪退
+                        if (cont.isActive) cont.resume(Unit)
+                    }
+                    val state = rememberBottomSheetState(SheetValue.Hidden)
+                    ModalBottomSheet(
+                        onDismissRequest = { dispose() },
+                        modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)),
+                        sheetState = state,
+                        contentWindowInsets = { WindowInsets() },
+                    ) {
+                        ReaderPageSheetMeta(
+                            retry = { pageLoader.retryPage(page.index) },
+                            retryOrigin = { pageLoader.retryPage(page.index, true) },
+                            share = { launchIO { with(pageLoader) { shareImage(page, info) } } },
+                            copy = { launchIO { with(pageLoader) { copy(page) } } },
+                            save = { launchIO { with(pageLoader) { save(page) } } },
+                            saveTo = { launchIO { with(pageLoader) { saveTo(page) } } },
+                            showAds = { page.unblock() }.takeIf { blocked },
+                            dismiss = { launch { state.hide().also { dispose() } } },
+                        )
                     }
                 }
             }
+        }
+        val onSelectPage = { page: Page ->
+            // 长按：呼出统一快捷条。收藏/下载/分享/换源/详情五处共用同一组图标和顺序，
+            // 页面级的保存/复制/重试放在条下面「本页操作」里（readerLongTapAction 关掉就不显示）。
+            // 顶栏先收起来：条贴在底部，顶栏和底栏同时在场会互相压住（截图上「本页操作」被页码盖住）。
+            appbarVisible = false
+            quickBarPage = page
+            quickBarVisible = true
+            if (isAutoPagePlaying) stopAutoPage("自动翻页已暂停")
+            onUserTouchedScreen()
         }
         EhTheme(useDarkTheme = bgColor != Color.White) {
             val insets = if (fullscreen) {
@@ -861,6 +1003,9 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
         // instrumentation 控制通道（ReaderHarness）：动作直接落在真实状态上——
         // 翻末屏走 pagerState.scrollToPage、碰屏走 onUserTouchedScreen，和手动操作同一条路径。
         val harnessScope = rememberCoroutineScope()
+        // 快捷条的动作列表每次重组都会重建，句柄是 DisposableEffect 里建的，必须走 rememberUpdatedState
+        val quickActionsNow = rememberUpdatedState(quickActions)
+        val quickActionClickNow = rememberUpdatedState<(QuickAction) -> Unit> { action -> onQuickAction(action) }
         DisposableEffect(pageLoader) {
             val handle = object : ReaderHarness.Handle {
                 override fun snapshot() = ReaderHarnessSnapshot(
@@ -878,6 +1023,7 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
                     readingMode = effectiveReadingModeNow.value.name,
                     savedPage = pageLoader.startPage,
                     brightness = brightnessNow.value,
+                    quickBar = quickBarStateOf(quickBarVisible, quickActionsNow.value),
                 )
 
                 override fun turnToScreen(screen: Int) {
@@ -897,6 +1043,23 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
                 }
 
                 override fun touch() = onUserTouchedScreen()
+
+                override fun openQuickBar() {
+                    quickBarVisible = true
+                }
+
+                override fun closeQuickBar() {
+                    quickBarVisible = false
+                }
+
+                override fun clickQuickAction(id: String): Boolean {
+                    val action = quickActionsNow.value.firstOrNull {
+                        it.id.name.equals(id, ignoreCase = true)
+                    } ?: return false
+                    if (!action.enabled) return false
+                    quickActionClickNow.value(action)
+                    return true
+                }
             }
             ReaderHarness.attach(handle)
             onDispose { ReaderHarness.detach(handle) }
@@ -995,6 +1158,62 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
                 }
             },
         )
+        // 统一快捷条：底部滑上来，160ms 缓入缓出，不用弹簧、不回弹过冲。
+        // 先铺一层透明点击区，只负责「点画面收起」——不铺白色/半透明遮罩。
+        if (quickBarVisible) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { quickBarVisible = false },
+                    ),
+            )
+        }
+        AnimatedVisibility(
+            visible = quickBarVisible,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 20.dp),
+            enter = slideInVertically(
+                initialOffsetY = { it + 24 },
+                animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+            ) + fadeIn(tween(durationMillis = 120)),
+            exit = slideOutVertically(
+                targetOffsetY = { it + 24 },
+                animationSpec = tween(durationMillis = 130, easing = FastOutSlowInEasing),
+            ) + fadeOut(tween(durationMillis = 100)),
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                QuickActionBar(actions = quickActions, onAction = onQuickAction)
+                // 页面级的保存/复制/重试还在这条下面，默认不藏起来（老用户的长按菜单不受影响）；
+                // 设置里关掉「长按动作」就只剩五个统一动作，条更干净。
+                // 单独给一层底色：文字直接压在图上有时候看不清（深色页、乱背景）。
+                if (Settings.readerLongTapAction.value) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        tonalElevation = 2.dp,
+                        shadowElevation = 4.dp,
+                    ) {
+                        TextButton(
+                            enabled = quickBarPage != null,
+                            onClick = { quickBarPage?.let(openPageSheet) },
+                        ) {
+                            Text(
+                                text = stringResource(R.string.quick_action_page_actions),
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        // 返回键先收条，别一脚退回列表
+        BackHandler(enabled = quickBarVisible) { quickBarVisible = false }
     }
 }
 
@@ -1167,4 +1386,49 @@ private fun BoxScope.ReaderRefreshButton(
             )
         }
     }
+}
+
+/**
+ * 阅读器参数 → 站点键（[SiteKey]）。
+ *
+ * 快捷条的「换源重搜」按站点起搜，`ReaderScreenArgs.Gallery` 里带了 site，
+ * 其它源只能从参数的子类型推。archive 是本地压缩包，没有源。
+ */
+internal fun readerSourceKeyOf(args: ReaderScreenArgs): String? = when (args) {
+    is ReaderScreenArgs.Gallery -> args.info.site
+    is ReaderScreenArgs.Nhentai -> SiteKey.NHENTAI
+    is ReaderScreenArgs.Jm -> SiteKey.JM
+    is ReaderScreenArgs.Hitomi -> SiteKey.HITOMI
+    is ReaderScreenArgs.Htmanga -> SiteKey.HTMANGA
+    is ReaderScreenArgs.Picacg -> SiteKey.PICACG
+    is ReaderScreenArgs.Archive -> null
+}
+
+/**
+ * 阅读器 → 该书的详情页。
+ *
+ * 必须按 [ReaderScreenArgs] 分站拼路由：一律当 E 站会拿别的站的 id 去请求，必 404
+ * （下载页缩略图踩过同一个坑，见 `navToDetail` 的注释）。拿不到路由时返回 null，
+ * 快捷条上的「详情」就置灰，而不是点了没反应。
+ */
+internal fun readerDetailNav(args: ReaderScreenArgs, navigator: DestinationsNavigator): (() -> Unit)? = when (args) {
+    is ReaderScreenArgs.Gallery -> ({ navigator.navigate(args.info.asDst()) })
+    is ReaderScreenArgs.Nhentai -> ({ navigator.navigate(NhentaiDetailScreenDestination(NhentaiDetailArgs(args.id))) })
+    is ReaderScreenArgs.Jm -> ({ navigator.navigate(JmDetailScreenDestination(JmDetailArgs(args.albumId))) })
+    is ReaderScreenArgs.Hitomi -> ({ navigator.navigate(HitomiDetailScreenDestination(HitomiDetailArgs(args.id))) })
+    is ReaderScreenArgs.Htmanga -> ({ navigator.navigate(HtmangaDetailScreenDestination(HtmangaDetailArgs(args.id))) })
+    is ReaderScreenArgs.Picacg -> ({ navigator.navigate(PicacgDetailScreenDestination(args.id)) })
+    is ReaderScreenArgs.Archive -> null
+}
+
+/**
+ * 换源重搜的搜索词。
+ *
+ * E 站的标题是「[社团] 名字 [语言] (角色)」这种完整格式，整串拿去 N/H 搜基本搜不到；
+ * 用 `EhUtils.extractTitle` 剥出作品名。别的源标题本来就干净，原样用。
+ */
+internal fun quickSourceQuery(sourceKey: String?, title: String): String {
+    val raw = title.trim()
+    if (raw.isEmpty()) return ""
+    return if (sourceKey == SiteKey.EH) (EhUtils.extractTitle(raw) ?: raw).trim() else raw
 }

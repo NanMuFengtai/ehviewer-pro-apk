@@ -822,4 +822,8 @@
     <string name="settings_appearance">Appearance</string>
     <string name="settings_dynamic_color">Follow wallpaper colors</string>
     <string name="settings_dynamic_color_summary">Take the color scheme from your wallpaper instead of the brand pink</string>
+    <!-- Unified quick action bar (reader / list / detail / downloads / history) -->
+    <string name="quick_action_switch_source">Switch</string>
+    <string name="quick_action_detail">Details</string>
+    <string name="quick_action_page_actions">Page actions</string>
 </resources>
