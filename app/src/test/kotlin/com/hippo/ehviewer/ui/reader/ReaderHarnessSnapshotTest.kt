@@ -25,6 +25,7 @@ class ReaderHarnessSnapshotTest {
         readingMode = "TWO_PAGE",
         savedPage = 1,
         brightness = 0.9f,
+        quickBar = "visible:favorite:on:sel",
     )
 
     @Test
@@ -42,6 +43,7 @@ class ReaderHarnessSnapshotTest {
             "mode=TWO_PAGE",
             "savedPage=2",
             "brightness=0.9",
+            "quickBar=visible:favorite:on:sel",
         ).forEach { field ->
             assertTrue("缺少 $field: $line", line.contains(field))
         }

@@ -379,6 +379,34 @@ suspend fun removeFromFavorites(galleryInfo: GalleryInfo) = doModifyFavorites(
     choice = FavChoice.ClearBoth,
 )
 
+/**
+ * 统一快捷操作条的「收藏」：点一下就切换，**不弹夹子选择框**。
+ *
+ * 详情页的 [modifyFavorites] 在「已登录 + 没设默认夹」时会弹 10 个夹子的选择框；
+ * 快捷条是浮在阅读画面上的一条动作栏，再叠一个对话框会把阅读打断。所以这里固定成：
+ * 已收藏（网络槽位或本地）→ 取消；没收藏 → 有默认夹就进默认夹，否则只收藏到本地。
+ *
+ * 成功/失败都走 [doModifyFavorites] 里那条 [FavouriteStatusRouter.notify]，
+ * 详情页和列表收到通知后状态一起变——这就是「阅读器里收藏，回详情页同步」的实现方式。
+ */
+suspend fun toggleFavoriteQuick(galleryInfo: GalleryInfo): Boolean {
+    val localNow = EhDB.containLocalFavorites(galleryInfo.site, galleryInfo.gid)
+    val networkSlot = galleryInfo.favoriteSlot.takeIf { it in 0..9 }
+    if (networkSlot != null || localNow) {
+        return doModifyFavorites(
+            galleryInfo,
+            // 网络收藏要 token，先撤网络再撤本地；网络那步失败就不该把本地也弄没了
+            if (networkSlot != null) FavChoice.ClearNetworkOnly else FavChoice.ClearBoth,
+        )
+    }
+    val defaultSlot = Settings.defaultFavSlot.value
+    val useNetwork = Settings.hasSignedIn.value && galleryInfo.site == SiteKey.EH && defaultSlot in 0..9
+    return doModifyFavorites(
+        galleryInfo,
+        if (useNetwork) FavChoice.Network(defaultSlot) else FavChoice.ToggleLocal,
+    )
+}
+
 context(_: DestinationsNavigator)
 fun navToReader(info: BaseGalleryInfo, page: Int = -1) {
     // 下载页/详情页都可能给出非 E 站的条目：按站点挑对应的阅读器参数。

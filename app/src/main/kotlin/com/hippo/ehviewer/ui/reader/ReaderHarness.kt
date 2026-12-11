@@ -53,6 +53,15 @@ object ReaderHarness {
 
         /** 等价于用户碰一下屏幕（取消倒计时 + 取消下一话预加载）。 */
         fun touch()
+
+        /** 呼出统一快捷操作条（等价于长按页面）。 */
+        fun openQuickBar()
+
+        /** 收起统一快捷操作条（等价于点画面 / 按返回）。 */
+        fun closeQuickBar()
+
+        /** 按 id 点快捷条上的动作：`favorite` / `download` / `share` / `switch_source` / `detail`。 */
+        fun clickQuickAction(id: String): Boolean
     }
 
     internal fun attach(value: Handle) {
@@ -114,6 +123,23 @@ class ReaderHarnessReceiver : BroadcastReceiver() {
                     step == "appbar" -> {
                         withContext(Dispatchers.Main) { ReaderHarness.handle?.toggleAppBar() }
                         delay(300)
+                    }
+                    step == "quickbar" -> {
+                        withContext(Dispatchers.Main) { ReaderHarness.handle?.openQuickBar() }
+                        delay(400)
+                    }
+                    step == "quickclose" -> {
+                        withContext(Dispatchers.Main) { ReaderHarness.handle?.closeQuickBar() }
+                        delay(300)
+                    }
+                    step.startsWith("quick:") -> {
+                        val id = step.substringAfter(':')
+                        val clicked = withContext(Dispatchers.Main) {
+                            ReaderHarness.handle?.clickQuickAction(id) ?: false
+                        }
+                        // 收藏要跑网络/本地写库，多等一会儿再看 state
+                        delay(if (clicked) 1_500 else 300)
+                        AppLog.i(tag, "pid=$pid QUICK $id clicked=$clicked")
                     }
                     step == "waitattach" -> {
                         val ok = awaitHandle(15_000)
@@ -246,6 +272,12 @@ data class ReaderHarnessSnapshot(
     val savedPage: Int,
     /** 当前窗口亮度覆盖值（0f..1f）；null = 跟随系统。 */
     val brightness: Float?,
+    /**
+     * 快捷操作条的一行状态：`hidden` 或
+     * `visible:favorite:on:sel,download:on,share:on,switch_source:off,detail:on`
+     * （`:sel` 只有收藏会带）。默认 hidden，老的单测不用跟着改。
+     */
+    val quickBar: String = "hidden",
 ) {
     /** `chapter=2/2 title=第二话 screen=3/3 atEnd=true countdown=0ms fired=false reason=碰屏` */
     fun format(): String = buildString {
@@ -260,5 +292,22 @@ data class ReaderHarnessSnapshot(
         append(" mode=").append(readingMode)
         append(" savedPage=").append(savedPage + 1)
         append(" brightness=").append(brightness ?: "-")
+        append(" quickBar=").append(quickBar)
+    }
+}
+
+/**
+ * 快捷条状态压成一行，给 `state` 步和日志判据用。
+ *
+ * 顺序就是组件里的固定顺序，五处共用；`:sel` 只有收藏会带（已收藏）。
+ */
+internal fun quickBarStateOf(visible: Boolean, actions: List<com.hippo.ehviewer.ui.common.QuickAction>): String {
+    if (!visible) return "hidden"
+    return actions.joinToString(prefix = "visible:", separator = ",") { action ->
+        buildString {
+            append(action.id.name.lowercase())
+            append(if (action.enabled) ":on" else ":off")
+            if (action.selected) append(":sel")
+        }
     }
 }
