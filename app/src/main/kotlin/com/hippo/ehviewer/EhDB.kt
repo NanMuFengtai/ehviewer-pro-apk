@@ -49,8 +49,11 @@ import com.ehviewer.core.files.SystemFileSystem
 import com.ehviewer.core.files.delete
 import com.ehviewer.core.files.sendTo
 import com.ehviewer.core.model.GalleryInfo
+import com.ehviewer.core.model.SiteKey
 import com.ehviewer.core.util.logcat
 import com.hippo.ehviewer.download.DownloadManager
+import com.hippo.ehviewer.history.EH_HISTORY_SQL
+import com.hippo.ehviewer.history.UnifiedHistoryRow
 import com.hippo.ehviewer.util.AppLog
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -489,6 +492,46 @@ object EhDB {
     }
 
     fun historyLazyList(site: String) = db.historyDao().joinListLazy(site)
+
+    /**
+     * 统一历史（只读聚合）用的一次性查询：`HISTORY + GALLERIES + PROGRESS` 一次 JOIN 取回。
+     *
+     * 为什么不走 DAO：要的列跨三张表，Room 的 `@Relation` 只支持单列关联，多站点同 gid
+     * 会配错（和 `loadDownloadInfo` 一个原因）。这里直接跑 [EH_HISTORY_SQL]，
+     * 那条 SQL 在 hostTest 里用同一个常量在真实 SQLite 夹具上验过。
+     *
+     * 只读，不改表结构；合并页分页靠 [limit]，调用方按 `offset + limit` 要。
+     */
+    suspend fun unifiedHistoryRows(limit: Int): List<UnifiedHistoryRow> = withContext(Dispatchers.IO) {
+        db.query(EH_HISTORY_SQL, arrayOf<Any>(limit)).use { cursor ->
+            val site = cursor.getColumnIndexOrThrow("SITE")
+            val gid = cursor.getColumnIndexOrThrow("GID")
+            val time = cursor.getColumnIndexOrThrow("TIME")
+            val page = cursor.getColumnIndexOrThrow("PAGE")
+            val pages = cursor.getColumnIndexOrThrow("PAGES")
+            val title = cursor.getColumnIndexOrThrow("TITLE")
+            val token = cursor.getColumnIndexOrThrow("TOKEN")
+            val thumb = cursor.getColumnIndexOrThrow("THUMB")
+            val gidText = cursor.getColumnIndexOrThrow("GID_TEXT")
+            buildList(cursor.count) {
+                while (cursor.moveToNext()) {
+                    add(
+                        UnifiedHistoryRow(
+                            site = cursor.getString(site) ?: SiteKey.EH,
+                            gid = cursor.getLong(gid),
+                            time = cursor.getLong(time),
+                            page = cursor.getInt(page),
+                            pages = cursor.getInt(pages),
+                            title = cursor.getString(title),
+                            token = cursor.getString(token),
+                            thumb = cursor.getString(thumb),
+                            gidText = cursor.getString(gidText),
+                        ),
+                    )
+                }
+            }
+        }
+    }
 
     fun searchHistory(site: String, keyword: String) = db.historyDao().joinListLazy(site, gallerySearchExpression(keyword))
 
