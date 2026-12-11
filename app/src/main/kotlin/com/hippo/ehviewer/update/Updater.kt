@@ -58,16 +58,18 @@ object Updater {
     }
 
     @Serializable
-    private data class ApiRelease(
+    internal data class ApiRelease(
         val tag_name: String = "",
         val name: String = "",
         val body: String = "",
         @SerialName("published_at") val publishedAt: String = "",
         val assets: List<ApiAsset> = emptyList(),
+        val prerelease: Boolean = false,
+        val draft: Boolean = false,
     )
 
     @Serializable
-    private data class ApiAsset(
+    internal data class ApiAsset(
         val name: String = "",
         @SerialName("browser_download_url") val downloadUrl: String = "",
         val size: Long = 0,
@@ -86,7 +88,9 @@ object Updater {
     suspend fun checkLatest(repo: String): Release? = withContext(Dispatchers.IO) {
         val clean = repo.trim().trimEnd('/').removePrefix("https://github.com/")
         require(clean.count { it == '/' } == 1) { "更新源格式应为 owner/repo" }
-        val url = "https://api.github.com/repos/$clean/releases/latest"
+        // 不能走 /releases/latest：GitHub 那个接口会排除所有 pre-release，
+        // 而 CI 每晚发的就是 -preview，结果检查更新永远看不见新包、永远说「已是最新」。
+        val url = "https://api.github.com/repos/$clean/releases?per_page=30"
         val request = Request.Builder()
             .url(url)
             .header("Accept", "application/vnd.github+json")
@@ -96,19 +100,35 @@ object Updater {
             val text = response.body.string()
             if (response.code == 404) return@withContext null
             if (!response.isSuccessful) throw IOException("GitHub ${response.code}")
-            val release = json.decodeFromString<ApiRelease>(text)
-            val asset = release.assets.firstOrNull { it.name.endsWith(".apk", ignoreCase = true) }
-                ?: throw IOException("这个发布里没有 APK")
+            val releases = json.decodeFromString<List<ApiRelease>>(text)
+            val picked = pickNewest(releases) ?: return@withContext null
+            val asset = pickApkAsset(picked) ?: throw IOException("这个发布里没有 APK")
             Release(
-                buildTime = parseBuildTime(release.tag_name, release.publishedAt),
-                tag = release.tag_name,
-                title = release.name.ifBlank { release.tag_name },
-                notes = release.body,
+                buildTime = parseBuildTime(picked.tag_name, picked.publishedAt),
+                tag = picked.tag_name,
+                title = picked.name.ifBlank { picked.tag_name },
+                notes = picked.body,
                 apkUrl = asset.downloadUrl,
                 apkSize = asset.size,
-                sha256 = parseSha256(release.body),
+                sha256 = parseSha256(picked.body),
             )
         }
+    }
+
+    /**
+     * 从发布列表里挑最新的一个：跳过草稿、跳过没有 APK 的，按构建时间取最大。
+     * 预览版（pre-release）也算——这是自家仓库，晚发出来的就是更新的。
+     */
+    internal fun pickNewest(releases: List<ApiRelease>): ApiRelease? = releases
+        .asSequence()
+        .filter { !it.draft }
+        .filter { pickApkAsset(it) != null }
+        .maxByOrNull { parseBuildTime(it.tag_name, it.publishedAt) }
+
+    /** 优先取 universal：一个包能覆盖所有 ABIs，省得装错了架构。 */
+    internal fun pickApkAsset(release: ApiRelease): ApiAsset? {
+        val apks = release.assets.filter { it.name.endsWith(".apk", ignoreCase = true) }
+        return apks.firstOrNull { it.name.contains("-universal", ignoreCase = true) } ?: apks.firstOrNull()
     }
 
     /** tag 形如 build-1795000000；解析不了就退回发布时间。 */
