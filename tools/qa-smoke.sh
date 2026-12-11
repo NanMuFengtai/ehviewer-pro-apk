@@ -201,6 +201,12 @@ ensure_content_page() {
         content_ready && return 0
         sleep 1
     done
+    # 网络断/超时不是「启动失败」：只要界面渲染出了错误态与重试入口，说明 App 活着。
+    # 首屏这条判的是「冷启动不崩」，不是「网络一定通」——绑到网络上就是假红（夜里代理断过一次）。
+    if wait_text "重试" 2 || wait_text "Retry" 2; then
+        NET_DEGRADED=1
+        return 0
+    fi
     return 1
 }
 
@@ -296,7 +302,7 @@ step1_cold_start() {
     out=$(adbdev shell am start -W -n "$PKG/$ACTIVITY" 2>&1)
     echo "$out" | grep -q "Complete" || die "启动命令返回 Complete" "$(echo "$out" | tr '\n' ' ' | cut -c1-160)"
     sleep 2
-    ensure_content_page || die "首屏出现列表内容" "首屏没有可读内容，见截图"
+    ensure_content_page || die "首屏出现列表内容（或网络错误态）" "首屏没有可读内容，见截图"
 
     local pid
     pid=$(adbdev shell pidof "$PKG" 2>/dev/null | tr -d '\r')
@@ -306,7 +312,11 @@ step1_cold_start() {
     fg_ok "$fg" || die "前台是 $PKG" "$fg"
     local total
     total=$(echo "$out" | sed -n 's/.*TotalTime: \([0-9]*\).*/\1/p' | head -1)
-    pass "启动完成 ${total:-?}ms，进程 $pid，前台 $PKG"
+    if [[ "${NET_DEGRADED:-0}" == "1" ]]; then
+        pass "启动完成 ${total:-?}ms，进程 $pid（网络不可用，界面是错误态+重试，按设计不算失败）"
+    else
+        pass "启动完成 ${total:-?}ms，进程 $pid，前台 $PKG"
+    fi
 }
 
 step2_drawer_settings_back() {
@@ -457,6 +467,12 @@ step10_reinstall_keeps_data() {
     local apk="${APK:-}"
     if [[ -z "$apk" ]]; then
         skip "没传 --apk，跳过覆盖安装（手工验：adb install -r 后看历史/收藏是否还在）"
+        return 0
+    fi
+    # run-as 只有 debuggable 包能用；release 包这一步没法读库，直接跳过并说明，
+    # 别报成「覆盖安装把数据弄丢了」。
+    if [[ "$PKG" != *.debug ]]; then
+        skip "release 包不支持 run-as，覆盖安装校验请在 debug 包上跑（正式包靠手工：装完看历史还在不在）"
         return 0
     fi
     [[ -f "$apk" ]] || die "APK 文件存在：$apk" "文件不存在"
