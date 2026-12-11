@@ -27,9 +27,8 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.NoAccounts
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -82,11 +81,12 @@ import com.hippo.ehviewer.nhentai.NhentaiHistory
 import com.hippo.ehviewer.nhentai.NhentaiSession
 import com.hippo.ehviewer.ui.DrawerHandle
 import com.hippo.ehviewer.ui.Screen
-import com.hippo.ehviewer.ui.destinations.NhentaiAccountScreenDestination
 import com.hippo.ehviewer.ui.destinations.NhentaiDetailScreenDestination
 import com.hippo.ehviewer.ui.destinations.NhentaiListScreenDestination
 import com.hippo.ehviewer.ui.destinations.SourceResearchScreenDestination
 import com.hippo.ehviewer.ui.main.NavigationIcon
+import com.hippo.ehviewer.ui.main.SourceTabStrip
+import com.hippo.ehviewer.ui.main.switchContentSource
 import com.hippo.ehviewer.ui.screen.SearchBarScreen
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
@@ -114,8 +114,6 @@ fun AnimatedVisibilityScope.NhentaiListScreen(
     val searchFieldState = rememberTextFieldState()
     var searchBarExpanded by rememberSaveable { mutableStateOf(false) }
     var showDateFilter by remember { mutableStateOf(false) }
-    val accessToken by Settings.nhentaiAccessToken.collectAsState()
-    val signedIn = accessToken.isNotBlank()
     val showProgress by Settings.showReadingProgress.collectAsState()
     val history by NhentaiHistory.entries.collectAsState()
     val progressById = remember(history) { history.associate { it.id to it.lastPage } }
@@ -176,6 +174,7 @@ fun AnimatedVisibilityScope.NhentaiListScreen(
         title = title,
         searchFieldHint = stringResource(R.string.nhentai_search_hint),
         searchFieldState = searchFieldState,
+        topStrip = { SourceTabStrip(onSelect = ::switchContentSource) },
         trailingIcon = {
             // 搜索态才有换源重搜：nhentai 的降级与不支持会在结果页里写明
             if (vm.activeQuery.isNotBlank()) {
@@ -189,7 +188,10 @@ fun AnimatedVisibilityScope.NhentaiListScreen(
                         )
                     },
                 ) {
-                    Text(text = "⇄", style = MaterialTheme.typography.titleMedium)
+                    Icon(
+                        imageVector = Icons.Default.SwapHoriz,
+                        contentDescription = stringResource(R.string.search_all_sources),
+                    )
                 }
             }
             IconButton(
@@ -205,15 +207,6 @@ fun AnimatedVisibilityScope.NhentaiListScreen(
                     imageVector = Icons.Default.DateRange,
                     contentDescription = stringResource(R.string.nhentai_date_filter),
                     tint = if (vm.hasDateFilter) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            // 和 E 站搜索栏右上角一样：账号/登录入口
-            IconButton(
-                onClick = { navigator.navigate(NhentaiAccountScreenDestination) },
-            ) {
-                Icon(
-                    imageVector = if (signedIn) Icons.Default.Person else Icons.Default.NoAccounts,
-                    contentDescription = stringResource(R.string.settings_nhentai_account),
                 )
             }
         },

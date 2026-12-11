@@ -118,6 +118,10 @@ fun SearchBarScreen(
     localSearch: Boolean = true,
     searchBarOffsetY: () -> Int = { 0 },
     trailingIcon: @Composable () -> Unit = {},
+    /** 搜索展开态右侧的额外按钮（快速搜索之类），折叠态不占位——搜索条要极简。 */
+    expandedTrailing: @Composable () -> Unit = {},
+    /** 搜索条下方常驻的一行（源标签条）。传了就计入顶部占位高度，列表不会被压住。 */
+    topStrip: (@Composable () -> Unit)? = null,
     filter: @Composable (() -> Unit)? = null,
     floatingActionButton: @Composable () -> Unit = {},
     content: @Composable (PaddingValues) -> Unit,
@@ -221,6 +225,10 @@ fun SearchBarScreen(
 
                     // Placeholder, fill immutable SearchBar padding
                     Spacer(modifier = Modifier.height(SearchBarDefaults.InputFieldHeight + 16.dp))
+                    if (topStrip != null) {
+                        topStrip()
+                        Spacer(modifier = Modifier.height(6.dp))
+                    }
                 }
             },
             floatingActionButton = floatingActionButton,
@@ -262,14 +270,17 @@ fun SearchBarScreen(
                     },
                     trailingIcon = {
                         if (expanded) {
-                            AnimatedContent(targetState = searchFieldState.text.isNotEmpty()) { hasText ->
-                                if (hasText) {
-                                    IconButton(onClick = { searchFieldState.clearText() }) {
-                                        Icon(Icons.Default.Close, contentDescription = null)
-                                    }
-                                } else {
-                                    IconButton(onClick = { navigate(ImageSearchScreenDestination) }) {
-                                        Icon(Icons.Default.ImageSearch, contentDescription = null)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                expandedTrailing()
+                                AnimatedContent(targetState = searchFieldState.text.isNotEmpty()) { hasText ->
+                                    if (hasText) {
+                                        IconButton(onClick = { searchFieldState.clearText() }) {
+                                            Icon(Icons.Default.Close, contentDescription = null)
+                                        }
+                                    } else {
+                                        IconButton(onClick = { navigate(ImageSearchScreenDestination) }) {
+                                            Icon(Icons.Default.ImageSearch, contentDescription = null)
+                                        }
                                     }
                                 }
                             }

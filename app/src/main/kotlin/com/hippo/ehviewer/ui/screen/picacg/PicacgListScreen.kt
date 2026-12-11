@@ -49,6 +49,8 @@ import com.hippo.ehviewer.ui.DrawerHandle
 import com.hippo.ehviewer.ui.Screen
 import com.hippo.ehviewer.ui.destinations.PicacgAccountScreenDestination
 import com.hippo.ehviewer.ui.destinations.PicacgDetailScreenDestination
+import com.hippo.ehviewer.ui.main.SourceTabStrip
+import com.hippo.ehviewer.ui.main.switchContentSource
 import com.hippo.ehviewer.ui.screen.SearchBarScreen
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
@@ -113,6 +115,7 @@ fun AnimatedVisibilityScope.PicacgListScreen(
         },
         searchFieldHint = "搜标题或标签",
         searchFieldState = searchFieldState,
+        topStrip = { SourceTabStrip(onSelect = ::switchContentSource) },
     ) { contentPadding ->
         Column(modifier = Modifier.padding(contentPadding).fillMaxSize()) {
             if (!vm.signedIn) {

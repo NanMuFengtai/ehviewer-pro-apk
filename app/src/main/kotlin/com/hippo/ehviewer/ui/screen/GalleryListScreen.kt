@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Reorder
 import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -112,11 +113,12 @@ import com.hippo.ehviewer.ui.destinations.ProgressScreenDestination
 import com.hippo.ehviewer.ui.destinations.SourceResearchScreenDestination
 import com.hippo.ehviewer.ui.doGalleryInfoAction
 import com.hippo.ehviewer.ui.main.AdvancedSearchOption
-import com.hippo.ehviewer.ui.main.AvatarIcon
 import com.hippo.ehviewer.ui.main.GalleryInfoGridItem
 import com.hippo.ehviewer.ui.main.GalleryInfoListItem
 import com.hippo.ehviewer.ui.main.GalleryList
 import com.hippo.ehviewer.ui.main.SearchFilter
+import com.hippo.ehviewer.ui.main.SourceTabStrip
+import com.hippo.ehviewer.ui.main.switchContentSource
 import com.hippo.ehviewer.ui.tools.DialogState
 import com.hippo.ehviewer.ui.tools.awaitConfirmationOrCancel
 import com.hippo.ehviewer.ui.tools.awaitInputText
@@ -489,8 +491,8 @@ fun AnimatedVisibilityScope.GalleryListScreen(
         },
         localSearch = false,
         searchBarOffsetY = { searchBarOffsetY },
+        // 折叠态只留「有搜索词时可换源重搜」这一个上下文动作；账号和快速搜索都不在这条里。
         trailingIcon = {
-            val sheetState = LocalSideSheetState.current
             // 普通搜索态才提供换源重搜：把 E 站的搜索词拿到 N / H 再搜一遍
             val swapQuery = urlBuilder.keyword?.takeIf {
                 urlBuilder.mode == MODE_NORMAL && it.isNotBlank()
@@ -501,14 +503,20 @@ fun AnimatedVisibilityScope.GalleryListScreen(
                         navigator.navigate(SourceResearchScreenDestination(source = SiteKey.EH, query = swapQuery))
                     },
                 ) {
-                    Text(text = "⇄", style = MaterialTheme.typography.titleMedium)
+                    Icon(
+                        imageVector = Icons.Default.SwapHoriz,
+                        contentDescription = stringResource(id = R.string.search_all_sources),
+                    )
                 }
             }
+        },
+        expandedTrailing = {
+            val sheetState = LocalSideSheetState.current
             IconButton(onClick = { launch { sheetState.open() } }) {
                 Icon(imageVector = Icons.Outlined.Bookmarks, contentDescription = stringResource(id = R.string.quick_search))
             }
-            AvatarIcon()
         },
+        topStrip = { SourceTabStrip(onSelect = ::switchContentSource) },
         filter = {
             SearchFilter(
                 category = category,

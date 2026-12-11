@@ -23,9 +23,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.outlined.Login
 import androidx.compose.material.icons.twotone.ArrowDropDown
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -59,8 +57,8 @@ import com.hippo.ehviewer.jm.JmAuth
 import com.hippo.ehviewer.ui.DrawerHandle
 import com.hippo.ehviewer.ui.Screen
 import com.hippo.ehviewer.ui.destinations.JmDetailScreenDestination
-import com.hippo.ehviewer.ui.destinations.JmFavoriteScreenDestination
-import com.hippo.ehviewer.ui.destinations.JmLoginScreenDestination
+import com.hippo.ehviewer.ui.main.SourceTabStrip
+import com.hippo.ehviewer.ui.main.switchContentSource
 import com.hippo.ehviewer.ui.screen.SearchBarScreen
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
@@ -112,26 +110,13 @@ fun AnimatedVisibilityScope.JmListScreen(
         title = stringResource(R.string.jm_site),
         searchFieldHint = stringResource(R.string.jm_search_hint),
         searchFieldState = searchFieldState,
+        topStrip = { SourceTabStrip(onSelect = ::switchContentSource) },
         trailingIcon = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
                     onClick = { vm.reload() },
                 ) {
                     Icon(imageVector = Icons.Default.Refresh, contentDescription = null)
-                }
-                IconButton(
-                    onClick = {
-                        if (JmAuth.loggedIn) {
-                            navigator.navigate(JmFavoriteScreenDestination)
-                        } else {
-                            navigator.navigate(JmLoginScreenDestination)
-                        }
-                    },
-                ) {
-                    Icon(
-                        imageVector = if (JmAuth.loggedIn) Icons.Default.AccountCircle else Icons.Outlined.Login,
-                        contentDescription = if (JmAuth.loggedIn) "我的收藏" else "登录",
-                    )
                 }
             }
         },

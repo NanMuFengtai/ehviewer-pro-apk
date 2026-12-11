@@ -372,26 +372,23 @@ step4_settings_about_back() {
 }
 
 step5_switch_site() {
-    begin 5 "切源：抽屉展开源胶囊，切到禁漫，抽屉自动收起、条目结构跟着换"
-    open_drawer || die "抽屉打开" "抽屉没开"
-    tap_drawer_capsule || die "点开源胶囊并展开出六源列表" "点胶囊后没看到源列表"
-    tap_label "禁漫|JM" 8 || die "点到禁漫" "六源列表里找不到禁漫"
-    sleep 3
-    if drawer_is_open; then die "切源后抽屉自动收起" "抽屉还开着"; fi
+    begin 5 "切源：内容页顶部源标签条，点禁漫，内容页与抽屉条目结构跟着换"
     ensure_content_page >/dev/null 2>&1 || true
-    open_drawer || die "切源后还能打开抽屉" "抽屉打不开了"
-
+    # 源切换已从抽屉折叠胶囊移到内容页顶部的常驻标签条（12-11 夜）：一步点到，不再开抽屉
+    tap_label "禁漫|JM" 8 || die "在顶部源标签条点到禁漫" "源标签条里找不到禁漫"
+    sleep 3
     local fg
     fg=$(foreground)
     fg_ok "$fg" || die "切源后还在应用内" "$fg"
+    open_drawer || die "切源后抽屉还能打开" "抽屉打不开了"
     if text_exists "订阅" || text_exists "Subscription"; then
         die "抽屉条目换成禁漫的结构（没有 E 站的订阅项）" "还显示 E 站的订阅项，切源没生效"
     fi
-    pass "抽屉已切成禁漫结构（无订阅项）"
+    close_drawer_if_open || true
+    pass "切到禁漫：抽屉结构换成禁漫（无订阅项）"
 
     # 切回 E 站，别把设备留在别的源上
-    tap_drawer_capsule || true
-    tap_label "E-Hentai|E站" 6 || true
+    tap_label "E-Hentai" 6 || true
     sleep 3
 }
 

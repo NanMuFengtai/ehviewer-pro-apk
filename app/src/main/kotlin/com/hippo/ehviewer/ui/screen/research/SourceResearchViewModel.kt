@@ -109,7 +109,11 @@ class SourceResearchViewModel(
         private set
 
     private val states = ResearchSource.entries.associateWith { SourceListState(it) }
-    private var job: Job? = null
+
+    /** 「全部源」聚合视图：一次把五家都拉一遍，结果按源分段显示。 */
+    var showAll by mutableStateOf(false)
+        private set
+    private val jobs = mutableMapOf<ResearchSource, Job>()
     private var lastSwitchAt = 0L
 
     fun stateOf(source: ResearchSource = current): SourceListState = states.getValue(source)
@@ -119,7 +123,25 @@ class SourceResearchViewModel(
         load(current, reset = true)
     }
 
+    /** 点「全部」：五家一起拉，各自一页；切回单源只隐藏聚合视图，不丢已取的结果。 */
+    fun loadAll() {
+        showAll = true
+        ResearchSource.entries.forEach { source ->
+            if (stateOf(source).mapping == null) load(source, reset = true)
+        }
+    }
+
+    fun showSingle(source: ResearchSource = current) {
+        showAll = false
+        if (source == current) return
+        switchTo(source)
+    }
+
+    /** 聚合视图里某个源失败，单独重拉这一家。 */
+    fun reload(source: ResearchSource) = load(source, reset = true)
+
     fun switchTo(source: ResearchSource) {
+        showAll = false
         if (source == current) return
         val now = System.currentTimeMillis()
         if (now - lastSwitchAt < SWITCH_DEBOUNCE_MS) return
@@ -131,7 +153,14 @@ class SourceResearchViewModel(
     }
 
     fun retry() {
-        load(current, reset = true)
+        if (!showAll) {
+            load(current, reset = true)
+            return
+        }
+        ResearchSource.entries.forEach { source ->
+            val st = stateOf(source)
+            if (st.error != null || !st.loaded) load(source, reset = true)
+        }
     }
 
     fun loadMore() {
@@ -144,7 +173,7 @@ class SourceResearchViewModel(
     private fun load(source: ResearchSource, reset: Boolean) {
         val state = stateOf(source)
         if (reset) {
-            job?.cancel()
+            jobs[source]?.cancel()
             state.loading = false
             val mapping = QueryMapping.map(query, source, origin)
             state.reset(mapping)
@@ -159,7 +188,7 @@ class SourceResearchViewModel(
         if (state.loading) return
 
         state.loading = true
-        job = viewModelScope.launch {
+        jobs[source] = viewModelScope.launch {
             try {
                 withIOContext { fetch(source, state, reset) }
             } catch (e: CancellationException) {

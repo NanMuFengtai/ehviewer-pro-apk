@@ -54,6 +54,8 @@ import com.hippo.ehviewer.htmanga.HtmangaRepository
 import com.hippo.ehviewer.ui.DrawerHandle
 import com.hippo.ehviewer.ui.Screen
 import com.hippo.ehviewer.ui.destinations.HtmangaDetailScreenDestination
+import com.hippo.ehviewer.ui.main.SourceTabStrip
+import com.hippo.ehviewer.ui.main.switchContentSource
 import com.hippo.ehviewer.ui.screen.SearchBarScreen
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
@@ -106,6 +108,7 @@ fun AnimatedVisibilityScope.HtmangaListScreen(
         },
         searchFieldHint = "搜标题关键词，如 汉化",
         searchFieldState = searchFieldState,
+        topStrip = { SourceTabStrip(onSelect = ::switchContentSource) },
         trailingIcon = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { vm.reload() }) {

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -86,7 +87,9 @@ fun AnimatedVisibilityScope.SourceResearchScreen(
 
     DrawerHandle(true)
 
-    LaunchedEffect(Unit) { vm.ensureLoaded() }
+    // 这个页面现在是「全源搜索」：进来先把五个源都拉一页，按源分段显示；
+    // 顶栏 chip 可以收窄到某一个源（那一步只隐藏聚合视图，不丢已取的结果）。
+    LaunchedEffect(Unit) { vm.loadAll() }
 
     // 换源时恢复该源自己的滚动位置（内容不同，不跨源继承）
     LaunchedEffect(vm.current) {
@@ -110,13 +113,13 @@ fun AnimatedVisibilityScope.SourceResearchScreen(
                 title = {
                     Column {
                         Text(
-                            text = "搜「$query」· ${current.displayName}",
+                            text = "搜「$query」· ${if (vm.showAll) "全部源" else current.displayName}",
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.titleMedium,
                         )
                         Text(
-                            text = "换源重搜，结果不混排",
+                            text = if (vm.showAll) "五个源一起搜，按源分段" else "换源重搜，结果不混排",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -132,7 +135,17 @@ fun AnimatedVisibilityScope.SourceResearchScreen(
         },
     ) { contentPadding ->
         Column(modifier = Modifier.padding(contentPadding).fillMaxSize()) {
-            SourceResearchChips(current = current, onSelect = vm::switchTo)
+            SourceResearchChips(
+                allSelected = vm.showAll,
+                current = current,
+                onSelect = vm::switchTo,
+                onSelectAll = { vm.loadAll() },
+            )
+
+            if (vm.showAll) {
+                AllSourcesGrid(vm = vm, onOpen = { open(navigator, it) })
+                return@Column
+            }
 
             val mapping = state.mapping
             val unsupported = mapping?.unsupported
@@ -224,7 +237,12 @@ fun AnimatedVisibilityScope.SourceResearchScreen(
 
 /** 换源 chip 行。当前源高亮，点别的源带走同一个查询。 */
 @Composable
-private fun SourceResearchChips(current: ResearchSource, onSelect: (ResearchSource) -> Unit) {
+private fun SourceResearchChips(
+    allSelected: Boolean,
+    current: ResearchSource,
+    onSelect: (ResearchSource) -> Unit,
+    onSelectAll: () -> Unit,
+) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -235,11 +253,85 @@ private fun SourceResearchChips(current: ResearchSource, onSelect: (ResearchSour
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        FilterChip(
+            selected = allSelected,
+            onClick = onSelectAll,
+            label = { Text(text = "全部") },
+        )
         ResearchSource.entries.forEach { source ->
             FilterChip(
-                selected = source == current,
+                selected = !allSelected && source == current,
                 onClick = { onSelect(source) },
                 label = { Text(text = source.label) },
+            )
+        }
+    }
+}
+
+/**
+ * 「全部源」聚合视图：一段一个源，段头写明这一家搜到几条 / 搜索中 / 失败可重试。
+ *
+ * 段头是整行（GridItemSpan(maxLineSpan)），卡片仍旧三列，key 用 "site:id" 保证两站同 id 不串。
+ */
+@Composable
+private fun AllSourcesGrid(vm: SourceResearchViewModel, onOpen: (ResearchItem) -> Unit) {
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(3),
+        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        ResearchSource.entries.forEach { source ->
+            val state = vm.stateOf(source)
+            item(span = { GridItemSpan(maxLineSpan) }, key = "section-${source.name}") {
+                SourceSectionHeader(source = source, state = state, onRetry = { vm.reload(source) })
+            }
+            items(state.items, key = { it.key }) { item ->
+                ResearchCard(item) { onOpen(item) }
+            }
+            if (state.loading) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "loading-${source.name}") {
+                    Box(Modifier.fillMaxWidth().padding(6.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SourceSectionHeader(source: ResearchSource, state: SourceListState, onRetry: () -> Unit) {
+    val failed = state.error != null
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(text = source.displayName, style = MaterialTheme.typography.titleSmall)
+        val hint = when {
+            failed -> "失败"
+            state.loading && state.items.isEmpty() -> "搜索中…"
+            state.mapping?.canSearch == false -> "这个查询它不支持"
+            state.loaded && state.items.isEmpty() -> "没找到"
+            else -> "${state.items.size} 条"
+        }
+        Text(
+            text = hint,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.weight(1f))
+        if (failed) {
+            Text(
+                text = "重试",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .clip(MaterialTheme.shapes.small)
+                    .clickable(onClick = onRetry)
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
             )
         }
     }

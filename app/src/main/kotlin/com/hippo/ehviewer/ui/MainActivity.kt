@@ -44,6 +44,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -59,6 +60,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Label
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FormatListNumbered
@@ -152,6 +154,7 @@ import com.hippo.ehviewer.download.DownloadService
 import com.hippo.ehviewer.download.downloadLocation
 import com.hippo.ehviewer.nhentai.NhentaiApi
 import com.hippo.ehviewer.picacg.PicacgRepository
+import com.hippo.ehviewer.ui.destinations.AccountsScreenDestination
 import com.hippo.ehviewer.ui.destinations.DownloadScreenDestination
 import com.hippo.ehviewer.ui.destinations.DownloadsScreenDestination
 import com.hippo.ehviewer.ui.destinations.FavouritesScreenDestination
@@ -176,9 +179,7 @@ import com.hippo.ehviewer.ui.destinations.UnifiedDownloadsScreenDestination
 import com.hippo.ehviewer.ui.destinations.UnifiedFavoritesScreenDestination
 import com.hippo.ehviewer.ui.destinations.UnifiedHistoryScreenDestination
 import com.hippo.ehviewer.ui.destinations.WhatshotScreenDestination
-import com.hippo.ehviewer.ui.main.SITE_SWITCH_ANIMATION_MS
 import com.hippo.ehviewer.ui.main.SiteAccent
-import com.hippo.ehviewer.ui.main.SourceCapsule
 import com.hippo.ehviewer.ui.screen.asDst
 import com.hippo.ehviewer.ui.screen.asDstWith
 import com.hippo.ehviewer.ui.screen.hitomi.HITOMI_MODE_LATEST
@@ -210,7 +211,6 @@ import com.ramcosta.composedestinations.utils.currentDestinationAsState
 import com.ramcosta.composedestinations.utils.rememberDestinationsNavigator
 import eu.kanade.tachiyomi.util.view.setSecureScreen
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -587,9 +587,7 @@ class MainActivity : AppCompatActivity() {
             val needSignIn by Settings.needSignIn.collectAsState()
             val launchPage by Settings.launchPage.collectAsState()
             val site by Settings.contentSource.collectAsState()
-            // 站点切换时先播完胶囊动画再收抽屉，连点就把上一次的收尾取消掉
-            var switchSiteJob by remember { mutableStateOf<Job?>(null) }
-            // 胶囊和底色先动起来，真正的换源等动画走完再写进设置，否则 DataStore 的写入延迟会让动画看起来是卡的
+            // 抽屉底色跟当前源走；换源现在在内容页顶部的源标签条上做，抽屉不再承担切换
             var visualSite by remember { mutableIntStateOf(site) }
             // 每个源记住最后停在哪一页：切走再切回来不该被重置成第一项。
             // 必须放在这一层——放在抽屉内容里会在抽屉关闭时被销毁。
@@ -654,29 +652,6 @@ class MainActivity : AppCompatActivity() {
                                         modifier = Modifier.verticalScroll(scrollState)
                                             .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Bottom)),
                                     ) {
-                                        SourceCapsule(
-                                            site = visualSite,
-                                            onSwitch = { target ->
-                                                if (target != site) {
-                                                    // 只先动 visuals：胶囊滑过去、底色渐变，设置本身等动画结束再写
-                                                    visualSite = target
-                                                    switchSiteJob?.cancel()
-                                                    switchSiteJob = scope.launch {
-                                                        delay(SITE_SWITCH_ANIMATION_MS)
-                                                        Settings.contentSource.value = target
-                                                        val items = navItemsOf(target, PicacgRepository.signedIn())
-                                                        val index = (rememberedNavIndex(lastNavIndex, target, items) ?: 0).coerceIn(0, items.lastIndex)
-                                                        navigator.navigate(items[index].direction)
-                                                        // 给抽屉里的导航项留一点切换时间，再整块收起
-                                                        delay(240)
-                                                        navDrawerState.close()
-                                                    }
-                                                }
-                                            },
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 20.dp, vertical = 8.dp),
-                                        )
                                         // 下载徽标：当前站点的进行中数 / 总数，空状态不显示。
                                         // 数据来自 DownloadManager 的既有索引 + notifyFlow，不新开查询。
                                         val downloadBadge by produceState<String?>(initialValue = null, visualSite) {
@@ -788,23 +763,40 @@ class MainActivity : AppCompatActivity() {
                                             }
                                         }
                                     }
-                                    // 设置收成左下角一个纯图标按钮，不再占抽屉里的导航行（对齐 PicaComic）。
+                                    // 抽屉左下角两个纯图标：账号、设置。
+                                    // 账号从搜索栏移到这里（用户 12-11：搜索条里挂头像太割裂，账号归账号）；
                                     // 贴着底部系统栏 inset，手势条机型上不会被挡住。
-                                    IconButton(
-                                        onClick = {
-                                            navigator.navigate(SettingsScreenDestination)
-                                            closeDrawer()
-                                        },
+                                    Row(
                                         modifier = Modifier
                                             .align(Alignment.BottomStart)
                                             .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Bottom))
-                                            .padding(start = 12.dp, bottom = 12.dp),
+                                            .padding(start = 8.dp, bottom = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Settings,
-                                            contentDescription = stringResource(id = R.string.settings),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
+                                        IconButton(
+                                            onClick = {
+                                                navigator.navigate(AccountsScreenDestination)
+                                                closeDrawer()
+                                            },
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.AccountCircle,
+                                                contentDescription = stringResource(id = R.string.settings_accounts),
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                navigator.navigate(SettingsScreenDestination)
+                                                closeDrawer()
+                                            },
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Settings,
+                                                contentDescription = stringResource(id = R.string.settings),
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
                                     }
                                 }
                             }

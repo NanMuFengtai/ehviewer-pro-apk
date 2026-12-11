@@ -25,6 +25,7 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -47,9 +48,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.ehviewer.core.i18n.R
 import com.ehviewer.core.model.SiteKey
 import com.ehviewer.core.source.SourceGallery
 import com.hippo.ehviewer.Settings
@@ -58,6 +61,8 @@ import com.hippo.ehviewer.ui.DrawerHandle
 import com.hippo.ehviewer.ui.Screen
 import com.hippo.ehviewer.ui.destinations.HitomiDetailScreenDestination
 import com.hippo.ehviewer.ui.destinations.SourceResearchScreenDestination
+import com.hippo.ehviewer.ui.main.SourceTabStrip
+import com.hippo.ehviewer.ui.main.switchContentSource
 import com.hippo.ehviewer.ui.screen.SearchBarScreen
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
@@ -113,6 +118,7 @@ fun AnimatedVisibilityScope.HitomiListScreen(
         },
         searchFieldHint = "搜标签，如 female:big breasts",
         searchFieldState = searchFieldState,
+        topStrip = { SourceTabStrip(onSelect = ::switchContentSource) },
         trailingIcon = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // 搜索态才有换源重搜：把同一个词拿到 E / N 再搜一遍
@@ -127,7 +133,10 @@ fun AnimatedVisibilityScope.HitomiListScreen(
                             )
                         },
                     ) {
-                        Text(text = "⇄", style = MaterialTheme.typography.titleMedium)
+                        Icon(
+                            imageVector = Icons.Default.SwapHoriz,
+                            contentDescription = stringResource(R.string.search_all_sources),
+                        )
                     }
                 }
                 IconButton(onClick = { vm.reload() }) {

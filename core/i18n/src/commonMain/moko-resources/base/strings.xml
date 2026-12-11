@@ -101,6 +101,8 @@
     <string name="add_to_favourites">Add to favourites</string>
     <string name="remove_from_favourites">Remove from favourites</string>
     <string name="delete_downloads">Delete downloads</string>
+    <string name="switch_source">Switch source</string>
+    <string name="search_all_sources">Search all sources</string>
     <string name="quick_search">Quick search</string>
     <string name="quick_search_tip">Tap \"+\" to add Quick Search</string>
     <string name="add_quick_search_dialog_title">Add Quick Search</string>

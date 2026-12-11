@@ -83,6 +83,8 @@
     <string name="add_to_favourites">收藏</string>
     <string name="remove_from_favourites">移除收藏</string>
     <string name="delete_downloads">刪除下載</string>
+    <string name="switch_source">換源</string>
+    <string name="search_all_sources">全源搜尋</string>
     <string name="quick_search">快速搜尋</string>
     <string name="quick_search_tip">點選“+”以新增快速搜尋</string>
     <string name="add_quick_search_dialog_title">新增快速搜尋</string>
