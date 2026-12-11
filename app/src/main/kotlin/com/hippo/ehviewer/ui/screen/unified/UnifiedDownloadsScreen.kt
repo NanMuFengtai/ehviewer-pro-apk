@@ -25,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.ehviewer.core.database.model.DownloadInfo
@@ -76,7 +77,7 @@ fun AnimatedVisibilityScope.UnifiedDownloadsScreen(navigator: DestinationsNaviga
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(text = "下载") },
+                title = { Text(text = stringResource(id = com.ehviewer.core.i18n.R.string.downloads)) },
                 navigationIcon = { NavigationIcon() },
                 actions = {
                     // 合并页只负责「看」，真正的管理（暂停/重试/删）还在各源自己的下载页：
