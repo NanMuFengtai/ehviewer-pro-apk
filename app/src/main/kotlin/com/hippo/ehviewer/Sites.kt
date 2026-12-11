@@ -43,4 +43,18 @@ object Sites {
         PICACG -> SiteKey.PICACG
         else -> SiteKey.EH
     }
+
+    /**
+     * [keyOf] 的反向：站点标识 → 内容源 Int。合并页的条目靠它回原源。
+     *
+     * 不认识的值按 E 站算——和 [keyOf] 的 `else` 一致，两边别各写一套。
+     */
+    fun indexOf(key: String) = when (key) {
+        SiteKey.NHENTAI -> NHENTAI
+        SiteKey.JM -> JM
+        SiteKey.HITOMI -> HITOMI
+        SiteKey.HTMANGA -> HTMANGA
+        SiteKey.PICACG -> PICACG
+        else -> EH
+    }
 }
