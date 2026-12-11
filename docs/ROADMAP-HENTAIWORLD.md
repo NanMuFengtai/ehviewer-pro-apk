@@ -2,7 +2,24 @@
 
 > 这份是唯一的总表。每晚开工先看这里，做完一项勾一项；数字与结论以本表 + `docs/ACCEPTANCE.md` 为准。
 
-## 0. 现状基线（12-11 08:00 收工更新）
+## 0. 现状基线（12-11 10:10 热修更新）
+
+| 项 | 值 |
+|---|---|
+| 代码 | `main` = `a8362a5`，unit 全过（app / core:common / core:data），`spotlessCheck` 绿 |
+| 安装包 | `out/HentaiWorld-1.0.42-10042.apk`（12 MB universal，自家 release 签名） |
+| 仪器测 | `NavigationBackTest` 2 条在 shubook(AVD) 跑通：设置页 / 检查更新页按返回必须还在应用里 |
+
+### 12-11 上午热修（用户真机报的三个致命问题）
+
+1. **设置页返回键失效、检查更新页返回直接退应用**——根因是点抽屉「设置」时把设置也写进 `lastNavIndex`，而它参与 NavHost 的 `start` 计算，整张图以「设置」为起点重建，返回栈只剩一层。改为只记内容页（`isContentNav` / `rememberedNavIndex`），设置不进记忆。
+2. **抽屉顶格、顶部按钮按不到**——`ModalDrawerSheet` 的 `windowInsets` 只给了 `Start`，没给 `Top`，站点胶囊压在状态栏下面，那一段点击被状态栏吃掉。补 `Top`。
+3. **关于页元素清理**——删除 作者 / 声明 / 许可证 / 源码 / 最新版本链接；登录页那段「内容来自互联网…」声明一并删除。
+4. 顺带：应用链接校验弹窗弹一次就记下（原来取消会重复弹、且取消也跳系统设置）；日志与导出包品牌改 HentaiWorld；硬编码繁体统一简体。
+
+回归网：`NavStartIndexTest`（5 条，钉 `lastNavIndex` 准入规则）+ `NavigationBackTest`（2 条，仪器测真按返回）。两条都必须进每日 08:00 收工的必跑项。
+
+## 0b. 原基线（12-11 08:00 收工）
 
 | 项 | 值 |
 |---|---|
