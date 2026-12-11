@@ -7,7 +7,7 @@
 | 项 | 值 |
 |---|---|
 | 代码 | `main` = `a8362a5`，unit 全过（app / core:common / core:data），`spotlessCheck` 绿 |
-| 安装包 | `out/HentaiWorld-1.0.42-10042.apk`（12 MB universal，自家 release 签名） |
+| 安装包 | `out/HentaiWorld-1.0.45-10045.apk`（12 MB universal，自家 release 签名）；GitHub 正式版 `v1.0.45`（`--latest`，非预览） |
 | 仪器测 | `NavigationBackTest` 2 条在 shubook(AVD) 跑通：设置页 / 检查更新页按返回必须还在应用里 |
 
 ### 12-11 上午热修（用户真机报的三个致命问题）
@@ -16,6 +16,7 @@
 2. **抽屉顶格、顶部按钮按不到**——`ModalDrawerSheet` 的 `windowInsets` 只给了 `Start`，没给 `Top`，站点胶囊压在状态栏下面，那一段点击被状态栏吃掉。补 `Top`。
 3. **关于页元素清理**——删除 作者 / 声明 / 许可证 / 源码 / 最新版本链接；登录页那段「内容来自互联网…」声明一并删除。
 4. 顺带：应用链接校验弹窗弹一次就记下（原来取消会重复弹、且取消也跳系统设置）；日志与导出包品牌改 HentaiWorld；硬编码繁体统一简体。
+5. **「检查更新」永远显示已是最新**——`Updater.checkLatest` 走 GitHub 的 `/releases/latest`，该接口排除所有 pre-release，而 CI 每晚发的就是 `-preview`，于是永远看不见新包。改为拉 `/releases?per_page=30`，跳过草稿与无 APK 的条目，按构建时间取最新，APK 优先 universal；补 `UpdaterPickTest` 5 条。发版侧同时补了一个**正式版** `v1.0.45`（`gh release create --latest`），旧版 App 也能看见。
 
 回归网：`NavStartIndexTest`（5 条，钉 `lastNavIndex` 准入规则）+ `NavigationBackTest`（2 条，仪器测真按返回）。两条都必须进每日 08:00 收工的必跑项。
 
