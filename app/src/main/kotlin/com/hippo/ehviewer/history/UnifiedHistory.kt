@@ -42,6 +42,8 @@ data class UnifiedHistoryEntry(
     val total: Int = 0,
     val updatedAt: Long = 0,
     val coverUrl: String? = null,
+    /** E 站的缩略图 key（不是 URL）：UI 用 `keyToUrl` 拼，别直接当 URL 用。 */
+    val thumbKey: String? = null,
     val token: String? = null,
     val chapterId: String? = null,
 ) {
@@ -103,9 +105,9 @@ internal fun ehHistoryEntry(row: UnifiedHistoryRow): UnifiedHistoryEntry = Unifi
     page = row.page.coerceAtLeast(0),
     total = row.pages.coerceAtLeast(0),
     updatedAt = row.time,
-    // E 站的 THUMB 是图片 key 不是完整 URL，UI 那边本来就有拼接逻辑；
-    // 这里给它 key 会让人误当 URL 用，所以留空。
+    // E 站的 THUMB 是图片 key 不是完整 URL：单独给 key，UI 用 keyToUrl 拼。
     coverUrl = null,
+    thumbKey = row.thumb?.takeIf { it.isNotBlank() },
     token = row.token,
 )
 

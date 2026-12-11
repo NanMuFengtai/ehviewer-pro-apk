@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.hippo.ehviewer.Sites
+import com.hippo.ehviewer.client.keyToUrl
 import com.hippo.ehviewer.history.UnifiedHistory
 import com.hippo.ehviewer.history.UnifiedHistoryEntry
 import com.hippo.ehviewer.ui.DrawerHandle
@@ -105,7 +106,7 @@ fun AnimatedVisibilityScope.UnifiedHistoryScreen(navigator: DestinationsNavigato
                                         append(it)
                                     }
                                 },
-                                coverUrl = entry.coverUrl,
+                                coverUrl = entry.coverUrl ?: entry.thumbKey?.let(::keyToUrl),
                                 onClick = {
                                     navigator.openUnifiedDetail(
                                         site = entry.siteIndex,

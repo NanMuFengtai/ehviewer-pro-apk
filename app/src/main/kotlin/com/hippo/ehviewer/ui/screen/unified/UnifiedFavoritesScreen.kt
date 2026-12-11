@@ -20,10 +20,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.ehviewer.core.database.model.GalleryEntity
 import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.Sites
+import com.hippo.ehviewer.client.keyToUrl
 import com.hippo.ehviewer.ui.DrawerHandle
 import com.hippo.ehviewer.ui.Screen
 import com.hippo.ehviewer.ui.common.SourceFilterChips
@@ -66,7 +68,7 @@ fun AnimatedVisibilityScope.UnifiedFavoritesScreen(navigator: DestinationsNaviga
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(text = "收藏") },
+                title = { Text(text = stringResource(id = com.ehviewer.core.i18n.R.string.favourite)) },
                 navigationIcon = { NavigationIcon() },
             )
         },
@@ -95,7 +97,7 @@ fun AnimatedVisibilityScope.UnifiedFavoritesScreen(navigator: DestinationsNaviga
                                 site = site,
                                 title = entity.title ?: "(无标题)",
                                 subtitle = if (entity.pages > 0) "${entity.pages}P" else "已收藏",
-                                coverUrl = entity.thumbKey?.takeIf { it.startsWith("http") },
+                                coverUrl = entity.thumbKey?.let(::keyToUrl),
                                 onClick = {
                                     navigator.openUnifiedDetail(
                                         site = site,
