@@ -62,6 +62,7 @@ fun AnimatedVisibilityScope.UnifiedFavoritesScreen(navigator: DestinationsNaviga
     var error by remember { mutableStateOf<String?>(null) }
     var syncing by remember { mutableStateOf(false) }
     var syncMessage by remember { mutableStateOf<String?>(null) }
+    var pendingRemove by remember { mutableStateOf<GalleryEntity?>(null) }
     val scope = rememberCoroutineScope()
 
     // 同步站内收藏 → 本地镜像：老账号的收藏在服务器上，不拉一遍合并页就是空的
@@ -91,6 +92,36 @@ fun AnimatedVisibilityScope.UnifiedFavoritesScreen(navigator: DestinationsNaviga
         }
     }
 
+    fun removeFavorite(entity: GalleryEntity) {
+        scope.launch {
+            val source = Sites.keyOf(Sites.indexOf(entity.site))
+            val site = Sites.indexOf(entity.site)
+            val result = runCatching {
+                val favorites = com.hippo.ehviewer.favorites.SourceFavoritesRegistry.of(source)
+                    ?: throw IllegalStateException("这个源不支持取消收藏")
+                val extra = entity.gidText ?: entity.token.takeIf { it.isNotBlank() }
+                if (!favorites.remove(entity.gid, extra)) {
+                    throw IllegalStateException("站点没有把收藏取消掉")
+                }
+                EhDB.unmirrorLocalFavorite(entity.site, entity.gid)
+            }
+            result.onSuccess {
+                syncMessage = "已取消收藏：${entity.title ?: ""}"
+                runCatching { EhDB.localFavoritesAll() }.onSuccess { all ->
+                    entries = if (selected.isEmpty()) {
+                        all
+                    } else {
+                        val keys = selected.map { Sites.keyOf(it) }.toSet()
+                        all.filter { it.site in keys }
+                    }
+                }
+            }.onFailure {
+                syncMessage = "取消收藏失败：${it.message}"
+                com.hippo.ehviewer.util.AppLog.w("UnifiedFavorites", "remove failed site=$site", it)
+            }
+        }
+    }
+
     LaunchedEffect(selected) {
         loading = true
         error = null
@@ -105,6 +136,23 @@ fun AnimatedVisibilityScope.UnifiedFavoritesScreen(navigator: DestinationsNaviga
             }
             .onFailure { error = it.message ?: "读取收藏失败" }
         loading = false
+    }
+
+    pendingRemove?.let { target ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { pendingRemove = null },
+            title = { Text("取消收藏？") },
+            text = { Text(target.title ?: "") },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    pendingRemove = null
+                    removeFavorite(target)
+                }) { Text("取消收藏") }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { pendingRemove = null }) { Text("留着") }
+            },
+        )
     }
 
     Scaffold(
@@ -177,6 +225,7 @@ fun AnimatedVisibilityScope.UnifiedFavoritesScreen(navigator: DestinationsNaviga
                                 title = entity.title ?: "(无标题)",
                                 subtitle = if (entity.pages > 0) "${entity.pages}P" else "已收藏",
                                 coverUrl = entity.thumbKey?.let(::keyToUrl),
+                                onLongClick = { pendingRemove = entity },
                                 onClick = {
                                     navigator.openUnifiedDetail(
                                         site = site,
