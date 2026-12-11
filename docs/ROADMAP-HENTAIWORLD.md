@@ -2,33 +2,34 @@
 
 > 这份是唯一的总表。每晚开工先看这里，做完一项勾一项；数字与结论以本表 + `docs/ACCEPTANCE.md` 为准。
 
-## 0. 现状基线（12-10 夜收工更新）
+## 0. 现状基线（12-11 08:00 收工更新）
 
 | 项 | 值 |
 |---|---|
-| 代码 | `main` = `5781c58`，938 条测试全过（app 420 / core:common 303 / core:data 215），`spotlessCheck` + `lintRelease` 绿 |
-| 安装包 | `out/HentaiWorld-1.0.31-10031.apk`（12 MB universal，**自家 release 签名**） |
+| 代码 | `main` = `857fbaf`，测试全过（app / core:common / core:data），`spotlessCheck` + `lintRelease` 绿 |
+| 安装包 | `out/HentaiWorld-1.0.41-10041.apk`（12 MB universal，自家 release 签名） |
 | 品牌 | HentaiWorld / `com.nmft.hentaiworld.app`，图标按 logo 重做（自适应 + 单色） |
-| 验收表 | 68 条：已验 61 / 代码有未验 6 / 账号受限 1；今晚补了账号页与 UI 一批 |
 | 作息 | 09:00–18:00 静默；18:00 详细规划；07:00 收尾；08:00 出包 + 300 字日报 |
 
-### 12-10 夜完成
+### 12-11 夜完成（按线）
 
-1. **品牌切换**：包名、显示名、图标、正式签名（RSA 4096 / 30 年）、去掉 `REQUEST_INSTALL_PACKAGES`、`allowBackup=false`、禁明文流量。release 包从 140.6 MB 降到 12 MB。
-2. **账号收成一页**：设置 10 项 → 9 项，EH/nhentai/哔咔 三个入口合成「账号」；E 站账号从 EH 页拆出独立页；主题/纯黑/动态取色/分类配色搬到新的「外观」页。
-3. **品牌配色进 ColorScheme**：默认不再跟随壁纸取色；浅色 primary 用 `#B23B68`（品牌粉在浅底只有 2.3:1），粉只做 primaryContainer。浅/深两套都在 5560 上验过。
-4. **动效**：转场出 180→160、淡入 200→160、淡出 150→120、位移 1/8→1/12 与 1/16→1/24；切站 420→240ms、弹簧阻尼 0.52→0.9 不再过冲、删掉 1.12 果冻拉伸。
-5. **站点色**：hitomi→`#4E9FB8`、绅士→`#4FA97E`、哔咔→`#C25FB8`，新增 `onColor` 深色 ink（白字在橙上只有 2:1）。
-6. **禁漫 cookie 加密**：AES-GCM + AndroidKeyStore，旧明文自动迁移；设备实测文件里 `cookie` 清空、`cookieCipher` 写入。
-7. **数据迁移**：合入仓库的分支，修了 `MIGRATION_23_24` 画师子表孤儿过滤查旧表的真 bug。
-8. **CI 包名对齐**：verification `APP_ID`、CI identity、instrument 入口、四个设备脚本全部换到新包名。
-9. **错误文案**：`ERR_CONNECTION_CLOSED` 等不再整段异常铺屏，译成「连接被中断，换个网络或稍后重试」。
+**内容源**
+- 哔咔「内测假数据」整体下线：账号页三个假数据开关、标题/站点标签/列表/详情里的「内测」「(beta)」全清；`Settings.picacgFake`、`PicacgRepository.fakeMode()`、`PicacgDownloadGlue.kt`、`PicacgFakeImages.kt` 一起删。判据是**解 dex 后 grep**：`内测`=0、`(beta)`=0，阳性对照「去登录」=1。
+- `PicacgFake` 保留为测试夹具（iOS 冒烟路由还引用），生产零引用。
+
+**界面 / UX（按皮匠 UX-AUDIT 17 条，落地前三条）**
+1. 设置首页删掉旧「EH」入口（10→9）；「浏览站点」从登录态里放出来；E 站站内设置改从「账号 → E-Hentai → 站内设置与标签」进。
+2. 切站点保留位置：每源记 `lastNavIndex`。**坑**：换源会让 NavHost 带新 `start` 重建，只在 onSwitch 里 navigate 会被重建冲掉，记忆值必须参与 `start` 计算。
+3. 抽屉顶部原版熊猫大图删除，不滚动即可看全导航项。
+
+**数据层**
+- 新包名整库导入真机验通（旧包名导出 → HentaiWorld 导入，四表条数一致、schema v27、`foreign_key_check=0`），补 `foreignCheck` 入口。
 
 ### 没验成 / 待补
 
-- **报毒等级**：模拟器没有腾讯引擎，只能真机或哈勃/VT。已做静态治理，不保证清零。
-- ~~E 站 Cookie 登录~~：已验通（网络恢复后重试）。胶水层粘 `ipb_member_id`+`ipb_pass_hash` → 列表加载真实数据 → 账号页显示「会员 3122175」，重装同签名包会话仍在。
-- **新包名 App 导入旧包名导出的库**：仓库在旧包名上验过迁移链，新包名这一步没走。
+- **报毒等级**：模拟器没有腾讯引擎，只能真机或 VirusTotal（需要 API key）。已做静态治理，不保证清零。
+- **账号页重做（UX #4-6）**：账号页 4 行无分组无直达按钮、E 站「想导 Cookie 得先点退出登录」、哔咔退出无确认——排下一轮。
+- **PicacgFake 彻底挪进 commonTest**：等 iOS 冒烟代码处理（果匠停工中）。
 
 ### 真账号状态（12-10 白天实测，`tools/source-login-check.py` 可复跑）
 
