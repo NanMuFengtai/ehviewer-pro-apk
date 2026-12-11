@@ -71,7 +71,7 @@ fun AnimatedVisibilityScope.HitomiDetailScreen(
     val snackbar = LocalSnackBarHostState.current
     val detail = vm.detail
     val error = vm.error
-    // 进度走 Room 的 Flow：从阅读器退回来按钮立刻变「續讀 N」，不用重新拉详情
+    // 进度走 Room 的 Flow：从阅读器退回来按钮立刻变「续读 N」，不用重新拉详情
     val gid = remember(args.id) { args.id.toLongOrNull() }
     val savedPage by remember(gid) {
         if (gid == null) flowOf(0) else EhDB.getReadProgressFlow(SiteKey.HITOMI, gid)
@@ -191,7 +191,7 @@ private fun HitomiDetailContent(
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         Text(
-                            text = "${gallery.pageCount} 頁",
+                            text = "${gallery.pageCount} 页",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -238,7 +238,7 @@ private fun HitomiDetailContent(
                     onClick = onDownload,
                     modifier = Modifier.weight(1f),
                 ) {
-                    Text(text = "下載")
+                    Text(text = "下载")
                 }
                 OutlinedButton(
                     onClick = { onUnsupported("hitomi 没有账号体系，暂时不能收藏") },
@@ -252,7 +252,7 @@ private fun HitomiDetailContent(
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(),
                 ) {
-                    Text(text = if (startPage > 0) "續讀 ${startPage + 1}" else "閱讀")
+                    Text(text = if (startPage > 0) "续读 ${startPage + 1}" else "阅读")
                 }
             }
         }
@@ -261,7 +261,7 @@ private fun HitomiDetailContent(
         if (grouped.isNotEmpty()) {
             item(key = "tags-title") {
                 Text(
-                    text = "標籤",
+                    text = "标签",
                     style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.padding(top = 4.dp),
                 )
@@ -294,7 +294,7 @@ private fun HitomiDetailContent(
         if (detail.relatedIds.isNotEmpty() && related.isNotEmpty()) {
             item(key = "related-title") {
                 Text(
-                    text = "相關推薦",
+                    text = "相关推薦",
                     style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.padding(top = 4.dp),
                 )

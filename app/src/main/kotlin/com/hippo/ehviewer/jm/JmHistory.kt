@@ -44,7 +44,7 @@ data class JmHistoryEntry(
     fun chapterText(): String = when {
         chapters <= 1 -> ""
         chapterName.isNotBlank() -> chapterName
-        else -> "第 $chapterSort 話"
+        else -> "第 $chapterSort 话"
     }
 }
 

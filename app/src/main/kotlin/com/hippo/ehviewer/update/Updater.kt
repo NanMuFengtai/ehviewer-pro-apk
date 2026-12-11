@@ -139,7 +139,7 @@ object Updater {
             .header("User-Agent", "EhViewer-Update/${BuildConfig.COMMIT_SHA}")
             .build()
         client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw IOException("下載失敗：HTTP ${response.code}")
+            if (!response.isSuccessful) throw IOException("下载失败：HTTP ${response.code}")
             val total = response.body.contentLength().takeIf { it > 0 } ?: release.apkSize
             response.body.byteStream().use { input ->
                 target.outputStream().use { output ->

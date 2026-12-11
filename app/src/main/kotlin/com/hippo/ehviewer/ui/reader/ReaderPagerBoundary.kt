@@ -7,7 +7,7 @@ import com.ehviewer.core.reader.TwoPagePager
  *
  * pager 的单位在双页模式下是「屏」（[TwoPagePager.screenCount]），其它模式是逻辑页。
  * 拿逻辑页数去比双页的 `currentPage`，最后一屏永远判不到边界——3 页开 coverAlone 只有 2 屏，
- * `currentPage` 最大是 1，而 `pageLoader.size - 1` 是 2，于是「下一話」浮层永远不出现。
+ * `currentPage` 最大是 1，而 `pageLoader.size - 1` 是 2，于是「下一话」浮层永远不出现。
  */
 internal fun lastPagerIndex(twoPage: TwoPagePager?, pageCount: Int): Int = (twoPage?.screenCount ?: pageCount) - 1
 

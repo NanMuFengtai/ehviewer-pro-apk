@@ -343,7 +343,7 @@ private fun JmDetailContent(
                             ),
                         )
                         Text(
-                            text = "${album.pageCount} 頁" + if (album.isSeries) " · ${chapters.size} 話" else "",
+                            text = "${album.pageCount} 页" + if (album.isSeries) " · ${chapters.size} 话" else "",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -367,8 +367,8 @@ private fun JmDetailContent(
                     Text(
                         text = when {
                             downloading -> "$downloadDone/$downloadTotal"
-                            downloadTotal > 0 && downloadDone >= downloadTotal -> "已下載"
-                            else -> "下載"
+                            downloadTotal > 0 && downloadDone >= downloadTotal -> "已下载"
+                            else -> "下载"
                         },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -429,7 +429,7 @@ private fun JmDetailContent(
             item(key = "tags") {
                 Column {
                     Text(
-                        text = "標籤",
+                        text = "标签",
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.primary,
                     )
@@ -464,7 +464,7 @@ private fun JmDetailContent(
         } else if (comments.isEmpty()) {
             item(key = "comments-empty") {
                 Text(
-                    text = "還沒有評論",
+                    text = "还没有評論",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -498,7 +498,7 @@ private fun JmDetailContent(
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = "共 ${chapters.size} 話",
+                        text = "共 ${chapters.size} 话",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -514,7 +514,7 @@ private fun JmDetailContent(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "第 ${chapter.sort.takeIf { it > 0 } ?: (index + 1)} 話",
+                        text = "第 ${chapter.sort.takeIf { it > 0 } ?: (index + 1)} 话",
                         style = MaterialTheme.typography.bodyMedium,
                         color = if (progress?.chapterId == chapter.chapterId) {
                             MaterialTheme.colorScheme.primary

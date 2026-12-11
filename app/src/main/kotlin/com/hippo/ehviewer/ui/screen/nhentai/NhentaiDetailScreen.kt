@@ -233,7 +233,7 @@ private fun NhentaiDetailGrid(
         }
         item(key = "actions", span = { GridItemSpan(maxLineSpan) }) {
             Column {
-                // 下載 / 收藏 / 阅读 三个按钮并排：阅读放最右手边（拇指位），和用户习惯一致
+                // 下载 / 收藏 / 阅读 三个按钮并排：阅读放最右手边（拇指位），和用户习惯一致
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -455,7 +455,7 @@ private fun DetailHeader(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    text = "${detail.num_pages} 頁",
+                    text = "${detail.num_pages} 页",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

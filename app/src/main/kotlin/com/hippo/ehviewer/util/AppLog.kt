@@ -23,7 +23,7 @@ import splitties.init.appCtx
  * 文件日志。
  *
  * 两份落盘：
- * 1. 应用内 `filesDir/logs/很太之家-yyyyMMdd.log`，始终写入，崩了也留得下；
+ * 1. 应用内 `filesDir/logs/hentaiworld-yyyyMMdd.log`，始终写入，崩了也留得下；
  * 2. 用户在设置里自选的文件夹（SAF 目录树），选了就把同一份内容同步过去，
  *    方便直接用文件管理器把日志发出来。
  *
@@ -181,7 +181,7 @@ object AppLog {
 
     fun mirrorName(): String = runCatching { Settings.logFolderName.value }.getOrDefault("")
 
-    fun fileNameOfDay(): String = "很太之家-${today()}.log"
+    fun fileNameOfDay(): String = "hentaiworld-${today()}.log"
 
     /** 应用内只留最近 7 天的日志，免得越攒越大。 */
     private fun pruneOldLogs() {
@@ -274,7 +274,7 @@ object AppLog {
     }
 
     private fun header(): String = buildString {
-        append("======== 很太之家 日志 ========\n")
+        append("======== HentaiWorld 日志 ========\n")
         append("VERSION=").append(BuildConfig.VERSION_NAME).append('(').append(BuildConfig.VERSION_CODE).append(")\n")
         append("COMMIT=").append(BuildConfig.COMMIT_SHA).append('\n')
         append("ANDROID=").append(Build.VERSION.RELEASE).append(" (SDK ").append(Build.VERSION.SDK_INT).append(")\n")

@@ -392,7 +392,7 @@ private fun PicacgDetailContent(
         if (chapters.isNotEmpty()) {
             item {
                 Text(
-                    text = "章節",
+                    text = "章节",
                     style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                 )
@@ -487,7 +487,7 @@ private fun ChapterRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = chapter.title.ifBlank { "第 ${chapter.index + 1} 話" }, style = MaterialTheme.typography.bodyMedium)
+            Text(text = chapter.title.ifBlank { "第 ${chapter.index + 1} 话" }, style = MaterialTheme.typography.bodyMedium)
             chapter.pageCount?.let {
                 Text(
                     text = "$it 页",

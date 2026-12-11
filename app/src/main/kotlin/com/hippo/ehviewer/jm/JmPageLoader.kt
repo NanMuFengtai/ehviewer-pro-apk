@@ -62,7 +62,7 @@ class JmPageLoader(
 
     override val title: String
         get() = if (album.isSeries) {
-            "${album.name} - 第 $chapterSort 話"
+            "${album.name} - 第 $chapterSort 话"
         } else {
             album.name
         }
@@ -78,11 +78,11 @@ class JmPageLoader(
     override val defaultWebtoon: Boolean
         get() = album.tags.any { it.contains("韓漫") || it.contains("韩漫") } || album.series.size > 20
 
-    /** 多话本的章节表：阅读器底部「章節」按钮、结尾的「下一話」提示都靠它。 */
+    /** 多话本的章节表：阅读器底部「章节」按钮、结尾的「下一话」提示都靠它。 */
     override val chapters: List<PageLoader.ChapterEntry>
         get() = album.series
             .sortedBy { it.sort }
-            .map { PageLoader.ChapterEntry(it.chapterId, it.name.ifBlank { "第 ${it.sort} 話" }, it.sort) }
+            .map { PageLoader.ChapterEntry(it.chapterId, it.name.ifBlank { "第 ${it.sort} 话" }, it.sort) }
 
     override val currentChapterIndex: Int
         get() = chapters.indexOfFirst { it.id == chapter.chapterId }

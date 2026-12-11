@@ -19,7 +19,7 @@ data class DownloadChapterSummary(val chapters: List<DownloadChapterLine>) {
 }
 
 /**
- * 从下载目录读章节信息，给下载页显示「N 話」用。
+ * 从下载目录读章节信息，给下载页显示「N 话」用。
  *
  * **只读本地的 `<书名>/<话目录>/pages.json`，全程不联网**——断网、飞行模式都照样显示，
  * 下载页因此不需要新增加载失败/重试这类状态。

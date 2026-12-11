@@ -46,7 +46,7 @@ object HtmangaRepository {
     /** 详情（含整本图片表）。注意图片 URL 的 verify 签名按天有效，别缓存跨天。 */
     suspend fun detail(id: String): SourceGalleryDetail = source().detail(id)
 
-    /** 详情页「看過這本的人也看了」只有 id，UI 要展示还得单独拉，先不做。 */
+    /** 详情页「看過这本的人也看了」只有 id，UI 要展示还得单独拉，先不做。 */
     suspend fun related(ids: List<String>, limit: Int = 8): List<SourceGallery> = ids
         .take(limit)
         .mapNotNull { id -> runCatching { source().detail(id).gallery }.getOrNull() }

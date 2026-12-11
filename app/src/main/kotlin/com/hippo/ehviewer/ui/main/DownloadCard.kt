@@ -155,8 +155,8 @@ fun DownloadCard(
                         } else {
                             "${pagesNow}P"
                         }
-                        // 多话本多给一眼「几話」，每话页数点这个位置看
-                        chapterSummary?.let { "${it.chapterCount} 話 · $pageText" } ?: pageText
+                        // 多话本多给一眼「几话」，每话页数点这个位置看
+                        chapterSummary?.let { "${it.chapterCount} 话 · $pageText" } ?: pageText
                     }
                     else -> null // The item has been removed and this will be disposed soon
                 }
@@ -264,14 +264,14 @@ private fun DownloadChaptersDialog(
             TextButton(onClick = onDismiss) { Text("知道了") }
         },
         title = {
-            Text("章節 · ${summary.chapterCount} 話 · 共 ${summary.totalPages} 頁")
+            Text("章节 · ${summary.chapterCount} 话 · 共 ${summary.totalPages} 页")
         },
         text = {
             Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
                 summary.chapters.forEachIndexed { index, chapter ->
                     val chapterId = chapter.id
                     Text(
-                        text = "${index + 1}. ${chapter.title} — ${chapter.pages} 頁",
+                        text = "${index + 1}. ${chapter.title} — ${chapter.pages} 页",
                         style = MaterialTheme.typography.bodyMedium,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,

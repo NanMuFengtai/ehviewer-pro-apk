@@ -52,7 +52,7 @@ object JmApi {
     val categories = listOf(
         "全部" to "",
         "同人" to "doujin",
-        "單本" to "single",
+        "单本" to "single",
         "短篇" to "short",
         "韓漫" to "hanman",
         "其他" to "another",
@@ -62,7 +62,7 @@ object JmApi {
     /** 排序：o 参数。 */
     val orders = listOf(
         "最新" to "mr",
-        "熱門" to "mv",
+        "熱门" to "mv",
         "週榜" to "mv_w",
         "月榜" to "mv_m",
     )
@@ -260,7 +260,7 @@ object JmApi {
      * 1. 末位取的是字符的 ASCII 值（'f' = 102），不是把它当十六进制数字（15）；
      * 2. 这里的 [chapterId] 是**章节 id**，对应图片 URL `/media/photos/<章节id>/`，
      *    不是专辑 id。官方 `JmImageDetail` 的 `aid` 就是 `photo_id`。单话本两者相同，
-     *    多话本（比如《特色新視界》专辑 1225495、第 2 話 1225497）用错就会整页乱版。
+     *    多话本（比如《特色新视界》专辑 1225495、第 2 话 1225497）用错就会整页乱版。
      */
     fun scrambleNum(chapterId: Long, fileName: String, scrambleId: Long): Int = when {
         chapterId < scrambleId -> 0
@@ -323,12 +323,12 @@ object JmApi {
                 val text = result.body.toString(Charsets.UTF_8)
                 val payload = envelopePayload(text)
                 if (payload.isNullOrBlank()) {
-                    throw IOException("帳號或密碼錯誤")
+                    throw IOException("账号或密码错误")
                 }
                 val obj = jmJson.parseToJsonElement(decrypt(payload, ts)).jsonObject
                 fun str(key: String) = obj[key]?.jsonPrimitive?.contentOrNull ?: ""
                 val avatar = str("s")
-                if (avatar.isBlank()) throw IOException("帳號或密碼錯誤")
+                if (avatar.isBlank()) throw IOException("账号或密码错误")
                 val user = JmUser(
                     uid = str("uid"),
                     username = str("username"),
@@ -352,7 +352,7 @@ object JmApi {
                 last = e
             }
         }
-        throw last ?: IOException("登入失敗")
+        throw last ?: IOException("登录失败")
     }
 
     /** 我的收藏（folder_id=0 就是全部）。 */

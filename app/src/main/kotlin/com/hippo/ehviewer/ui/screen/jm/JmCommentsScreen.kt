@@ -103,7 +103,7 @@ fun AnimatedVisibilityScope.JmCommentsScreen(
             if (batch.isEmpty()) hasMore = false
             error = null
         } catch (e: Exception) {
-            error = e.message ?: "載入失敗"
+            error = e.message ?: "载入失败"
         } finally {
             loading = false
             loadedOnce = true
@@ -146,7 +146,7 @@ fun AnimatedVisibilityScope.JmCommentsScreen(
                     Text(text = error!!, color = MaterialTheme.colorScheme.error)
                 }
                 comments.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(text = "還沒有評論", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(text = "还没有評論", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 else -> LazyColumn(
                     state = listState,
@@ -178,19 +178,19 @@ fun AnimatedVisibilityScope.JmCommentsScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                 )
                                 hasMore -> Text(
-                                    text = "下拉載入更多",
+                                    text = "下拉载入更多",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 else -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     Text(
-                                        text = "沒有更多評論了",
+                                        text = "没有更多評論了",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                     Spacer(Modifier.height(6.dp))
                                     Text(
-                                        text = "禁漫移動端接口只支持讀評論，發評論要在網頁端。",
+                                        text = "禁漫移動端接口只支持读評論，发評論要在网页端。",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -236,7 +236,7 @@ fun JmCommentCard(
         }
         Spacer(Modifier.height(4.dp))
         Text(
-            text = comment.plainText.ifBlank { "（圖片評論）" },
+            text = comment.plainText.ifBlank { "（图片評論）" },
             style = MaterialTheme.typography.bodyMedium,
         )
     }

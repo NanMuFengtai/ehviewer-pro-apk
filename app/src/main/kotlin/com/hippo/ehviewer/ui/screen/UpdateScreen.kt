@@ -49,7 +49,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
- * 檢查更新：读 GitHub Release，下载 APK，校验后调系统安装器。
+ * 检查更新：读 GitHub Release，下载 APK，校验后调系统安装器。
  * 更新源仓库固定在 Settings.updateRepo（默认 NanMuFengtai/ehviewer-pro-apk），界面上不展示。
  */
 @Destination<RootGraph>
@@ -81,7 +81,7 @@ fun AnimatedVisibilityScope.UpdateScreen(navigator: DestinationsNavigator) = Scr
                 .onSuccess { latest ->
                     checkedAt = SimpleDateFormat("HH:mm:ss", javaLocale).format(Date())
                     if (latest == null) {
-                        message = "這個倉庫還沒有發佈版本"
+                        message = "这个仓库还没有发布版本"
                     } else if (Updater.isNewer(latest)) {
                         release = latest
                         message = null
@@ -89,7 +89,7 @@ fun AnimatedVisibilityScope.UpdateScreen(navigator: DestinationsNavigator) = Scr
                         message = "已是最新版本"
                     }
                 }
-                .onFailure { message = "檢查失敗：${it.message ?: "網路錯誤"}" }
+                .onFailure { message = "检查失败：${it.message ?: "网路错误"}" }
             checking = false
         }
     }
@@ -113,14 +113,14 @@ fun AnimatedVisibilityScope.UpdateScreen(navigator: DestinationsNavigator) = Scr
                     downloading = false
                     Updater.install(context, file)
                 } else {
-                    message = "下載的檔案校驗失敗，已丟棄，請重試"
+                    message = "下载的文件校验失败，已丢弃，请重试"
                     file.delete()
                     downloading = false
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                message = "下載失敗：${e.message ?: "網路錯誤"}"
+                message = "下载失败：${e.message ?: "网路错误"}"
                 downloading = false
             }
         }
@@ -129,7 +129,7 @@ fun AnimatedVisibilityScope.UpdateScreen(navigator: DestinationsNavigator) = Scr
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(text = "檢查更新", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                title = { Text(text = "检查更新", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = { NavigationIcon() },
             )
         },
@@ -142,13 +142,13 @@ fun AnimatedVisibilityScope.UpdateScreen(navigator: DestinationsNavigator) = Scr
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(text = "目前版本", style = MaterialTheme.typography.titleSmall)
+            Text(text = "当前版本", style = MaterialTheme.typography.titleSmall)
             Text(
                 text = Updater.currentVersionLine(),
                 style = MaterialTheme.typography.bodyMedium,
             )
             Text(
-                text = "構建時間：" + SimpleDateFormat("yyyy-MM-dd HH:mm", javaLocale)
+                text = "构建时间：" + SimpleDateFormat("yyyy-MM-dd HH:mm", javaLocale)
                     .format(Date(Updater.currentBuildTime() * 1000)),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -156,12 +156,12 @@ fun AnimatedVisibilityScope.UpdateScreen(navigator: DestinationsNavigator) = Scr
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Button(onClick = { check() }, enabled = !checking && !downloading) {
-                    Text(if (checking) "檢查中…" else "檢查更新")
+                    Text(if (checking) "检查中…" else "检查更新")
                 }
                 if (checking) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                 checkedAt?.let {
                     Text(
-                        text = "上次檢查 $it",
+                        text = "上次检查 $it",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -172,7 +172,7 @@ fun AnimatedVisibilityScope.UpdateScreen(navigator: DestinationsNavigator) = Scr
                 Text(
                     text = it,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = if (it.startsWith("檢查失敗") || it.startsWith("下載失敗") || it.contains("校驗失敗")) {
+                    color = if (it.startsWith("检查失败") || it.startsWith("下载失败") || it.contains("校验失败")) {
                         MaterialTheme.colorScheme.error
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
@@ -194,7 +194,7 @@ fun AnimatedVisibilityScope.UpdateScreen(navigator: DestinationsNavigator) = Scr
                     )
                 }
                 Text(
-                    text = "安裝包 " + formatSize(latest.apkSize) + (if (latest.sha256 != null) " · 含 SHA256 校驗" else ""),
+                    text = "安装包 " + formatSize(latest.apkSize) + (if (latest.sha256 != null) " · 含 SHA256 校验" else ""),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -212,7 +212,7 @@ fun AnimatedVisibilityScope.UpdateScreen(navigator: DestinationsNavigator) = Scr
                         enabled = !downloading,
                         modifier = Modifier.fillMaxWidth(0.6f),
                     ) {
-                        Text(if (downloading) "下載中…" else "下載並安裝")
+                        Text(if (downloading) "下载中…" else "下载并安装")
                     }
                     if (downloading) {
                         OutlinedButton(onClick = {
@@ -222,7 +222,7 @@ fun AnimatedVisibilityScope.UpdateScreen(navigator: DestinationsNavigator) = Scr
                             progress = 0f
                             downloadedLabel = ""
                             downloading = false
-                            Toast.makeText(context, "已取消下載", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "已取消下载", Toast.LENGTH_SHORT).show()
                         }) {
                             Text("取消")
                         }
@@ -232,8 +232,8 @@ fun AnimatedVisibilityScope.UpdateScreen(navigator: DestinationsNavigator) = Scr
 
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "安裝時系統會問一次「允許安裝未知應用」，允許後才能覆蓋安裝。" +
-                    "更新只能裝同一個簽名的包，換簽名必須先卸載。",
+                text = "安装时系统会问一次「允许安装未知应用」，允许后才能覆盖安装。" +
+                    "更新只能装同一个签名的包，换签名必须先卸载。",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

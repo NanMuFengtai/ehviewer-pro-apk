@@ -128,7 +128,6 @@ import androidx.navigation.compose.rememberNavController
 import com.ehviewer.core.files.isDirectory
 import com.ehviewer.core.files.toOkioPath
 import com.ehviewer.core.i18n.R
-import com.ehviewer.core.ui.component.LabeledCheckbox
 import com.ehviewer.core.ui.component.LocalSideSheetState
 import com.ehviewer.core.ui.component.MutableSideSheet
 import com.ehviewer.core.ui.icons.EhIcons
@@ -345,6 +344,23 @@ internal fun navItemsOf(site: Int, picacgSignedIn: Boolean = true) = when {
     Sites.isHtmanga(site) -> htmangaNavItems
     Sites.isPicacg(site) -> picacgNavItems(picacgSignedIn)
     else -> ehNavItems
+}
+
+/**
+ * 「上次停在哪一页」只记内容页。
+ *
+ * 设置不是内容页：一旦把设置也记进去，它就会参与 [MainActivity] 里 start 的计算，
+ * NavHost 会以「设置」为图起点重建，返回栈被压成一层——顶部返回箭头
+ * `popBackStack()` 无事可做，系统返回键直接把 Activity 收掉。
+ * 1.0.41 上「设置页返回没用、检查更新返回直接退应用」就是这么来的。
+ */
+internal fun isContentNav(direction: Direction) = direction != SettingsScreenDestination
+
+/** 取某站点记住的内容页下标；越界或存的是非内容页（老状态）一律视为没记。 */
+internal fun rememberedNavIndex(remembered: Map<Int, Int>, site: Int, items: Array<DrawerEntry>): Int? {
+    val index = remembered[site] ?: return null
+    if (index !in items.indices) return null
+    return index.takeIf { isContentNav(items[it].direction) }
 }
 
 private fun defaultDirectionOf(site: Int, launchPage: Int): Direction = when {
@@ -621,7 +637,9 @@ class MainActivity : AppCompatActivity() {
                                 drawerState = navDrawerState,
                                 modifier = Modifier.widthIn(max = (windowWidth - 56.dp).coerceAtLeast(0.dp))
                                     .onSizeChanged { minOffset = -it.width.toFloat() },
-                                windowInsets = WindowInsets.systemBars.only(WindowInsetsSides.Start),
+                                // 必须带 Top：只给 Start 时内容从屏幕最顶端排起，站点胶囊压在状态栏下面，
+                                // 那一段正好被状态栏吃掉点击——表现就是「顶格了，按都按不到」。
+                                windowInsets = WindowInsets.systemBars.only(WindowInsetsSides.Start + WindowInsetsSides.Top),
                             ) {
                                 val scrollState = rememberScrollState()
                                 val drawerAccent by animateColorAsState(
@@ -655,7 +673,7 @@ class MainActivity : AppCompatActivity() {
                                                         delay(SITE_SWITCH_ANIMATION_MS)
                                                         Settings.contentSource.value = target
                                                         val items = navItemsOf(target, PicacgRepository.signedIn())
-                                                        val index = (lastNavIndex[target] ?: 0).coerceIn(0, items.lastIndex)
+                                                        val index = (rememberedNavIndex(lastNavIndex, target, items) ?: 0).coerceIn(0, items.lastIndex)
                                                         navigator.navigate(items[index].direction)
                                                         // 给抽屉里的导航项留一点切换时间，再整块收起
                                                         delay(240)
@@ -713,7 +731,7 @@ class MainActivity : AppCompatActivity() {
                                                     },
                                                     selected = currentDestination == entry.direction,
                                                     onClick = {
-                                                        lastNavIndex[visualSite] = index
+                                                        if (isContentNav(entry.direction)) lastNavIndex[visualSite] = index
                                                         navigator.navigate(entry.direction)
                                                         closeDrawer()
                                                     },
@@ -770,9 +788,9 @@ class MainActivity : AppCompatActivity() {
                                         !hasNetwork -> DownloadsScreenDestination
                                         else -> {
                                             val items = navItemsOf(site, PicacgRepository.signedIn())
-                                            val remembered = lastNavIndex[site]
+                                            val remembered = rememberedNavIndex(lastNavIndex, site, items)
                                             if (remembered != null) {
-                                                items[remembered.coerceIn(0, items.lastIndex)].direction
+                                                items[remembered].direction
                                             } else {
                                                 defaultDirectionOf(site, launchPage)
                                             }
@@ -806,44 +824,34 @@ class MainActivity : AppCompatActivity() {
             val userState = manager.getDomainVerificationUserState(packageName) ?: return
             val hasUnverified = userState.hostToStateMap.values.any { it == DOMAIN_STATE_NONE }
             if (hasUnverified) {
-                var checked by mutableStateOf(false)
-                awaitConfirmationOrCancel(
-                    confirmText = R.string.open_settings,
-                    title = R.string.app_link_not_verified_title,
-                    onCancelButtonClick = {
-                        if (checked) Settings.appLinkVerifyTip = true
-                    },
-                ) {
-                    Column {
+                // 弹一次就记下。原来只在勾「不再显示」时才记，于是取消一次下次开应用
+                // 还得再关一遍；另外原来不管点确认还是取消都会跳系统设置，取消也跳。
+                val confirmed = runCatching {
+                    awaitConfirmationOrCancel(
+                        confirmText = R.string.open_settings,
+                        title = R.string.app_link_not_verified_title,
+                    ) {
                         Text(
                             text = stringResource(id = R.string.app_link_not_verified_message),
                             style = MaterialTheme.typography.titleMedium,
                         )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        LabeledCheckbox(
-                            modifier = Modifier.fillMaxWidth(),
-                            checked = checked,
-                            onCheckedChange = { checked = it },
-                            label = stringResource(id = R.string.dont_show_again),
-                            indication = null,
-                        )
                     }
-                }
-                if (checked) {
-                    Settings.appLinkVerifyTip = true
-                }
-                try {
-                    val intent = Intent(
-                        android.provider.Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS,
-                        "package:$packageName".toUri(),
-                    )
-                    startActivity(intent)
-                } catch (_: Throwable) {
-                    val intent = Intent(
-                        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        "package:$packageName".toUri(),
-                    )
-                    startActivity(intent)
+                }.isSuccess
+                Settings.appLinkVerifyTip = true
+                if (confirmed) {
+                    try {
+                        val intent = Intent(
+                            android.provider.Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS,
+                            "package:$packageName".toUri(),
+                        )
+                        startActivity(intent)
+                    } catch (_: Throwable) {
+                        val intent = Intent(
+                            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            "package:$packageName".toUri(),
+                        )
+                        startActivity(intent)
+                    }
                 }
             }
         }

@@ -118,7 +118,7 @@ class AboutUpdateTest {
                     }
                     clickPreference(context.getString(R.string.settings))
                     clickPreference(context.getString(R.string.settings_about))
-                    assertTrue(device.wait(Until.hasObject(By.text(context.getString(R.string.settings_about_declaration))), 10_000))
+                    assertTrue(device.wait(Until.hasObject(By.text(context.getString(R.string.settings_about_version))), 10_000))
                     if (!device.hasObject(By.text(channelTitle))) {
                         assertTrue(UiScrollable(UiSelector().scrollable(true)).scrollTextIntoView(channelTitle))
                     }

@@ -209,7 +209,7 @@ object PicacgDownloads {
      * 整本**已下到本地**的总页数（各话清单里记的页数之和）。
      *
      * 下载页卡片的「xP」用它：分话下载时单次的 `total` 只是那一话，
-     * 直接写回 `info.pages` 就会显示成「2 話 · 12P」——库里明明有 24 页。
+     * 直接写回 `info.pages` 就会显示成「2 话 · 12P」——库里明明有 24 页。
      */
     suspend fun bookPageTotal(galleryId: String): Int = withContext(Dispatchers.IO) {
         val store = store(galleryId) ?: return@withContext 0

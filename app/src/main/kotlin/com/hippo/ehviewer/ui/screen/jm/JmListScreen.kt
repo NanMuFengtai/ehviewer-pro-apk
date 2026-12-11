@@ -130,7 +130,7 @@ fun AnimatedVisibilityScope.JmListScreen(
                 ) {
                     Icon(
                         imageVector = if (JmAuth.loggedIn) Icons.Default.AccountCircle else Icons.Outlined.Login,
-                        contentDescription = if (JmAuth.loggedIn) "我的收藏" else "登入",
+                        contentDescription = if (JmAuth.loggedIn) "我的收藏" else "登录",
                     )
                 }
             }

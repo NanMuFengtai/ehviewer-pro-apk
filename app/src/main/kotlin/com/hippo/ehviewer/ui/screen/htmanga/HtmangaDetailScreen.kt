@@ -160,7 +160,7 @@ private fun HtmangaDetailContent(
                 onClick = onDownload,
                 modifier = Modifier.weight(1f),
             ) {
-                Text(text = "下載")
+                Text(text = "下载")
             }
             Button(
                 onClick = { onRead(0) },

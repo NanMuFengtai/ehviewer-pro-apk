@@ -40,7 +40,7 @@ private const val STOPPED_MESSAGE = "自动重试已暂停，点「重试」再�
  * 复用 E 站的 [PageLoader]（缓存、预取、手势），只替换取图：一话的图片直接给 URL，
  * 下载到 `cacheDir/picacg/<id>-<话>/<页号>`。
  *
- * 多话本靠 [chapters] 暴露章节表，阅读器底部/结尾的「下一話」走 [switchChapter]。
+ * 多话本靠 [chapters] 暴露章节表，阅读器底部/结尾的「下一话」走 [switchChapter]。
  * 进度按 (本子 id, 话) 写进 [PicacgHistory]。
  */
 class PicacgPageLoader(

@@ -541,7 +541,7 @@ object DownloadManager : CoroutineScope {
      * 下载目录被外部改动过（详情页删掉某一话）之后，把整本页数重算并推给界面。
      *
      * 走的是任务结束那一套：改 `info.pages` → 写库 → `notifyFlow` 通知。
-     * 卡片上的「xP」和「N 話」都跟着这次通知刷新，不再等下一次任务。
+     * 卡片上的「xP」和「N 话」都跟着这次通知刷新，不再等下一次任务。
      *
      * 只剩 0 页的情况不走这里——调用方直接 `deleteDownload(..., deleteFiles = true)`
      * 把整条记录撤掉（留一条 0P 的下载比「没下载过」更让人困惑）。
@@ -924,7 +924,7 @@ object DownloadManager : CoroutineScope {
             info.total = total
             info.archiving = false
             // 多话源分话下载时，这次任务的 total 只是那一话；卡片要按「整本已下页数」算，
-            // 否则下完第 1 话再下第 2 话，卡片还写着「2 話 · 12P」。整本页数由源自己注册
+            // 否则下完第 1 话再下第 2 话，卡片还写着「2 话 · 12P」。整本页数由源自己注册
             // （SourceDownloaders.pageTotalOf），这里不认识具体站点。
             val bookTotal = SourceDownloaders.pageTotalOf(info.site, info.gidText ?: info.gid.toString())
             val pagesAfter = maxOf(total, bookTotal)

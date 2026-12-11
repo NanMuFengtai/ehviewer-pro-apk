@@ -72,7 +72,7 @@ fun AnimatedVisibilityScope.JmFavoriteScreen(navigator: DestinationsNavigator) =
                 items = items + result.list.filter { new -> items.none { it.id == new.id } }
                 error = null
             }
-            .onFailure { error = it.message ?: "載入失敗" }
+            .onFailure { error = it.message ?: "载入失败" }
         loadedOnce = true
         loading = false
     }
@@ -102,17 +102,17 @@ fun AnimatedVisibilityScope.JmFavoriteScreen(navigator: DestinationsNavigator) =
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Text("登入後才能看收藏", style = MaterialTheme.typography.titleMedium)
+                    Text("登录后才能看收藏", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(16.dp))
                     Button(onClick = { navigator.navigate(JmLoginScreenDestination) }) {
-                        Text("去登入")
+                        Text("去登录")
                     }
                 }
                 items.isEmpty() && loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
                 }
                 items.isEmpty() && loadedOnce -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(error ?: "還沒有收藏")
+                    Text(error ?: "还没有收藏")
                 }
                 else -> LazyVerticalGrid(
                     columns = GridCells.Fixed(3),

@@ -46,7 +46,7 @@ fun AnimatedVisibilityScope.JmLoginScreen(navigator: DestinationsNavigator) = Sc
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (JmAuth.loggedIn) "禁漫帳號" else "禁漫登入") },
+                title = { Text(if (JmAuth.loggedIn) "禁漫账号" else "禁漫登录") },
                 navigationIcon = { NavigationIcon() },
             )
         },
@@ -60,8 +60,8 @@ fun AnimatedVisibilityScope.JmLoginScreen(navigator: DestinationsNavigator) = Sc
                     .padding(horizontal = 24.dp, vertical = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(text = "已登入", style = MaterialTheme.typography.titleMedium)
-                Text(text = "帳號：${currentUser.label}", style = MaterialTheme.typography.bodyLarge)
+                Text(text = "已登录", style = MaterialTheme.typography.titleMedium)
+                Text(text = "账号：${currentUser.label}", style = MaterialTheme.typography.bodyLarge)
                 Text(
                     text = "等級：${currentUser.level.ifBlank { "-" }}　J Coins：${currentUser.coin.ifBlank { "-" }}",
                     style = MaterialTheme.typography.bodyMedium,
@@ -78,7 +78,7 @@ fun AnimatedVisibilityScope.JmLoginScreen(navigator: DestinationsNavigator) = Sc
                     },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("登出")
+                    Text("退出登录")
                 }
             }
             return@Scaffold
@@ -93,14 +93,14 @@ fun AnimatedVisibilityScope.JmLoginScreen(navigator: DestinationsNavigator) = Sc
             OutlinedTextField(
                 value = username,
                 onValueChange = { username = it },
-                label = { Text("帳號 / 郵箱") },
+                label = { Text("账号 / 郵箱") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
             OutlinedTextField(
                 value = password,
                 onValueChange = { password = it },
-                label = { Text("密碼") },
+                label = { Text("密码") },
                 singleLine = true,
                 visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -113,7 +113,7 @@ fun AnimatedVisibilityScope.JmLoginScreen(navigator: DestinationsNavigator) = Sc
                 onClick = {
                     if (loading) return@Button
                     if (username.isBlank() || password.isBlank()) {
-                        error = "請填帳號和密碼"
+                        error = "请填账号和密码"
                         return@Button
                     }
                     loading = true
@@ -126,17 +126,17 @@ fun AnimatedVisibilityScope.JmLoginScreen(navigator: DestinationsNavigator) = Sc
                             }
                             .onFailure {
                                 loading = false
-                                error = it.message ?: "登入失敗"
+                                error = it.message ?: "登录失败"
                             }
                     }
                 },
                 enabled = !loading,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(if (loading) "登入中…" else "登入")
+                Text(if (loading) "登录中…" else "登录")
             }
             Text(
-                text = "用你自己的禁漫帳號登入。帳號密碼只在這台手機上提交給禁漫，登入後的 cookie 存在本地，App 不會上傳。",
+                text = "用你自己的禁漫账号登录。账号密码只在这台手機上提交给禁漫，登录后的 cookie 存在本地，App 不會上傳。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

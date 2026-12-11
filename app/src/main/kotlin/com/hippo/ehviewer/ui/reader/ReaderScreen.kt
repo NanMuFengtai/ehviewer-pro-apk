@@ -729,7 +729,7 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
                     .padding(horizontal = 16.dp, vertical = 8.dp),
             ) {
                 Text(
-                    text = "下一話 · $second",
+                    text = "下一话 · $second",
                     color = Color.White,
                     style = MaterialTheme.typography.labelLarge,
                 )
@@ -776,7 +776,7 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
                 },
             )
         }
-        // 多话本：滚/翻到两头时，左右边缘浮出「上一話 / 下一話」，点一下就换话
+        // 多话本：滚/翻到两头时，左右边缘浮出「上一话 / 下一话」，点一下就换话
         val atStart by remember(isWebtoon, pageLoader) {
             derivedStateOf {
                 if (isWebtoon) !lazyListState.canScrollBackward else pagerState.currentPage == 0
@@ -813,7 +813,7 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
             val nextTitle = pageLoader.chapters.getOrNull(nextIndex)?.title?.takeIf { it.isNotBlank() }
             AppLog.i("AUTO-NEXT", "switch chapter=${pageLoader.currentChapterIndex + 1} -> ${nextIndex + 1}")
             // 切话会重建整个阅读器（外层 key(loader)），提示先寄存，新实例来取
-            ReaderChapterHint.pending = nextTitle ?: "第 ${nextIndex + 1} 話"
+            ReaderChapterHint.pending = nextTitle ?: "第 ${nextIndex + 1} 话"
             pageLoader.saveProgress()
             pageLoader.nextChapterId()?.let(pageLoader::switchChapter)
         }
@@ -904,7 +904,7 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
         if (!appbarVisible) {
             if (pageLoader.hasPreviousChapter && atStart) {
                 ChapterSwitchHint(
-                    text = "上一話",
+                    text = "上一话",
                     modifier = Modifier.align(hintAlignment(isPrevious = true)),
                 ) {
                     pageLoader.saveProgress()
@@ -913,7 +913,7 @@ fun ReaderScreen(pageLoader: PageLoader, info: BaseGalleryInfo?) {
             }
             if (pageLoader.hasNextChapter && atEnd) {
                 ChapterSwitchHint(
-                    text = "下一話",
+                    text = "下一话",
                     modifier = Modifier.align(hintAlignment(isPrevious = false)),
                 ) {
                     pageLoader.saveProgress()
@@ -1058,7 +1058,7 @@ suspend inline fun <T> usePageLoader(args: ReaderScreenArgs, crossinline block: 
     )
 }
 
-/** 首/末页时贴在屏幕边缘的半透明「上一話 / 下一話」，点一下切话。 */
+/** 首/末页时贴在屏幕边缘的半透明「上一话 / 下一话」，点一下切话。 */
 @Composable
 private fun BoxScope.ChapterSwitchHint(
     text: String,
@@ -1081,7 +1081,7 @@ private fun BoxScope.ChapterSwitchHint(
     }
 }
 
-/** 底部「章節」按钮弹出来的章节表。 */
+/** 底部「章节」按钮弹出来的章节表。 */
 @Composable
 private fun ChapterListSheet(
     chapters: List<PageLoader.ChapterEntry>,
@@ -1090,7 +1090,7 @@ private fun ChapterListSheet(
 ) {
     Column(Modifier.fillMaxWidth()) {
         Text(
-            text = "章節（共 ${chapters.size} 話）",
+            text = "章节（共 ${chapters.size} 话）",
             style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
         )

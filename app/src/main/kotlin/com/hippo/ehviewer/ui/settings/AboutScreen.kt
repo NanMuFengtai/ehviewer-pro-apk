@@ -18,8 +18,6 @@ import androidx.compose.runtime.Stable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.fromHtml
 import androidx.compose.ui.unit.dp
 import com.ehviewer.core.files.delete
 import com.ehviewer.core.i18n.R
@@ -31,7 +29,6 @@ import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.asMutableState
 import com.hippo.ehviewer.download.downloadLocation
 import com.hippo.ehviewer.ui.Screen
-import com.hippo.ehviewer.ui.destinations.LicenseScreenDestination
 import com.hippo.ehviewer.ui.main.NavigationIcon
 import com.hippo.ehviewer.ui.openBrowser
 import com.hippo.ehviewer.ui.tools.DialogState
@@ -47,20 +44,12 @@ import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import moe.tarsin.coroutines.runSuspendCatching
-import moe.tarsin.navigate
 import moe.tarsin.snackbar
 import moe.tarsin.string
-
-private const val REPO_URL = "https://github.com/${BuildConfig.REPO_NAME}"
-private const val RELEASE_URL = "$REPO_URL/releases"
 
 @Composable
 @Stable
 private fun versionCode() = "${BuildConfig.VERSION_NAME} (${BuildConfig.COMMIT_SHA})\n" + stringResource(R.string.settings_about_commit_time, AppConfig.commitTime)
-
-@Composable
-@Stable
-private fun author() = AnnotatedString.fromHtml(stringResource(R.string.settings_about_author_summary).replace('$', '@'))
 
 @Destination<RootGraph>
 @Composable
@@ -77,25 +66,8 @@ fun AnimatedVisibilityScope.AboutScreen(navigator: DestinationsNavigator) = Scre
         },
     ) { paddingValues ->
         Column(modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection).verticalScroll(rememberScrollState()).padding(paddingValues)) {
-            Preference(
-                title = stringResource(id = R.string.settings_about_declaration),
-                summary = stringResource(id = R.string.settings_about_declaration_summary),
-            )
-            HtmlPreference(
-                title = stringResource(id = R.string.settings_about_author),
-                summary = author(),
-            )
-            UrlPreference(
-                title = stringResource(id = R.string.settings_about_latest_release),
-                url = RELEASE_URL,
-            )
-            UrlPreference(
-                title = stringResource(id = R.string.settings_about_source),
-                url = REPO_URL,
-            )
-            Preference(title = stringResource(id = R.string.license)) {
-                navigate(LicenseScreenDestination)
-            }
+            // 原作者、声明、许可证、仓库链接一律不显示：这是自家 App，
+            // 那些条目对用户没有任何可做的事，只是干扰。
             Preference(
                 title = stringResource(id = R.string.settings_about_version),
                 summary = versionCode(),

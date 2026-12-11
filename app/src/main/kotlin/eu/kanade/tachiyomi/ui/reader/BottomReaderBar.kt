@@ -88,7 +88,7 @@ fun BottomReaderBar(
         ActionButton(
             onClick = onClickChapters,
             imageVector = Icons.AutoMirrored.Outlined.List,
-            contentDescription = "章節",
+            contentDescription = "章节",
         )
     }
     ActionButton(

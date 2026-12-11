@@ -269,7 +269,7 @@ fun AnimatedVisibilityScope.LogScreen(navigator: DestinationsNavigator) = Screen
                 title = stringResource(R.string.logs_export),
                 summary = stringResource(R.string.logs_export_summary),
                 contract = ActivityResultContracts.CreateDocument("application/zip"),
-                key = "很太之家日志-${ReadableTime.getFilenamableTime()}.zip",
+                key = "HentaiWorld日志-${ReadableTime.getFilenamableTime()}.zip",
             ) { uri ->
                 if (uri != null) {
                     val ok = runCatching { exportLogs(context, uri) }.isSuccess
