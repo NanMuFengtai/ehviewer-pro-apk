@@ -58,6 +58,7 @@ fun UnifiedRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
+    progress: Float? = null,
 ) {
     Row(
         modifier = modifier
@@ -109,6 +110,14 @@ fun UnifiedRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            // 下载中的行给一条细进度，别让人只能靠「12/42」心算
+            if (progress != null) {
+                androidx.compose.material3.LinearProgressIndicator(
+                    progress = { progress.coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().height(3.dp),
+                    strokeCap = androidx.compose.ui.graphics.StrokeCap.Round,
+                )
+            }
         }
     }
 }

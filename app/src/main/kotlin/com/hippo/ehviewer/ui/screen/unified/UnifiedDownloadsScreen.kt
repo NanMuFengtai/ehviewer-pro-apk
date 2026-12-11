@@ -19,12 +19,15 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.ehviewer.core.database.model.DownloadInfo
 import com.hippo.ehviewer.Sites
 import com.hippo.ehviewer.download.UnifiedDownloadEntry
 import com.hippo.ehviewer.download.UnifiedDownloads
@@ -53,7 +56,14 @@ fun AnimatedVisibilityScope.UnifiedDownloadsScreen(navigator: DestinationsNaviga
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(selected) {
+    // 每次回到前台重读：下载是在别的页面发起的，不刷新会一直显示旧清单
+    var refreshToken by remember { mutableIntStateOf(0) }
+    LifecycleResumeEffect(Unit) {
+        refreshToken++
+        onPauseOrDispose { }
+    }
+
+    LaunchedEffect(selected, refreshToken) {
         loading = true
         error = null
         runCatching {
@@ -101,6 +111,7 @@ fun AnimatedVisibilityScope.UnifiedDownloadsScreen(navigator: DestinationsNaviga
                                 site = entry.siteIndex,
                                 title = entry.title,
                                 subtitle = downloadSubtitle(entry),
+                                progress = entry.progress.takeIf { entry.state != DownloadInfo.STATE_FINISH && entry.totalPages > 0 },
                                 coverUrl = null,
                                 onClick = {
                                     navigator.openUnifiedDetail(
