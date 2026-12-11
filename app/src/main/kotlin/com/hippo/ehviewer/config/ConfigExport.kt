@@ -40,10 +40,10 @@ object ConfigExport {
     suspend fun exportJson(): String = encode(Settings.transferValues())
 
     /** 纯函数：值表 → JSON 文本（单测直接打这个）。 */
-    internal fun encode(values: Map<String, Any>): String {
+    internal fun encode(values: Map<String, Any>, exportedAt: Long = System.currentTimeMillis()): String {
         val root = buildJsonObject {
             put("format", FORMAT_VERSION)
-            put("exportedAt", 0L)
+            put("exportedAt", exportedAt)
             put(
                 "settings",
                 buildJsonObject {
