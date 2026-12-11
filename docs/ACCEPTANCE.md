@@ -15,6 +15,20 @@
 
 ---
 
+## 出包门禁（12-11 起）
+
+出包前必跑，跑不过不出包：
+
+```bash
+bash tools/qa-smoke.sh -s <serial> --apk out/HentaiWorld-<版本>.apk
+```
+
+- 清单与判据：`docs/QA-SMOKE.md`，**10 步全绿**才算过；失败会把截图与 logcat 留在 `out/qa-smoke/<时间戳>/`
+- 判据跟着 IA 走：抽屉结构、合并页、齿轮入口一变，脚本必须同步改——不改就是**假绿**
+- 门禁别用 `connectedAndroidTest`：它会扫所有在线模拟器，会把别人的机位搞成 offline（12-11 晚发生过一次）
+
+---
+
 ## 第一批 · 新内容源
 
 | 功能 | 状态 | 谁验的 · 机位 · 证据 |
