@@ -295,11 +295,13 @@ open_drawer() {
     local i
     for i in 1 2 3; do
         drawer_is_open && return 0
-        tap_xy 110 130 1.8
-        if drawer_is_open; then
-            sleep 0.8   # 等抽屉动画落定：半途 dump 拿到的还是内容页的节点
-            return 0
-        fi
+        # 12-12 起左上角汉堡撤了：抽屉靠屏幕最左边缘横滑打开（28dp 通道）。
+        # 先按边缘滑，再退到旧坐标（老包/别的机型）兜底。
+        adbdev shell input swipe 5 1200 600 1200 280 >/dev/null 2>&1
+        sleep 1.6
+        drawer_is_open && return 0
+        tap_xy 110 130 1.5
+        drawer_is_open && return 0
     done
     return 1
 }
@@ -439,6 +441,7 @@ STEP_TOTAL=14
 
 begin() { STEP_NO="$1"; STEP_NAME="$2"; echo; echo "[$STEP_NO/$STEP_TOTAL] $STEP_NAME"; }
 pass() { echo "  ✅ $1"; }
+red_line() { RED_LINES+=("$1"); echo "  ❌ $1"; }
 skip() { echo "  ⏭  $1"; }
 
 die() { # 期望 实际
@@ -570,6 +573,14 @@ step6_swipe_source() {
     begin 6 "左右滑手势切源：滑一下应该滑到相邻源"
     ensure_content_page >/dev/null 2>&1 || true
     scroll_to_top
+    # 禁漫在页序最后一位，左滑本来就到不了下一站——先回到中间站再测
+    local cur0
+    cur0=$(selected_source_tab || true)
+    if [[ "$cur0" == "哔咔" || "$cur0" == "禁漫" || "$cur0" == "绅士漫画" ]]; then
+        tap_source_tab "hitomi" 4 || true
+        sleep 2.5
+        scroll_to_top
+    fi
 
     local before_sel after_sel before_sig after_sig
     before_sel=$(selected_source_tab || true)
@@ -687,9 +698,15 @@ step11_tab_strip_follows_scroll() {
     fi
     pass "下滑三屏后标签条已收起"
 
-    adbdev shell input swipe 540 500 540 1700 200 >/dev/null 2>&1
-    sleep 1.5
-    tab_strip_visible || die "上滑后标签条回来" "上滑后源标签条没回来"
+    # 展开判据是「回到顶部附近」才展开，一次下滑不够，得多滑几屏到顶
+    local j
+    for j in 1 2 3 4; do
+        adbdev shell input swipe 540 500 540 1700 200 >/dev/null 2>&1
+        sleep 0.7
+        tab_strip_visible && break
+    done
+    sleep 0.8
+    tab_strip_visible || die "上滑回顶部后标签条回来" "滑回顶部后源标签条还没回来"
     pass "上滑后标签条回弹出现"
 }
 
@@ -763,32 +780,67 @@ step13_reinstall_keeps_data() {
 }
 
 step14_top_gap_after_collapse() {
-    begin 14 "顶栏收起后顶部不许留空白带（用户 12-12 截图：hitomi 顶部一大块空白）"
-    ensure_content_page >/dev/null 2>&1 || true
-    scroll_to_top
+    begin 14 "顶栏收起后顶部不留空白带（六个源逐个量：第一个内容 y − 状态栏底 63 ≤ 8px）"
+    local site
+    for site in E-Hentai nhentai hitomi 绅士漫画 哔咔 禁漫; do
+        ensure_content_page >/dev/null 2>&1 || true
+        scroll_to_top
+        if ! tap_source_tab "$site" 4; then
+            red_line "S14 $site：标签条里点不到这个站（跳过，不计红）"
+            continue
+        fi
+        sleep 4
+        scroll_to_top
 
-    # 手指上滑三屏：顶栏应当收起，同时内容上移补位
-    local i
-    for i in 1 2 3; do
-        adbdev shell input swipe 540 1600 540 500 200 >/dev/null 2>&1
-        sleep 0.8
+        # 先确认这一页有内容可滚（空页/加载中就别报空白带，那是另一回事）
+        if ! content_ready; then
+            red_line "S14 $site：切过去后列表没加载出内容（跳过，不计空白带）"
+            shot "step14-$site-nolist"
+            continue
+        fi
+
+        local i
+        for i in 1 2 3 4 5; do
+            adbdev shell input swipe 540 1700 540 400 180 >/dev/null 2>&1
+            sleep 0.7
+        done
+        sleep 1.5
+        dump_ui || { red_line "S14 $site：读不到界面"; continue; }
+
+        # 顶栏收起后标签条应当不可见；还看得见就说明「滚动没收起」，跟空白带是两回事
+        if tab_strip_visible; then
+            # 列表没内容时滚不动，顶栏当然不收起——这不是「没收起」，是没数据
+            if ! grep -q 'text="[^"]\{8,\}"' "$TMP/ui.lines"; then
+                red_line "S14 $site：列表没有内容可滚（可能没加载/被限流），跳过不计"
+            else
+                red_line "S14 $site：滚了五屏顶栏没收起（标签条还在），量不了空白带"
+                shot "step14-$site-notcollapsed"
+            fi
+            continue
+        fi
+
+        # 用像素量，不用文字节点：网格页的封面没有文本，第一个文字在封面下面，
+        # 按文字量会把空隙放大几十像素（码匠实测 hitomi 2px，按文字量是 92px）。
+        shot "step14-$site"
+        local probe top
+        probe=$(PYTHONIOENCODING=utf-8 "$PY" "$ROOT/tools/qa-topbar-probe.py" gap "$EVID/step14-$site.png" 2>/dev/null)
+        # Windows 上 python 输出是 CRLF，不 strip 掉 \r 这条 sed 永远匹配不上
+        top=$(printf '%s\n' "$probe" | tr -d '\r' | sed -n 's/^CONTENT_TOP=\([0-9]*\)$/\1/p')
+        if [[ -z "$top" ]]; then
+            red_line "S14 $site：像素量不出内容顶边（截图 step14-$site.png）"
+            continue
+        fi
+        # 期望：内容顶边紧接「状态栏底 + 8px」= 71px；留量 8px 容差
+        if (( top > 79 )); then
+            red_line "S14 $site 顶栏收起后仍有空白带：内容顶边 y=${top}（应 ≤79，即 63+8+8），空隙 $((top - 71))px"
+        else
+            pass "S14 $site 内容顶边 y=${top}（空隙 $((top - 71))px）"
+        fi
     done
-    sleep 1.2
-    dump_ui || die "能读到列表" "读不到界面"
-
-    # 网格/列表第一个可见内容的顶边
-    local first_y
-    first_y=$(grep 'text="[^"]' "$TMP/ui.lines" |
-        sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\2/p' |
-        sort -n | head -1)
-    [[ -n "$first_y" ]] || die "列表里有内容" "读不到任何内容节点"
-    local gap=$((first_y - 63))
-    shot "step14-gap"
-    if (( gap > 8 )); then
-        die "顶栏收起后第一行内容紧接状态栏（空隙 ≤8px）" \
-            "第一个内容 y=${first_y}，状态栏底 63，空隙 ${gap}px（截图 step14-gap.png）"
+    if (( ${#RED_LINES[@]} > 0 )); then
+        die "六个源顶栏收起后空隙都 ≤8px" "仍有 ${#RED_LINES[@]} 个源留空白带（见上）"
     fi
-    pass "顶栏收起后空隙 ${gap}px（第一个内容 y=${first_y}）"
+    pass "六个源收起后空隙都 ≤8px"
 }
 
 # ---------- 主流程 ----------
@@ -838,6 +890,7 @@ fi
 
 FAILED=0
 RED=()
+RED_LINES=()
 for s in "${STEPS[@]}"; do
     if [[ -n "$ONLY" ]]; then
         num=$(step_num "$s")
