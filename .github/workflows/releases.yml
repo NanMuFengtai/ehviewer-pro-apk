@@ -294,7 +294,12 @@ jobs:
 
   publish-preview:
     needs: [prepare, preview-build]
-    if: needs.prepare.outputs.publish == 'true' && needs.prepare.outputs.mode == 'preview'
+    # 自动 CI 不再往 Releases 发预览包（12-12 事故）：预览包是 debug 签名，
+    # 装了之后正式包无法覆盖安装，而应用内「检查更新」会把预览版也当最新版推给用户，
+    # 结果就是用户下到一个必然装不上的包（签名不一致）。
+    # 需要预览包时手动 workflow_dispatch 勾 publish；日常自动 CI 只留 Actions 里的
+    # preview-apks 产物（不对外发布，不会被更新检查看到）。
+    if: github.event_name == 'workflow_dispatch' && inputs.publish == true && needs.prepare.outputs.mode == 'preview'
     runs-on: ubuntu-latest
     permissions:
       contents: write
