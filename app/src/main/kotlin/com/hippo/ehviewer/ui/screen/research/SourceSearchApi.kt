@@ -15,12 +15,14 @@ import com.hippo.ehviewer.nhentai.NhentaiApi
 import com.hippo.ehviewer.picacg.PicacgRepository
 import com.hippo.ehviewer.picacg.picacgErrorText
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeout
 
 /** 单源一页搜索结果。`page` 是 0 基页号，[nextUrl] 只给 E 站这种拿 URL 翻页的源用。 */
 data class SourceSearchPage(
@@ -46,6 +48,8 @@ data class SourceSearchOutcome(
     val source: ResearchSource,
     val page: SourceSearchPage? = null,
     val error: String? = null,
+    /** 这一个源是自己超时了（不是请求失败）——页面顶部要单独提示一句「某源超时，其它源照常」。 */
+    val timedOut: Boolean = false,
 ) {
     val items: List<ResearchItem> get() = page?.items.orEmpty()
 }
@@ -66,6 +70,8 @@ class SourceSearchApi internal constructor(
     private val handlers: Map<ResearchSource, SourceSearchHandler>,
     ehParallelism: Int = 3,
     private val retryDelayMs: Long = 700L,
+    /** 单源超时：一个源卡住只让它那一段空着，别的源照常出结果。 */
+    private val timeoutMs: Long = 8_000L,
 ) {
 
     private val ehLimiter = Semaphore(ehParallelism)
@@ -78,16 +84,21 @@ class SourceSearchApi internal constructor(
         nextUrl: String? = null,
     ): SourceSearchPage {
         val handler = handlers[source] ?: error("$source 没有注册搜索实现")
-        if (source != ResearchSource.EH) return handler.fetch(mapping, page, nextUrl)
+        if (source != ResearchSource.EH) {
+            return withTimeout(timeoutMs) { handler.fetch(mapping, page, nextUrl) }
+        }
         return ehLimiter.withPermit {
-            try {
-                handler.fetch(mapping, page, nextUrl)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (first: Throwable) {
-                // E 站偶发 509/连接重置，等一会儿重一次就够；再退避下去用户已经走了
-                delay(retryDelayMs)
-                handler.fetch(mapping, page, nextUrl)
+            // 超时要包住「整条 EH 链路」（含一次退避重试），否则卡在重试里仍然是无限等
+            withTimeout(timeoutMs) {
+                try {
+                    handler.fetch(mapping, page, nextUrl)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (first: Throwable) {
+                    // E 站偶发 509/连接重置，等一会儿重一次就够；再退避下去用户已经走了
+                    delay(retryDelayMs)
+                    handler.fetch(mapping, page, nextUrl)
+                }
             }
         }
     }
@@ -114,6 +125,13 @@ class SourceSearchApi internal constructor(
                 }
                 try {
                     SourceSearchOutcome(source = source, page = fetchPage(source, mapping, page = 0))
+                } catch (e: TimeoutCancellationException) {
+                    // 只让这一段失败，别把整页拖死
+                    SourceSearchOutcome(
+                        source = source,
+                        error = "${source.displayName} 超时（${timeoutMs / 1000}s），其它源照常",
+                        timedOut = true,
+                    )
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Throwable) {
@@ -267,4 +285,30 @@ private object PicacgSearchHandler : SourceSearchHandler {
             page = page,
         )
     }
+}
+
+/**
+ * 分页合并：按 `site:id` 去重、**保留首次出现的顺序**。
+ *
+ * 两个场景都会撞：分页边界上同一本既在上页末尾又在下页开头；同一个查询被触发两次，
+ * 第二页和已有的第一批重叠。页面上的 key 也是这个口径，所以这里直接用 [ResearchItem.key]。
+ */
+fun mergeSearchPage(existing: List<ResearchItem>, next: List<ResearchItem>): List<ResearchItem> {
+    if (next.isEmpty()) return existing
+    if (existing.isEmpty()) return dedupeSearchItems(next)
+    val seen = HashSet<String>(existing.size + next.size)
+    existing.forEach { seen.add(it.key) }
+    val merged = ArrayList<ResearchItem>(existing.size + next.size)
+    merged.addAll(existing)
+    next.forEach { item ->
+        if (seen.add(item.key)) merged.add(item)
+    }
+    return merged
+}
+
+/** 一页内部的去重（源站自己也可能在同一页里重复给同一本）。 */
+fun dedupeSearchItems(items: List<ResearchItem>): List<ResearchItem> {
+    if (items.size < 2) return items
+    val seen = HashSet<String>(items.size)
+    return items.filter { seen.add(it.key) }
 }

@@ -143,7 +143,8 @@ class SourceSearchApiTest {
         handlers: Map<ResearchSource, SourceSearchHandler>,
         retryDelayMs: Long = 1,
         ehParallelism: Int = 3,
-    ) = SourceSearchApi(handlers, ehParallelism = ehParallelism, retryDelayMs = retryDelayMs)
+        timeoutMs: Long = 8_000L,
+    ) = SourceSearchApi(handlers, ehParallelism = ehParallelism, retryDelayMs = retryDelayMs, timeoutMs = timeoutMs)
 
     private fun echoHandler(source: ResearchSource, id: String = "1"): SourceSearchHandler = object : SourceSearchHandler {
         override suspend fun fetch(mapping: MappedQuery, page: Int, nextUrl: String?): SourceSearchPage = SourceSearchPage(source, listOf(item(source, id)), hasMore = false)
@@ -159,4 +160,82 @@ class SourceSearchApiTest {
     )
 
     private fun mapping(): MappedQuery = MappedQuery(source = ResearchSource.EH, text = "猫")
+
+    // ---------- 超时隔离 ----------
+
+    @Test
+    fun slowSourceTimesOutWithoutBlockingOthers() = runBlocking {
+        val handlers = ResearchSource.entries.associateWith { source ->
+            if (source == ResearchSource.EH) {
+                object : SourceSearchHandler {
+                    override suspend fun fetch(mapping: MappedQuery, page: Int, nextUrl: String?): SourceSearchPage {
+                        delay(500) // 远超下面的 50ms 超时
+                        return SourceSearchPage(source, listOf(item(source, "slow")), hasMore = false)
+                    }
+                }
+            } else {
+                echoHandler(source)
+            }
+        }
+
+        val outcomes = api(handlers, timeoutMs = 50).searchAll("猫", ResearchSource.EH)
+
+        val eh = outcomes.single { it.source == ResearchSource.EH }
+        assertTrue("E 站应该被判超时", eh.timedOut)
+        assertNull("超时那条不该有结果", eh.page)
+        assertTrue("超时文案要写清楚", eh.error!!.contains("超时"))
+
+        val others = outcomes.filter { it.source != ResearchSource.EH }
+        assertTrue("一个源超时，其它源必须照常出结果", others.all { it.items.size == 1 && it.error == null })
+    }
+
+    @Test
+    fun normalSourceIsNotMarkedTimedOut() = runBlocking {
+        val outcomes = api(ResearchSource.entries.associateWith { echoHandler(it) }, timeoutMs = 2_000)
+            .searchAll("猫", ResearchSource.EH)
+
+        assertTrue("没超时的源不该带超时标记", outcomes.none { it.timedOut })
+    }
+
+    // ---------- 分页去重（按 site:id，保序） ----------
+
+    @Test
+    fun mergePageDropsOverlapBetweenPages() {
+        val eh = ResearchSource.EH
+        val page1 = listOf(item(eh, "1"), item(eh, "2"))
+        val page2 = listOf(item(eh, "2"), item(eh, "3"))
+
+        val merged = mergeSearchPage(page1, page2)
+
+        assertEquals(listOf("eh:1", "eh:2", "eh:3"), merged.map { it.key })
+    }
+
+    @Test
+    fun mergePageKeepsOrderAndDedupesInsidePage() {
+        val eh = ResearchSource.EH
+        val next = listOf(item(eh, "9"), item(eh, "8"), item(eh, "9"))
+
+        val merged = mergeSearchPage(emptyList(), next)
+
+        assertEquals(listOf("eh:9", "eh:8"), merged.map { it.key })
+    }
+
+    @Test
+    fun sameIdOnDifferentSitesIsNotDeduped() {
+        val merged = mergeSearchPage(
+            listOf(item(ResearchSource.EH, "42")),
+            listOf(item(ResearchSource.NHENTAI, "42")),
+        )
+
+        assertEquals(2, merged.size)
+        assertEquals(setOf("eh:42", "nhentai:42"), merged.map { it.key }.toSet())
+    }
+
+    @Test
+    fun dedupeInsideOnePageKeepsFirstOccurrence() {
+        val eh = ResearchSource.EH
+        val items = listOf(item(eh, "a"), item(eh, "b"), item(eh, "a"))
+
+        assertEquals(listOf("eh:a", "eh:b"), dedupeSearchItems(items).map { it.key })
+    }
 }

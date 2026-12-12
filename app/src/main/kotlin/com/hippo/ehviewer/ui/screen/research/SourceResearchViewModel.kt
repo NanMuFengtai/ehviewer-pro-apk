@@ -11,6 +11,7 @@ import com.ehviewer.core.util.withIOContext
 import com.hippo.ehviewer.util.AppLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
 
 private const val TAG = "SourceResearch"
@@ -50,6 +51,14 @@ class JmSearchState {
         internal set
     var loaded by mutableStateOf(false)
         internal set
+
+    /** 已加载到第几页（1 基）与还有没有下一页；禁漫也参与滚动到底自动翻页。 */
+    var page by mutableIntStateOf(0)
+        internal set
+    var hasMore by mutableStateOf(false)
+        internal set
+    var timedOut by mutableStateOf(false)
+        internal set
 }
 
 /** 单个源在这次搜索里的状态（列表、页码、滚动位置、映射结果）。 */
@@ -67,6 +76,10 @@ class SourceListState(val source: ResearchSource) {
     var mapping by mutableStateOf<MappedQuery?>(null)
         private set
 
+    /** 这一个源是超时失败（不是普通报错），页面顶部要汇总提示。 */
+    var timedOut by mutableStateOf(false)
+        internal set
+
     var page by mutableIntStateOf(0)
         private set
     var scrollIndex by mutableIntStateOf(0)
@@ -81,15 +94,18 @@ class SourceListState(val source: ResearchSource) {
         error = null
         loaded = false
         nextUrl = null
+        timedOut = false
     }
 
     internal fun apply(reset: Boolean, next: List<ResearchItem>, more: Boolean, url: String? = null) {
-        items = if (reset) next else items + next
+        // 分页边界/重复触发都会撞同一本：按 site:id 去重，保序，页面 key 也认这个口径
+        items = if (reset) dedupeSearchItems(next) else mergeSearchPage(items, next)
         page = if (reset) 0 else page + 1
         hasMore = more
         nextUrl = url
         loaded = true
         error = null
+        timedOut = false
     }
 
     internal fun nextPageUrl(): String? = nextUrl
@@ -124,6 +140,17 @@ class SourceResearchViewModel(
 
     fun stateOf(source: ResearchSource = current): SourceListState = states.getValue(source)
 
+    /** 有源超时了（页面顶部提示一句，不挡住其它源的结果）。 */
+    val timeoutNotice: String?
+        get() {
+            val names = ResearchSource.entries
+                .filter { stateOf(it).timedOut }
+                .map { it.displayName }
+                .toMutableList()
+            if (jm.timedOut) names.add("禁漫")
+            return names.takeIf { it.isNotEmpty() }?.joinToString("、")?.let { "$it 超时，其它源结果照常显示" }
+        }
+
     fun ensureLoaded() {
         if (stateOf(current).mapping != null) return
         load(current, reset = true)
@@ -138,20 +165,41 @@ class SourceResearchViewModel(
         loadJm()
     }
 
-    /** 禁漫只取第一页：聚合视图里它就是一段，翻页在它自己的页面里做。 */
-    fun loadJm() {
+    /** 禁漫第一页（重置）。 */
+    fun loadJm() = loadJmPage(page = 1, reset = true)
+
+    /** 禁漫翻页：滚动到底时调，和五个源互不阻塞。 */
+    fun loadMoreJm() {
+        if (jm.loading || !jm.hasMore || !jm.loaded) return
+        loadJmPage(page = jm.page + 1, reset = false)
+    }
+
+    private fun loadJmPage(page: Int, reset: Boolean) {
         if (jm.loading) return
         jm.loading = true
         jm.error = null
         jmJob?.cancel()
         jmJob = viewModelScope.launch {
             try {
-                val page = withIOContext {
-                    com.hippo.ehviewer.jm.JmApi.list(page = 1, query = query)
+                val result = withIOContext {
+                    com.hippo.ehviewer.jm.JmApi.list(page = page, query = query)
                 }
-                jm.items = page.content
+                jm.items = if (reset) {
+                    result.content.distinctBy { it.albumId }
+                } else {
+                    val seen = jm.items.mapTo(HashSet()) { it.albumId }
+                    jm.items + result.content.filter { seen.add(it.albumId) }
+                }
+                jm.page = page
+                jm.hasMore = result.content.isNotEmpty() && jm.items.size < result.total
                 jm.loaded = true
-                AppLog.i(TAG, "jm page 1 loaded ${page.content.size}")
+                jm.timedOut = false
+                AppLog.i(TAG, "jm page $page loaded ${result.content.size} total=${result.total}")
+            } catch (e: TimeoutCancellationException) {
+                jm.error = "禁漫超时（8s），其它源照常"
+                jm.timedOut = true
+                jm.loaded = true
+                AppLog.w(TAG, "jm page $page timeout")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -197,11 +245,14 @@ class SourceResearchViewModel(
         if (jm.error != null || !jm.loaded) loadJm()
     }
 
-    fun loadMore() {
-        val state = stateOf()
+    fun loadMore() = loadMore(current)
+
+    /** 聚合视图里每一段各自到底各自翻页，互不阻塞。 */
+    fun loadMore(source: ResearchSource) {
+        val state = stateOf(source)
         if (state.loading || !state.hasMore || !state.loaded) return
         if (state.mapping?.canSearch != true) return
-        load(current, reset = false)
+        load(source, reset = false)
     }
 
     private fun load(source: ResearchSource, reset: Boolean) {
@@ -225,6 +276,11 @@ class SourceResearchViewModel(
         jobs[source] = viewModelScope.launch {
             try {
                 withIOContext { fetch(source, state, reset) }
+            } catch (e: TimeoutCancellationException) {
+                // 超时只让这一段空着，别的源照常
+                state.error = "${source.displayName} 超时（8s），其它源照常"
+                state.timedOut = true
+                AppLog.w(TAG, "$source page timeout")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {

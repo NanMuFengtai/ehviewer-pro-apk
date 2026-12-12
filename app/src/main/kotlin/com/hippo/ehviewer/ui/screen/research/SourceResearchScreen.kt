@@ -78,6 +78,15 @@ import com.hippo.ehviewer.ui.screen.picacg.PicacgImage
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
+import kotlinx.coroutines.flow.distinctUntilChanged
+
+/**
+ * 每段自动翻页的上限（3 页上下）。
+ *
+ * 为什么不是无限自动翻：段是竖着堆的，第一段一直延长的话，后面的源（尤其禁漫）永远滚不到。
+ * 到上限后段尾给「继续加载」按钮，用户想往下翻自己点。
+ */
+private const val AUTO_PAGE_LIMIT = 75
 
 /**
  * 换源重搜结果页。
@@ -312,71 +321,136 @@ private fun AllSourcesGrid(
     )
     fun markOf(site: String, id: String): LocalMirrorState = LocalMirror.keyOf(site, id)?.let { marks[it] } ?: LocalMirrorState()
 
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(3),
-        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier.fillMaxSize(),
-    ) {
-        ResearchSource.entries.forEach { source ->
-            val state = vm.stateOf(source)
-            item(span = { GridItemSpan(maxLineSpan) }, key = "section-${source.name}") {
-                SourceSectionHeader(source = source, state = state, onRetry = { vm.reload(source) })
+    Column(modifier = Modifier.fillMaxSize()) {
+        // 某个源超时：只在顶部提示一句，不挡住其它源的结果（用户要的是「断一个源其它照出」）
+        vm.timeoutNotice?.let { notice ->
+            Text(
+                text = notice,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+        }
+
+        val gridState = rememberLazyGridState()
+
+        // 每一段各自到底各自翻页：按「最后可见 index 落在哪一段」算，六源互不阻塞。
+        // 段占用 = 段头 1 + 已加载条数 + 加载指示 1（有的话）。
+        LaunchedEffect(gridState, vm) {
+            snapshotFlow { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
+                .distinctUntilChanged()
+                .collect { last ->
+                    if (last < 0) return@collect
+                    var cursor = 0
+                    for (source in ResearchSource.entries) {
+                        val st = vm.stateOf(source)
+                        val span = 1 + st.items.size + if (st.loading) 1 else 0
+                        if (last < cursor + span) {
+                            // 每段自动翻页有上限（AUTO_PAGE_LIMIT 条），否则第一段会无限延长，
+                            // 后面的源永远滚不到；到上限后改成段尾的「加载更多」按钮
+                            if (st.items.size < AUTO_PAGE_LIMIT) vm.loadMore(source)
+                            return@collect
+                        }
+                        cursor += span
+                    }
+                    // 剩下的都属于禁漫那段
+                    if (vm.jm.items.size < AUTO_PAGE_LIMIT) vm.loadMoreJm()
+                }
+        }
+
+        LazyVerticalGrid(
+            state = gridState,
+            columns = GridCells.Fixed(3),
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            ResearchSource.entries.forEach { source ->
+                val state = vm.stateOf(source)
+                item(span = { GridItemSpan(maxLineSpan) }, key = "section-${source.name}") {
+                    SourceSectionHeader(source = source, state = state, onRetry = { vm.reload(source) })
+                }
+                items(state.items, key = { it.key }) { item ->
+                    ResearchCard(item, markOf(source.siteKey, item.id)) { onOpen(item) }
+                }
+                if (state.loading) {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "loading-${source.name}") {
+                        Box(Modifier.fillMaxWidth().padding(6.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp))
+                        }
+                    }
+                } else if (state.hasMore && state.items.size >= AUTO_PAGE_LIMIT) {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "more-${source.name}") {
+                        Text(
+                            text = "继续加载 ${source.displayName}（已 ${state.items.size} 条）",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(MaterialTheme.shapes.small)
+                                .clickable { vm.loadMore(source) }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                        )
+                    }
+                }
             }
-            items(state.items, key = { it.key }) { item ->
-                ResearchCard(item, markOf(source.siteKey, item.id)) { onOpen(item) }
+
+            // 禁漫单独一段：它的搜索接口和别的站不是一套（见 JmSearchState 的注释）
+            val jm = vm.jm
+            item(span = { GridItemSpan(maxLineSpan) }, key = "section-jm") {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(text = "禁漫", style = MaterialTheme.typography.titleSmall)
+                    val hint = when {
+                        jm.error != null -> "失败"
+                        jm.loading && jm.items.isEmpty() -> "搜索中…"
+                        jm.loaded && jm.items.isEmpty() -> "没找到"
+                        else -> "${jm.items.size} 条"
+                    }
+                    Text(
+                        text = hint,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (jm.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    if (jm.error != null) {
+                        Text(
+                            text = "重试",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .clip(MaterialTheme.shapes.small)
+                                .clickable { vm.loadJm() }
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                }
             }
-            if (state.loading) {
-                item(span = { GridItemSpan(maxLineSpan) }, key = "loading-${source.name}") {
+            items(jm.items, key = { "jm-${it.albumId}" }) { item ->
+                JmResearchCard(item, markOf(SiteKey.JM, item.albumId.toString())) { onOpenJm(item.albumId) }
+            }
+            if (jm.loading) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "loading-jm") {
                     Box(Modifier.fillMaxWidth().padding(6.dp), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(modifier = Modifier.size(16.dp))
                     }
                 }
-            }
-        }
-
-        // 禁漫单独一段：它的搜索接口和别的站不是一套（见 JmSearchState 的注释）
-        val jm = vm.jm
-        item(span = { GridItemSpan(maxLineSpan) }, key = "section-jm") {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(text = "禁漫", style = MaterialTheme.typography.titleSmall)
-                val hint = when {
-                    jm.error != null -> "失败"
-                    jm.loading && jm.items.isEmpty() -> "搜索中…"
-                    jm.loaded && jm.items.isEmpty() -> "没找到"
-                    else -> "${jm.items.size} 条"
-                }
-                Text(
-                    text = hint,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (jm.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.weight(1f))
-                if (jm.error != null) {
+            } else if (jm.hasMore && jm.items.size >= AUTO_PAGE_LIMIT) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "more-jm") {
                     Text(
-                        text = "重试",
+                        text = "继续加载 禁漫（已 ${jm.items.size} 条）",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier
+                            .fillMaxWidth()
                             .clip(MaterialTheme.shapes.small)
-                            .clickable { vm.loadJm() }
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                            .clickable { vm.loadMoreJm() }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
                     )
-                }
-            }
-        }
-        items(jm.items, key = { "jm-${it.albumId}" }) { item ->
-            JmResearchCard(item, markOf(SiteKey.JM, item.albumId.toString())) { onOpenJm(item.albumId) }
-        }
-        if (jm.loading) {
-            item(span = { GridItemSpan(maxLineSpan) }, key = "loading-jm") {
-                Box(Modifier.fillMaxWidth().padding(6.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp))
                 }
             }
         }
