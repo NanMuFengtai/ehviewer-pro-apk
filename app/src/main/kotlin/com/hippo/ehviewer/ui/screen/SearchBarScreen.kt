@@ -80,6 +80,8 @@ import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.client.EhTagDatabase
 import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.ui.LocalNavDrawerState
+import com.hippo.ehviewer.ui.main.LocalSourcePagerHostScroll
+import com.hippo.ehviewer.ui.main.LocalSourcePagerHostPadding
 import com.hippo.ehviewer.ui.destinations.ImageSearchScreenDestination
 import com.hippo.ehviewer.ui.theme.scrim
 import com.hippo.ehviewer.ui.tools.DialogState
@@ -134,6 +136,11 @@ fun SearchBarScreen(
 ) {
     var mSuggestionList by remember { mutableStateOf(emptyList<Suggestion>()) }
     // 顶部"收起/展开"用同一个动画量：页面只报「该不该藏」，滑动过程由这里补顺
+    val reportHostScroll = LocalSourcePagerHostScroll.current
+    LaunchedEffect(searchBarOffsetY()) {
+        reportHostScroll?.invoke(searchBarOffsetY() < 0)
+    }
+
     val headerOffset by androidx.compose.animation.core.animateIntAsState(
         targetValue = if (expanded) 0 else searchBarOffsetY(),
         animationSpec = androidx.compose.animation.core.tween(180),
@@ -226,6 +233,14 @@ fun SearchBarScreen(
             mSearchDatabase.deleteQuery(keyword)
             updateSuggestions()
         }
+    }
+
+    // 连页宿主模式：顶栏和标签条由 SourcePager 统一画一份，页面只交出内容。
+    // 这样左右滑切的只有内容，搜索条和标签条不会跟着整页滑走（用户 12-12 下午的投诉）。
+    val hostedPadding = LocalSourcePagerHostPadding.current
+    if (hostedPadding != null) {
+        content(hostedPadding)
+        return
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {

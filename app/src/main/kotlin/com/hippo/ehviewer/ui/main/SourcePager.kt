@@ -3,47 +3,59 @@ package com.hippo.ehviewer.ui.main
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.Sites
+import com.hippo.ehviewer.ui.LocalNavDrawerState
 import com.hippo.ehviewer.ui.screen.HomePageScreen
-import com.hippo.ehviewer.ui.screen.hitomi.HitomiListScreen
-import com.hippo.ehviewer.ui.screen.htmanga.HtmangaListScreen
-import com.hippo.ehviewer.ui.screen.jm.JmListScreen
-import com.hippo.ehviewer.ui.screen.nhentai.NhentaiListScreen
-import com.hippo.ehviewer.ui.screen.picacg.PicacgListScreen
 import com.hippo.ehviewer.ui.screen.hitomi.HITOMI_MODE_LATEST
 import com.hippo.ehviewer.ui.screen.hitomi.HitomiListArgs
+import com.hippo.ehviewer.ui.screen.hitomi.HitomiListScreen
 import com.hippo.ehviewer.ui.screen.htmanga.HtmangaListArgs
+import com.hippo.ehviewer.ui.screen.htmanga.HtmangaListScreen
+import com.hippo.ehviewer.ui.screen.jm.JmListScreen
 import com.hippo.ehviewer.ui.screen.nhentai.NhentaiListArgs
+import com.hippo.ehviewer.ui.screen.nhentai.NhentaiListScreen
 import com.hippo.ehviewer.ui.screen.picacg.PicacgListArgs
+import com.hippo.ehviewer.ui.screen.picacg.PicacgListScreen
+import com.hippo.ehviewer.ui.screen.research.openUnifiedSearch
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import kotlinx.coroutines.launch
 
-/** 标签条上六个源的顺序（也是 pager 的页序）。 */
+/** 标签条上六个源的顺序（也是 pager 的页序）：E → N → hitomi → 绅士 → 哔咔 → 禁漫。 */
 internal val SOURCE_PAGER_ORDER = intArrayOf(
     Sites.EH,
     Sites.NHENTAI,
     Sites.HITOMI,
     Sites.HTMANGA,
-    Sites.JM,
     Sites.PICACG,
+    Sites.JM,
 )
 
 /**
  * 连页切源的把柄：内容页里的源标签条只认这个，不再直接写 `Settings.contentSource`。
- *
- * [currentSite] 是碰得到 pager 状态的快照读，标签条据此高亮；[switchTo] 让标签点击变成
- * 一次横向滑动，而不是换掉整页。
  */
 interface SourcePagerHandle {
     val currentSite: Int
@@ -54,13 +66,23 @@ interface SourcePagerHandle {
 val LocalSourcePager = compositionLocalOf<SourcePagerHandle?> { null }
 
 /**
- * 六个内容源连成一页：左右滑切源，点标签是滑过去，不是新开一页（用户 12-12 的要求）。
+ * 宿主模式标记：非 null 时，各站列表页里的 `SearchBarScreen` 只交出内容、不再自己画顶栏。
  *
- * 每页直接把对应站的列表页整页装进去（各页自带搜索条与顶部标签条），所以切源时
- * 各页自己的滚动位置、列表数据、搜索词都留着，滑回来不重新加载。
- * 只保留当前页与相邻一页，避免六个站同时打网络。
+ * 顶栏（搜索条 + 源标签条）由连页宿主统一画一份并固定住，左右滑切只动内容
+ * （用户 12-12 下午：搜索栏不能跟着整页滑走）。
+ */
+val LocalSourcePagerHostPadding = compositionLocalOf<PaddingValues?> { null }
+
+/** 页面把「顶栏该不该收起」报给宿主；只有当前页会被组合，所以收到的一定是当前页。 */
+val LocalSourcePagerHostScroll = compositionLocalOf<((Boolean) -> Unit)?> { null }
+
+/**
+ * 六个内容源连成一页：顶栏固定，只有下面的内容左右滑。
+ *
+ * 与旧版的区别：旧版把每个站的整页（含自己的搜索条）塞进 pager，滑的时候连搜索条一起滑走。
  */
 @Composable
+context(_: com.hippo.ehviewer.ui.tools.DialogState, _: DestinationsNavigator)
 fun SourcePager(
     navigator: DestinationsNavigator,
     modifier: Modifier = Modifier,
@@ -69,6 +91,9 @@ fun SourcePager(
     val initialPage = order.indexOf(Settings.contentSource.value).coerceIn(0, order.lastIndex)
     val pagerState = rememberPagerState(initialPage = initialPage) { order.size }
     val scope = rememberCoroutineScope()
+    var headerHidden by remember { mutableStateOf(false) }
+    var lastHiddenPage by remember { mutableIntStateOf(-1) }
+
     val handle = remember(pagerState, scope) {
         object : SourcePagerHandle {
             override val currentSite: Int
@@ -82,37 +107,77 @@ fun SourcePager(
         }
     }
 
-    // 当前页记进设置：其它地方（详情页默认源、下载、上报）仍按这个值工作。
-    // MainActivity 的图起点已经固定成这一页，改设置不会重建 NavHost。
     LaunchedEffect(pagerState.currentPage) {
         val site = order[pagerState.currentPage]
         if (Settings.contentSource.value != site) Settings.contentSource.value = site
+        // 换了一页就先把顶栏放出来，别让上一页的收起状态带过来
+        if (lastHiddenPage != pagerState.currentPage) {
+            headerHidden = false
+            lastHiddenPage = pagerState.currentPage
+        }
     }
 
     CompositionLocalProvider(LocalSourcePager provides handle) {
-        HorizontalPager(
-            state = pagerState,
-            modifier = modifier.fillMaxSize(),
-            // 只保留当前页：六个整页同时组合太重（模拟器上直接 ANR）。
-            // 各页的数据在 ViewModel 里、作用域挂在 SourcePagerScreen 这个导航项上，
-            // 页面被回收不会丢数据，滑回来不重新请求。
-            beyondViewportPageCount = 0,
-        ) { page ->
-            // 各站的列表页签名都是 AnimatedVisibilityScope 的扩展，这里给一个恒可见的
-            // 作用域把它们原样装进来；不做进出场动画，切源只有 pager 自己的位移。
-            AnimatedVisibility(
-                visible = true,
-                enter = EnterTransition.None,
-                exit = ExitTransition.None,
-            ) {
-                when (order[page]) {
-                    Sites.NHENTAI -> NhentaiListScreen(navigator = navigator, args = NhentaiListArgs())
-                    Sites.HITOMI -> HitomiListScreen(navigator = navigator, args = HitomiListArgs(HITOMI_MODE_LATEST))
-                    Sites.HTMANGA -> HtmangaListScreen(navigator = navigator, args = HtmangaListArgs())
-                    Sites.JM -> JmListScreen(navigator = navigator)
-                    Sites.PICACG -> PicacgListScreen(navigator = navigator, args = PicacgListArgs())
-                    else -> HomePageScreen(navigator)
+        com.hippo.ehviewer.ui.screen.SearchBarScreen(
+            onApplySearch = { query ->
+                if (query.isNotBlank()) {
+                    navigator.openUnifiedSearch(Sites.keyOf(order[pagerState.currentPage]), query)
                 }
+            },
+            expanded = false,
+            onExpandedChange = {},
+            title = "HentaiWorld",
+            searchFieldHint = "搜索全部源",
+            searchBarOffsetY = { if (headerHidden) -600 else 0 },
+            topStrip = { SourceTabStrip() },
+        ) { padding ->
+            Box(modifier.fillMaxSize()) {
+                CompositionLocalProvider(
+                    LocalSourcePagerHostPadding provides padding,
+                    LocalSourcePagerHostScroll provides { hidden -> headerHidden = hidden },
+                ) {
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier.fillMaxSize(),
+                        beyondViewportPageCount = 0,
+                    ) { page ->
+                        AnimatedVisibility(
+                            visible = true,
+                            enter = EnterTransition.None,
+                            exit = ExitTransition.None,
+                        ) {
+                            when (order[page]) {
+                                Sites.NHENTAI -> NhentaiListScreen(navigator = navigator, args = NhentaiListArgs())
+                                Sites.HITOMI -> HitomiListScreen(navigator = navigator, args = HitomiListArgs(HITOMI_MODE_LATEST))
+                                Sites.HTMANGA -> HtmangaListScreen(navigator = navigator, args = HtmangaListArgs())
+                                Sites.JM -> JmListScreen(navigator = navigator)
+                                Sites.PICACG -> PicacgListScreen(navigator = navigator, args = PicacgListArgs())
+                                else -> HomePageScreen(navigator)
+                            }
+                        }
+                    }
+                }
+
+                // 左边缘 28dp 专门留给抽屉：pager 会把横向拖动抢走，
+                // 不单独开一条通道的话，从左边划永远是换站、抽屉滑不出来（用户 12-12 下午）。
+                val drawerState = LocalNavDrawerState.current
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .fillMaxHeight()
+                        .width(28.dp)
+                        .pointerInput(drawerState) {
+                            var dragged = 0f
+                            detectHorizontalDragGestures(
+                                onDragStart = { dragged = 0f },
+                                onDragEnd = {
+                                    if (dragged > 40f) scope.launch { drawerState.open() }
+                                    dragged = 0f
+                                },
+                                onHorizontalDrag = { _, delta -> dragged += delta },
+                            )
+                        },
+                )
             }
         }
     }
