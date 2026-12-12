@@ -10,6 +10,8 @@ import com.ehviewer.core.database.model.DownloadLabel
 import com.ehviewer.core.database.model.GalleryEntity
 import com.ehviewer.core.model.SiteKey
 import com.hippo.ehviewer.EhDB
+import com.hippo.ehviewer.search.GalleryKey
+import com.hippo.ehviewer.search.LocalMirror
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -268,6 +270,102 @@ class DatabaseHarnessTest {
             )
         }
         Log.i("DB-HARNESS", "SEED downloads=$count sites=$sites labels=$labels")
+    }
+
+    /** 六个源各灌一本本地收藏（gid 995000+i），给「全部收藏」合并页的回归用。 */
+    @Test
+    fun seedFavorites() = runBlocking<Unit> {
+        val sites = listOf(SiteKey.EH, SiteKey.NHENTAI, SiteKey.JM, SiteKey.HITOMI, SiteKey.HTMANGA, SiteKey.PICACG)
+        sites.forEachIndexed { i, site ->
+            val gid = 995_000L + i
+            val gallery = GalleryEntity(
+                gid = gid,
+                token = "fav$i",
+                title = "收藏回归 ${i + 1}·$site",
+                titleJpn = null,
+                thumbKey = null,
+                category = 1,
+                posted = null,
+                uploader = "画师$i",
+                rating = 4.0f,
+                simpleTags = listOf("标签$i"),
+                pages = 10 + i,
+                simpleLanguage = "CHINESE",
+                favoriteSlot = -2,
+                site = site,
+            )
+            EhDB.putGalleryInfo(gallery)
+            EhDB.putLocalFavorites(gallery)
+        }
+        Log.i(tag, "SEED favorites=${sites.size} sites=$sites")
+    }
+
+    /** 六个源各灌一条历史（gid 996000+i），给「历史」合并页的回归用。 */
+    @Test
+    fun seedHistory() = runBlocking<Unit> {
+        val sites = listOf(SiteKey.EH, SiteKey.NHENTAI, SiteKey.JM, SiteKey.HITOMI, SiteKey.HTMANGA, SiteKey.PICACG)
+        sites.forEachIndexed { i, site ->
+            val gid = 996_000L + i
+            val gallery = GalleryEntity(
+                gid = gid,
+                token = "his$i",
+                title = "历史回归 ${i + 1}·$site",
+                titleJpn = null,
+                thumbKey = null,
+                category = 1,
+                posted = null,
+                uploader = "画师$i",
+                rating = 3.5f,
+                simpleTags = null,
+                pages = 20 + i,
+                simpleLanguage = "CHINESE",
+                favoriteSlot = -2,
+                site = site,
+            )
+            EhDB.putHistoryInfo(gallery)
+        }
+        Log.i(tag, "SEED history=${sites.size} sites=$sites")
+    }
+
+    /** 临时排查：把 LOCAL_FAVORITES / DOWNLOADS 的真实内容和同一条 SQL 的结果都打出来。 */
+    @Test
+    fun probeLocalMirror() = runBlocking<Unit> {
+        val dbFile = appCtx.getDatabasePath("eh.db")
+        SQLiteDatabase.openDatabase(dbFile.absolutePath, null, SQLiteDatabase.OPEN_READWRITE).use { raw ->
+            raw.rawQuery("SELECT SITE, GID FROM LOCAL_FAVORITES ORDER BY SITE", null).use { c ->
+                while (c.moveToNext()) Log.i(tag, "PROBE fav ${c.getString(0)}:${c.getLong(1)}")
+            }
+            raw.rawQuery("SELECT COUNT(*) FROM DOWNLOADS", null).use { c ->
+                if (c.moveToFirst()) Log.i(tag, "PROBE downloads=${c.getInt(0)}")
+            }
+            raw.rawQuery("SELECT GID FROM LOCAL_FAVORITES WHERE SITE = 'eh' AND GID IN (995000)", null).use { c ->
+                Log.i(tag, "PROBE raw_sql rows=${c.count}")
+            }
+        }
+        Log.i(tag, "PROBE ehdb_fav=" + EhDB.localFavoriteGids(SiteKey.EH, listOf(995_000, 996_000)))
+        Log.i(tag, "PROBE ehdb_dl=" + EhDB.downloadedGids(SiteKey.EH, listOf(990_000, 990_001)))
+        val rows = EhDB.unifiedHistoryRows(50)
+        Log.i(tag, "PROBE unified_history rows=" + rows.size + " sites=" + rows.map { it.site }.distinct())
+    }
+
+    /**
+     * 真机上验 [LocalMirror] 走 Room 的那条路（hostTest 只能用 JDBC 验 SQL，验不了 `db.query` 取列）。
+     *
+     * 前置：先跑 [seedFavorites]（gid 995000..995005）与 [seedDownloads]（gid 990000..）。
+     */
+    @Test
+    fun localMirror() = runBlocking<Unit> {
+        val keys = listOf(
+            GalleryKey(SiteKey.EH, 995_000),
+            GalleryKey(SiteKey.NHENTAI, 995_001),
+            GalleryKey(SiteKey.EH, 990_000), // 只有下载、没收藏
+            GalleryKey(SiteKey.HITOMI, 990_001),
+            GalleryKey(SiteKey.EH, 123_456_789), // 库里没有
+        )
+        val result = LocalMirror.lookup(keys)
+        result.forEach { (key, state) ->
+            Log.i(tag, "MIRROR ${key.text} favorited=${state.favorited} downloaded=${state.downloaded}")
+        }
     }
 
     /** 清掉 [seedDownloads] 灌的数据（同一段 gid 区间）。 */
