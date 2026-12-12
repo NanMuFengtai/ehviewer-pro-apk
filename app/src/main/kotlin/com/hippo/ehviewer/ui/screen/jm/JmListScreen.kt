@@ -1,8 +1,5 @@
 package com.hippo.ehviewer.ui.screen.jm
 
-import androidx.compose.ui.platform.LocalDensity
-import com.ehviewer.core.model.SiteKey
-import com.hippo.ehviewer.ui.screen.research.openUnifiedSearch
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -38,8 +35,8 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,12 +47,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import com.ehviewer.core.i18n.R
+import com.ehviewer.core.model.SiteKey
 import com.hippo.ehviewer.jm.JmApi
 import com.hippo.ehviewer.jm.JmAuth
 import com.hippo.ehviewer.ui.DrawerHandle
@@ -63,6 +62,7 @@ import com.hippo.ehviewer.ui.Screen
 import com.hippo.ehviewer.ui.destinations.JmDetailScreenDestination
 import com.hippo.ehviewer.ui.main.SourceTabStrip
 import com.hippo.ehviewer.ui.screen.SearchBarScreen
+import com.hippo.ehviewer.ui.screen.research.openUnifiedSearch
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
@@ -144,8 +144,8 @@ fun AnimatedVisibilityScope.JmListScreen(
         Column(
             modifier = Modifier
                 .padding(contentPadding)
-                .fillMaxSize()
-                
+                .fillMaxSize(),
+
         ) {
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),

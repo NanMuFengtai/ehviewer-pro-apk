@@ -18,7 +18,6 @@ private const val TAG = "SourceResearch"
 /** 换源连点去抖：E 站搜索有限流，切来切去不能每次都打一发。 */
 private const val SWITCH_DEBOUNCE_MS = 500L
 
-
 /**
  * 统一后的列表卡片。三个源的数据模型差得远，这里只留 UI 真正要画的东西，
  * 外加一份 [payload]（E 的 GalleryInfo / nhentai 的 GalleryItem / hitomi 的 SourceGallery），

@@ -1,6 +1,5 @@
 package com.hippo.ehviewer.ui.screen.picacg
 
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -28,9 +27,9 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,6 +39,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -47,15 +47,15 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ehviewer.core.model.SiteKey
-import com.hippo.ehviewer.ui.screen.research.openUnifiedSearch
-import com.hippo.ehviewer.ui.destinations.SourceResearchScreenDestination
 import com.ehviewer.core.source.SourceGallery
 import com.hippo.ehviewer.ui.DrawerHandle
 import com.hippo.ehviewer.ui.Screen
 import com.hippo.ehviewer.ui.destinations.PicacgAccountScreenDestination
 import com.hippo.ehviewer.ui.destinations.PicacgDetailScreenDestination
+import com.hippo.ehviewer.ui.destinations.SourceResearchScreenDestination
 import com.hippo.ehviewer.ui.main.SourceTabStrip
 import com.hippo.ehviewer.ui.screen.SearchBarScreen
+import com.hippo.ehviewer.ui.screen.research.openUnifiedSearch
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
@@ -141,8 +141,8 @@ fun AnimatedVisibilityScope.PicacgListScreen(
         Column(
             modifier = Modifier
                 .padding(contentPadding)
-                .fillMaxSize()
-                
+                .fillMaxSize(),
+
         ) {
             if (!vm.signedIn) {
                 PicacgLoginGate(

@@ -1,6 +1,5 @@
 package com.hippo.ehviewer.ui.screen.htmanga
 
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -35,8 +34,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,12 +45,11 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ehviewer.core.model.SiteKey
-import com.hippo.ehviewer.ui.screen.research.openUnifiedSearch
-import com.hippo.ehviewer.ui.destinations.SourceResearchScreenDestination
 import com.ehviewer.core.source.SourceGallery
 import com.ehviewer.core.source.htmanga.HtmangaEndpoints
 import com.hippo.ehviewer.Settings
@@ -59,8 +57,10 @@ import com.hippo.ehviewer.htmanga.HtmangaRepository
 import com.hippo.ehviewer.ui.DrawerHandle
 import com.hippo.ehviewer.ui.Screen
 import com.hippo.ehviewer.ui.destinations.HtmangaDetailScreenDestination
+import com.hippo.ehviewer.ui.destinations.SourceResearchScreenDestination
 import com.hippo.ehviewer.ui.main.SourceTabStrip
 import com.hippo.ehviewer.ui.screen.SearchBarScreen
+import com.hippo.ehviewer.ui.screen.research.openUnifiedSearch
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
@@ -144,8 +144,8 @@ fun AnimatedVisibilityScope.HtmangaListScreen(
         Column(
             modifier = Modifier
                 .padding(contentPadding)
-                .fillMaxSize()
-                
+                .fillMaxSize(),
+
         ) {
             if (vm.appliedQuery.isBlank()) {
                 LazyRow(
