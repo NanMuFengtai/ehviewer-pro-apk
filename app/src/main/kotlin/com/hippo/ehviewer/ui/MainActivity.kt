@@ -67,17 +67,13 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FormatListNumbered
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Whatshot
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DrawerDefaults
 import androidx.compose.material3.DrawerState
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
@@ -433,7 +429,6 @@ class MainActivity : AppCompatActivity() {
             val navDrawerState = rememberDrawerState(DrawerValue.Closed)
             // 各站自己的二级页面（订阅/热门/榜单/标签/分类/站内收藏）收进「更多」，
             // 抽屉本身固定成不随源变化的一列，切站不用重新认位置。
-            var showMoreEntries by remember { mutableStateOf(false) }
             val sideSheetState = rememberDrawerState2(DrawerValue.Closed)
             val snackbarState = remember { SnackbarHostState() }
             val scope = rememberCoroutineScope()
@@ -737,53 +732,6 @@ class MainActivity : AppCompatActivity() {
                                                         style = MaterialTheme.typography.labelSmall,
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     )
-                                                }
-                                            },
-                                        )
-                                        NavigationDrawerItem(
-                                            label = { Text(text = stringResource(id = R.string.more)) },
-                                            selected = false,
-                                            onClick = { showMoreEntries = true },
-                                            modifier = Modifier.padding(horizontal = 12.dp),
-                                            icon = { Icon(Icons.Default.MoreHoriz, contentDescription = null) },
-                                        )
-                                    }
-                                    if (showMoreEntries) {
-                                        // 各站二级入口汇总：一张固定的清单，不随当前源变。
-                                        AlertDialog(
-                                            onDismissRequest = { showMoreEntries = false },
-                                            confirmButton = {
-                                                TextButton(onClick = { showMoreEntries = false }) {
-                                                    Text(text = stringResource(id = R.string.done_close))
-                                                }
-                                            },
-                                            text = {
-                                                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                                                    Sites.all.forEach { site ->
-                                                        // 只有「主页」没有二级页的站（绅士漫画）整组不出现，别留一个空标题
-                                                        val entries = navItemsOf(site, PicacgRepository.signedIn()).drop(1)
-                                                        if (entries.isEmpty()) return@forEach
-                                                        Text(
-                                                            text = sourceLabelOf(site),
-                                                            style = MaterialTheme.typography.labelLarge,
-                                                            color = MaterialTheme.colorScheme.primary,
-                                                            modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
-                                                        )
-                                                        // 每站的「首页/主页」就是顶部标签条切过去的那一页，这里不再列一遍
-                                                        // （用户 12-12：很多东西本来就是主页，分开摆没意义）
-                                                        entries.forEach { entry ->
-                                                            ListItem(
-                                                                headlineContent = { Text(text = stringResource(id = entry.label)) },
-                                                                leadingContent = { Icon(imageVector = entry.icon, contentDescription = null) },
-                                                                modifier = Modifier.clickable {
-                                                                    showMoreEntries = false
-                                                                    closeDrawer()
-                                                                    navigator.navigate(entry.direction)
-                                                                },
-                                                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                                                            )
-                                                        }
-                                                    }
                                                 }
                                             },
                                         )

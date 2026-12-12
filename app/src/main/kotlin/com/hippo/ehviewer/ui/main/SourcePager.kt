@@ -8,15 +8,25 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -31,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -139,7 +150,14 @@ fun SourcePager(
             // 左上角不再放汉堡：用户 12-12 下午明确说「别放左上角」，抽屉改走左边缘
             showMenuButton = false,
             searchBarOffsetY = { if (headerHidden) -600 else 0 },
-            topStrip = { SourceTabStrip() },
+            // 顶栏两行：源标签条 + 当前源自己的二级页（订阅/热门/排行/收藏…）。
+            // 二级页原来是抽屉里的「更多」弹窗，得先选源再选页；现在跟着当前页走。
+            topStrip = {
+                Column {
+                    SourceTabStrip()
+                    SourceSubTabStrip(site = order[pagerState.currentPage], navigator = navigator)
+                }
+            },
         ) { padding ->
             Box(modifier.fillMaxSize()) {
                 CompositionLocalProvider(
@@ -170,20 +188,34 @@ fun SourcePager(
 
                 val drawerState = LocalNavDrawerState.current
 
-                // 左边缘的把手：点一下也能开抽屉（不是所有人都知道从左边缘划）。
-                // 只是 4dp 宽的小条，贴在屏幕最左侧中间，不占内容位置。
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .padding(start = 2.dp)
-                        .width(4.dp)
-                        .height(44.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f))
-                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
-                            scope.launch { drawerState.open() }
-                        },
-                )
+                // 左下角圆按钮：明确、好点、不占左上角（用户 12-12：入口别放左上角）。
+                // 放左边而不是右边：E 站列表页右下角有一组自己的 FabLayout（随机/刷新/跳页/末页），
+                // 两个叠在一起既点不准也难看；左边还正好是抽屉出来的那一侧。
+                // 抽屉开着的时候自己消失，别压在抽屉上。左边缘横滑那条通道还留着，两种开法并存。
+                if (!drawerState.isOpen) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
+                            .padding(start = 16.dp, bottom = 16.dp)
+                            .size(44.dp)
+                            // 浮在列表上，给一点阴影，别让它看起来像贴在卡片上的色块
+                            .shadow(6.dp, CircleShape)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primaryContainer)
+                            .clickable {
+                                scope.launch { drawerState.open() }
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Menu,
+                            contentDescription = "打开导航菜单",
+                            modifier = Modifier.size(22.dp),
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                    }
+                }
 
                 // 左边缘 28dp 专门留给抽屉：pager 会把横向拖动抢走，
                 // 不单独开一条通道的话，从左边划永远是换站、抽屉滑不出来（用户 12-12 下午）。
