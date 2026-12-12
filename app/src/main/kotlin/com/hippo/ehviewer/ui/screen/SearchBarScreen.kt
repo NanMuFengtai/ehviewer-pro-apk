@@ -132,6 +132,12 @@ fun SearchBarScreen(
     content: @Composable (PaddingValues) -> Unit,
 ) {
     var mSuggestionList by remember { mutableStateOf(emptyList<Suggestion>()) }
+    // 顶部"收起/展开"用同一个动画量：页面只报「该不该藏」，滑动过程由这里补顺
+    val headerOffset by androidx.compose.animation.core.animateIntAsState(
+        targetValue = if (expanded) 0 else searchBarOffsetY(),
+        animationSpec = androidx.compose.animation.core.tween(180),
+        label = "headerOffset",
+    )
     val mSearchDatabase = searchDatabase.searchDao()
     val scope = rememberCoroutineScope { Dispatchers.IO }
     val context = LocalContext.current
@@ -239,7 +245,7 @@ fun SearchBarScreen(
                         // 顶栏自己没底色时，滚动中卡片会从标签条和它上方的缝里透出来（10:41 截图）。
                         Column(
                             modifier = Modifier
-                                .offset { IntOffset(0, searchBarOffsetY()) }
+                                .offset { IntOffset(0, headerOffset) }
                                 .fillMaxWidth()
                                 .background(MaterialTheme.colorScheme.background)
                                 .padding(top = 6.dp, bottom = 6.dp),
@@ -270,7 +276,7 @@ fun SearchBarScreen(
         Box(Modifier.size(1.dp).focusable())
         val activeState = rememberCompositionActiveState()
         SearchBar(
-            modifier = Modifier.align(Alignment.TopCenter).thenIf(!expanded) { offset { IntOffset(0, searchBarOffsetY()) } }
+            modifier = Modifier.align(Alignment.TopCenter).thenIf(!expanded) { offset { IntOffset(0, headerOffset) } }
                 .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal)),
             inputField = {
                 InputField(

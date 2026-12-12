@@ -1,8 +1,6 @@
 package com.hippo.ehviewer.ui.screen.nhentai
 
 import androidx.compose.ui.platform.LocalDensity
-import com.hippo.ehviewer.ui.main.rememberSearchBarScrollHide
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.background
@@ -52,6 +50,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -123,7 +122,22 @@ fun AnimatedVisibilityScope.NhentaiListScreen(
 
     LaunchedEffect(Unit) { NhentaiHistory.load() }
 
-    val searchBarScrollHide = rememberSearchBarScrollHide()
+    // 顶部收不收按「滚动方向」判：往下滑藏、往上一滑就出来。
+    // 用嵌套滚动事件在禁漫页收不到上滑，改看列表位置的变化方向，哪一页都灵。
+    var headerHidden by remember { mutableStateOf(false) }
+    LaunchedEffect(gridState) {
+        var lastPos = 0
+        snapshotFlow { gridState.firstVisibleItemIndex * 100_000 + gridState.firstVisibleItemScrollOffset }
+            .collect { pos ->
+                if (pos > lastPos + 8) headerHidden = true
+                else if (pos < lastPos - 8) headerHidden = false
+                lastPos = pos
+            }
+    }
+    // 下拉刷新的转圈只由「用户真拉过」驱动：绑 vm.loading 会在这家伙卡住时一直转，
+    // PullToRefreshBox 会因此吞掉所有竖向手势（连上滑都不响应）。
+    var pullRefreshing by remember { mutableStateOf(false) }
+    LaunchedEffect(vm.loading) { if (!vm.loading) pullRefreshing = false }
 
     DrawerHandle(!searchBarExpanded)
 
@@ -182,9 +196,12 @@ fun AnimatedVisibilityScope.NhentaiListScreen(
         title = title,
         searchFieldHint = stringResource(R.string.nhentai_search_hint),
         searchFieldState = searchFieldState,
-        searchBarOffsetY = { searchBarScrollHide.offsetY },
-        onRefresh = { vm.reload() },
-        isRefreshing = vm.loading && vm.items.isNotEmpty(),
+        searchBarOffsetY = { if (headerHidden) -600 else 0 },
+        onRefresh = {
+            pullRefreshing = true
+            vm.reload()
+        },
+        isRefreshing = pullRefreshing,
         topStrip = { SourceTabStrip() },
         // 折叠态一个按钮都不留（用户 12-12 的要求）；刷新和日期筛选放进展开态。
         trailingIcon = {},
@@ -226,10 +243,12 @@ fun AnimatedVisibilityScope.NhentaiListScreen(
             }
         },
     ) { contentPadding ->
-        searchBarScrollHide.updateTopPadding(
-            with(LocalDensity.current) { contentPadding.calculateTopPadding().roundToPx() },
-        )
-        Box(modifier = Modifier.padding(contentPadding).fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .padding(contentPadding)
+                .fillMaxSize()
+                
+        ) {
             val error = vm.error
             if (args.mode == NhentaiApi.MODE_FAVORITES && !NhentaiSession.isSignedIn) {
                 Centered {
@@ -288,7 +307,7 @@ fun AnimatedVisibilityScope.NhentaiListScreen(
                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.fillMaxSize().nestedScroll(searchBarScrollHide.connection),
+                            modifier = Modifier.fillMaxSize(),
                         ) {
                             items(vm.items, key = { it.id }) { item ->
                                 NhentaiCard(

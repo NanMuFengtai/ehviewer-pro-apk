@@ -36,6 +36,23 @@ data class ResearchItem(
     val key: String get() = "${source.siteKey}:$id"
 }
 
+/**
+ * 禁漫（jm）在「全部源」结果里的那一段。
+ *
+ * 不走 [ResearchSource]：那个枚举在 core/common，加一项会牵动 iOS 侧的穷尽 when，
+ * 而 iOS 12-10 起停工。所以禁漫单独一个状态，照样并发、照样按段显示。
+ */
+class JmSearchState {
+    var items by mutableStateOf<List<com.hippo.ehviewer.jm.JmApi.AlbumItem>>(emptyList())
+        internal set
+    var loading by mutableStateOf(false)
+        internal set
+    var error by mutableStateOf<String?>(null)
+        internal set
+    var loaded by mutableStateOf(false)
+        internal set
+}
+
 /** 单个源在这次搜索里的状态（列表、页码、滚动位置、映射结果）。 */
 class SourceListState(val source: ResearchSource) {
     var items by mutableStateOf<List<ResearchItem>>(emptyList())
@@ -100,6 +117,10 @@ class SourceResearchViewModel(
     var showAll by mutableStateOf(false)
         private set
     private val jobs = mutableMapOf<ResearchSource, Job>()
+
+    /** 禁漫那一段（见 [JmSearchState]）。 */
+    val jm = JmSearchState()
+    private var jmJob: Job? = null
     private var lastSwitchAt = 0L
 
     fun stateOf(source: ResearchSource = current): SourceListState = states.getValue(source)
@@ -114,6 +135,33 @@ class SourceResearchViewModel(
         showAll = true
         ResearchSource.entries.forEach { source ->
             if (stateOf(source).mapping == null) load(source, reset = true)
+        }
+        loadJm()
+    }
+
+    /** 禁漫只取第一页：聚合视图里它就是一段，翻页在它自己的页面里做。 */
+    fun loadJm() {
+        if (jm.loading) return
+        jm.loading = true
+        jm.error = null
+        jmJob?.cancel()
+        jmJob = viewModelScope.launch {
+            try {
+                val page = withIOContext {
+                    com.hippo.ehviewer.jm.JmApi.list(page = 1, query = query)
+                }
+                jm.items = page.content
+                jm.loaded = true
+                AppLog.i(TAG, "jm page 1 loaded ${page.content.size}")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                jm.error = e.message?.takeIf { it.isNotBlank() } ?: "禁漫搜索失败"
+                jm.loaded = true
+                AppLog.w(TAG, "jm fetch failed", e)
+            } finally {
+                jm.loading = false
+            }
         }
     }
 
@@ -147,6 +195,7 @@ class SourceResearchViewModel(
             val st = stateOf(source)
             if (st.error != null || !st.loaded) load(source, reset = true)
         }
+        if (jm.error != null || !jm.loaded) loadJm()
     }
 
     fun loadMore() {

@@ -51,6 +51,8 @@ import com.hippo.ehviewer.nhentai.NhentaiApi
 import com.hippo.ehviewer.nhentai.NhentaiCdn
 import com.hippo.ehviewer.ui.DrawerHandle
 import com.hippo.ehviewer.ui.Screen
+import com.hippo.ehviewer.ui.screen.jm.JmDetailArgs
+import com.hippo.ehviewer.ui.destinations.JmDetailScreenDestination
 import com.hippo.ehviewer.ui.destinations.HitomiDetailScreenDestination
 import com.hippo.ehviewer.ui.destinations.HtmangaDetailScreenDestination
 import com.hippo.ehviewer.ui.destinations.NhentaiDetailScreenDestination
@@ -143,7 +145,11 @@ fun AnimatedVisibilityScope.SourceResearchScreen(
             )
 
             if (vm.showAll) {
-                AllSourcesGrid(vm = vm, onOpen = { open(navigator, it) })
+                AllSourcesGrid(
+                    vm = vm,
+                    onOpen = { open(navigator, it) },
+                    onOpenJm = { id -> navigator.navigate(JmDetailScreenDestination(JmDetailArgs(id))) },
+                )
                 return@Column
             }
 
@@ -269,7 +275,11 @@ private fun SourceResearchChips(
  * 段头是整行（GridItemSpan(maxLineSpan)），卡片仍旧三列，key 用 "site:id" 保证两站同 id 不串。
  */
 @Composable
-private fun AllSourcesGrid(vm: SourceResearchViewModel, onOpen: (ResearchItem) -> Unit) {
+private fun AllSourcesGrid(
+    vm: SourceResearchViewModel,
+    onOpen: (ResearchItem) -> Unit,
+    onOpenJm: (Long) -> Unit,
+) {
     LazyVerticalGrid(
         columns = GridCells.Fixed(3),
         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
@@ -293,6 +303,86 @@ private fun AllSourcesGrid(vm: SourceResearchViewModel, onOpen: (ResearchItem) -
                 }
             }
         }
+
+        // 禁漫单独一段：它的搜索接口和别的站不是一套（见 JmSearchState 的注释）
+        val jm = vm.jm
+        item(span = { GridItemSpan(maxLineSpan) }, key = "section-jm") {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(text = "禁漫", style = MaterialTheme.typography.titleSmall)
+                val hint = when {
+                    jm.error != null -> "失败"
+                    jm.loading && jm.items.isEmpty() -> "搜索中…"
+                    jm.loaded && jm.items.isEmpty() -> "没找到"
+                    else -> "${jm.items.size} 条"
+                }
+                Text(
+                    text = hint,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (jm.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.weight(1f))
+                if (jm.error != null) {
+                    Text(
+                        text = "重试",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .clip(MaterialTheme.shapes.small)
+                            .clickable { vm.loadJm() }
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+            }
+        }
+        items(jm.items, key = { "jm-${it.albumId}" }) { item ->
+            JmResearchCard(item) { onOpenJm(item.albumId) }
+        }
+        if (jm.loading) {
+            item(span = { GridItemSpan(maxLineSpan) }, key = "loading-jm") {
+                Box(Modifier.fillMaxWidth().padding(6.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp))
+                }
+            }
+        }
+    }
+}
+
+/** 禁漫在聚合结果里的卡片：封面走禁漫自己的候选域名，跟它列表页一致。 */
+@Composable
+private fun JmResearchCard(item: com.hippo.ehviewer.jm.JmApi.AlbumItem, onClick: () -> Unit) {
+    Column(modifier = Modifier.clip(MaterialTheme.shapes.medium).clickable(onClick = onClick)) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(0.72f)
+                .clip(MaterialTheme.shapes.medium)
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+        ) {
+            AsyncImage(
+                model = com.hippo.ehviewer.jm.JmApi.coverCandidates(item.albumId).first(),
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = item.name,
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = item.author.ifBlank { item.category.title },
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
