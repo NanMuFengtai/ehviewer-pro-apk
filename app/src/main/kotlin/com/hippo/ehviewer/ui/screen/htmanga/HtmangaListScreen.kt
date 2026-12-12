@@ -1,5 +1,8 @@
 package com.hippo.ehviewer.ui.screen.htmanga
 
+import androidx.compose.ui.platform.LocalDensity
+import com.hippo.ehviewer.ui.main.rememberSearchBarScrollHide
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -75,6 +78,8 @@ fun AnimatedVisibilityScope.HtmangaListScreen(
     var searchBarExpanded by rememberSaveable { mutableStateOf(false) }
     var domainDialog by remember { mutableStateOf(false) }
 
+    val searchBarScrollHide = rememberSearchBarScrollHide()
+
     DrawerHandle(!searchBarExpanded)
 
     LaunchedEffect(Unit) { vm.ensureLoaded() }
@@ -109,6 +114,7 @@ fun AnimatedVisibilityScope.HtmangaListScreen(
         },
         searchFieldHint = "搜标题关键词，如 汉化",
         searchFieldState = searchFieldState,
+        searchBarOffsetY = { searchBarScrollHide.offsetY },
         topStrip = { SourceTabStrip() },
         // 折叠态不留按钮；刷新和域名设置挪到展开态。
         trailingIcon = {},
@@ -121,6 +127,9 @@ fun AnimatedVisibilityScope.HtmangaListScreen(
             }
         },
     ) { contentPadding ->
+        searchBarScrollHide.updateTopPadding(
+            with(LocalDensity.current) { contentPadding.calculateTopPadding().roundToPx() },
+        )
         Column(modifier = Modifier.padding(contentPadding).fillMaxSize()) {
             if (vm.appliedQuery.isBlank()) {
                 LazyRow(
@@ -164,7 +173,7 @@ fun AnimatedVisibilityScope.HtmangaListScreen(
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().nestedScroll(searchBarScrollHide.connection),
                 ) {
                     items(vm.items, key = { it.id }) { item ->
                         HtmangaCard(item) {

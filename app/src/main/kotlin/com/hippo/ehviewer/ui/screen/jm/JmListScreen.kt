@@ -1,5 +1,8 @@
 package com.hippo.ehviewer.ui.screen.jm
 
+import androidx.compose.ui.platform.LocalDensity
+import com.hippo.ehviewer.ui.main.rememberSearchBarScrollHide
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -75,6 +78,8 @@ fun AnimatedVisibilityScope.JmListScreen(
     var searchBarExpanded by rememberSaveable { mutableStateOf(false) }
     var orderMenuOpen by remember { mutableStateOf(false) }
 
+    val searchBarScrollHide = rememberSearchBarScrollHide()
+
     DrawerHandle(!searchBarExpanded)
     // 从详情页点作者 / 标签进来时带着关键词，直接出搜索结果
     LaunchedEffect(query) {
@@ -109,6 +114,7 @@ fun AnimatedVisibilityScope.JmListScreen(
         title = stringResource(R.string.jm_site),
         searchFieldHint = stringResource(R.string.jm_search_hint),
         searchFieldState = searchFieldState,
+        searchBarOffsetY = { searchBarScrollHide.offsetY },
         topStrip = { SourceTabStrip() },
         // 折叠态不留按钮；刷新挪到展开态。
         trailingIcon = {},
@@ -118,6 +124,9 @@ fun AnimatedVisibilityScope.JmListScreen(
             }
         },
     ) { contentPadding ->
+        searchBarScrollHide.updateTopPadding(
+            with(LocalDensity.current) { contentPadding.calculateTopPadding().roundToPx() },
+        )
         Column(modifier = Modifier.padding(contentPadding).fillMaxSize()) {
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
@@ -199,7 +208,7 @@ fun AnimatedVisibilityScope.JmListScreen(
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().nestedScroll(searchBarScrollHide.connection),
                 ) {
                     items(vm.items, key = { it.id }) { item ->
                         JmCard(item) {

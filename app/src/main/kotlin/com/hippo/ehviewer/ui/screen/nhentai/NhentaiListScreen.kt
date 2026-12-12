@@ -1,5 +1,8 @@
 package com.hippo.ehviewer.ui.screen.nhentai
 
+import androidx.compose.ui.platform.LocalDensity
+import com.hippo.ehviewer.ui.main.rememberSearchBarScrollHide
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.background
@@ -120,6 +123,8 @@ fun AnimatedVisibilityScope.NhentaiListScreen(
 
     LaunchedEffect(Unit) { NhentaiHistory.load() }
 
+    val searchBarScrollHide = rememberSearchBarScrollHide()
+
     DrawerHandle(!searchBarExpanded)
 
     if (showDateFilter) {
@@ -177,6 +182,7 @@ fun AnimatedVisibilityScope.NhentaiListScreen(
         title = title,
         searchFieldHint = stringResource(R.string.nhentai_search_hint),
         searchFieldState = searchFieldState,
+        searchBarOffsetY = { searchBarScrollHide.offsetY },
         topStrip = { SourceTabStrip() },
         // 折叠态一个按钮都不留（用户 12-12 的要求）；刷新和日期筛选放进展开态。
         trailingIcon = {},
@@ -218,6 +224,9 @@ fun AnimatedVisibilityScope.NhentaiListScreen(
             }
         },
     ) { contentPadding ->
+        searchBarScrollHide.updateTopPadding(
+            with(LocalDensity.current) { contentPadding.calculateTopPadding().roundToPx() },
+        )
         Box(modifier = Modifier.padding(contentPadding).fillMaxSize()) {
             val error = vm.error
             if (args.mode == NhentaiApi.MODE_FAVORITES && !NhentaiSession.isSignedIn) {
@@ -277,7 +286,7 @@ fun AnimatedVisibilityScope.NhentaiListScreen(
                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier.fillMaxSize().nestedScroll(searchBarScrollHide.connection),
                         ) {
                             items(vm.items, key = { it.id }) { item ->
                                 NhentaiCard(

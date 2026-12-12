@@ -1,5 +1,8 @@
 package com.hippo.ehviewer.ui.screen.picacg
 
+import androidx.compose.ui.platform.LocalDensity
+import com.hippo.ehviewer.ui.main.rememberSearchBarScrollHide
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -77,6 +80,8 @@ fun AnimatedVisibilityScope.PicacgListScreen(
     val searchFieldState = rememberTextFieldState(args.initialQuery)
     var searchBarExpanded by rememberSaveable { mutableStateOf(false) }
 
+    val searchBarScrollHide = rememberSearchBarScrollHide()
+
     DrawerHandle(!searchBarExpanded)
 
     LaunchedEffect(Unit) { vm.ensureLoaded() }
@@ -116,8 +121,12 @@ fun AnimatedVisibilityScope.PicacgListScreen(
         },
         searchFieldHint = "搜标题或标签",
         searchFieldState = searchFieldState,
+        searchBarOffsetY = { searchBarScrollHide.offsetY },
         topStrip = { SourceTabStrip() },
     ) { contentPadding ->
+        searchBarScrollHide.updateTopPadding(
+            with(LocalDensity.current) { contentPadding.calculateTopPadding().roundToPx() },
+        )
         Column(modifier = Modifier.padding(contentPadding).fillMaxSize()) {
             if (!vm.signedIn) {
                 PicacgLoginGate(
@@ -195,7 +204,7 @@ fun AnimatedVisibilityScope.PicacgListScreen(
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().nestedScroll(searchBarScrollHide.connection),
                 ) {
                     items(vm.items, key = { it.id }) { item ->
                         PicacgCard(item) {
