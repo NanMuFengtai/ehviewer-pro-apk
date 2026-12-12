@@ -47,14 +47,15 @@ import com.hippo.ehviewer.collectAsState
  */
 @Composable
 fun SourceTabStrip(
-    onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    onSelect: ((Int) -> Unit)? = null,
     current: Int? = null,
     sourceKeys: IntArray = Sites.all,
 ) {
-    // 不传就跟着全局源走：切完源 NavHost 重建，各页不需要自己再读一次设置
+    // 连页模式下以 pager 当前页为准；没有 pager（非连页的页面）才退回设置里的源
+    val pager = LocalSourcePager.current
     val site by Settings.contentSource.collectAsState()
-    val active = current ?: site
+    val active = current ?: pager?.currentSite ?: site
     val listState = rememberLazyListState()
     val index = sourceKeys.indexOf(active).coerceAtLeast(0)
     LaunchedEffect(active) {
@@ -74,7 +75,16 @@ fun SourceTabStrip(
                 label = sourceLabelOf(key),
                 accent = SiteAccent.of(key),
                 selected = key == active,
-                onClick = { if (key != active) onSelect(key) },
+                onClick = {
+                    if (key != active) {
+                        // 有 pager 就滑过去；没有才退回写设置换源
+                        when {
+                            pager != null -> pager.switchTo(key)
+                            onSelect != null -> onSelect(key)
+                            else -> switchContentSource(key)
+                        }
+                    }
+                },
             )
         }
     }

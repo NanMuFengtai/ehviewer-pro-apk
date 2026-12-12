@@ -59,10 +59,10 @@ import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.hitomi.HitomiRepository
 import com.hippo.ehviewer.ui.DrawerHandle
 import com.hippo.ehviewer.ui.Screen
+import com.hippo.ehviewer.ui.screen.research.openUnifiedSearch
 import com.hippo.ehviewer.ui.destinations.HitomiDetailScreenDestination
 import com.hippo.ehviewer.ui.destinations.SourceResearchScreenDestination
 import com.hippo.ehviewer.ui.main.SourceTabStrip
-import com.hippo.ehviewer.ui.main.switchContentSource
 import com.hippo.ehviewer.ui.screen.SearchBarScreen
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
@@ -104,8 +104,7 @@ fun AnimatedVisibilityScope.HitomiListScreen(
             if (id.length in 5..10 && id.all { it.isDigit() }) {
                 navigator.navigate(HitomiDetailScreenDestination(HitomiDetailArgs(id)))
             } else {
-                searchFieldState.edit { replace(0, length, text) }
-                vm.search(text)
+                navigator.openUnifiedSearch(SiteKey.HITOMI, text)
             }
         },
         expanded = searchBarExpanded,
@@ -118,33 +117,15 @@ fun AnimatedVisibilityScope.HitomiListScreen(
         },
         searchFieldHint = "搜标签，如 female:big breasts",
         searchFieldState = searchFieldState,
-        topStrip = { SourceTabStrip(onSelect = ::switchContentSource) },
-        trailingIcon = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                // 搜索态才有换源重搜：把同一个词拿到 E / N 再搜一遍
-                if (vm.appliedQuery.isNotBlank()) {
-                    IconButton(
-                        onClick = {
-                            navigator.navigate(
-                                SourceResearchScreenDestination(
-                                    source = SiteKey.HITOMI,
-                                    query = vm.appliedQuery,
-                                ),
-                            )
-                        },
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.SwapHoriz,
-                            contentDescription = stringResource(R.string.search_all_sources),
-                        )
-                    }
-                }
-                IconButton(onClick = { vm.reload() }) {
-                    Icon(imageVector = Icons.Default.Refresh, contentDescription = "刷新")
-                }
-                IconButton(onClick = { domainDialog = true }) {
-                    Icon(imageVector = Icons.Default.Settings, contentDescription = "hitomi 域名")
-                }
+        topStrip = { SourceTabStrip() },
+        // 折叠态不留按钮；刷新和域名设置挪到展开态。
+        trailingIcon = {},
+        expandedTrailing = {
+            IconButton(onClick = { vm.reload() }) {
+                Icon(imageVector = Icons.Default.Refresh, contentDescription = "刷新")
+            }
+            IconButton(onClick = { domainDialog = true }) {
+                Icon(imageVector = Icons.Default.Settings, contentDescription = "hitomi 域名")
             }
         },
     ) { contentPadding ->

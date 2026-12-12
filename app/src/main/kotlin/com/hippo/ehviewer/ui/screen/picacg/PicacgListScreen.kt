@@ -44,13 +44,15 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.ehviewer.core.model.SiteKey
+import com.hippo.ehviewer.ui.screen.research.openUnifiedSearch
+import com.hippo.ehviewer.ui.destinations.SourceResearchScreenDestination
 import com.ehviewer.core.source.SourceGallery
 import com.hippo.ehviewer.ui.DrawerHandle
 import com.hippo.ehviewer.ui.Screen
 import com.hippo.ehviewer.ui.destinations.PicacgAccountScreenDestination
 import com.hippo.ehviewer.ui.destinations.PicacgDetailScreenDestination
 import com.hippo.ehviewer.ui.main.SourceTabStrip
-import com.hippo.ehviewer.ui.main.switchContentSource
 import com.hippo.ehviewer.ui.screen.SearchBarScreen
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
@@ -98,8 +100,7 @@ fun AnimatedVisibilityScope.PicacgListScreen(
 
     SearchBarScreen(
         onApplySearch = { text ->
-            searchFieldState.edit { replace(0, length, text) }
-            vm.search(text)
+            navigator.openUnifiedSearch(SiteKey.PICACG, text)
         },
         expanded = searchBarExpanded,
         onExpandedChange = {
@@ -115,7 +116,7 @@ fun AnimatedVisibilityScope.PicacgListScreen(
         },
         searchFieldHint = "搜标题或标签",
         searchFieldState = searchFieldState,
-        topStrip = { SourceTabStrip(onSelect = ::switchContentSource) },
+        topStrip = { SourceTabStrip() },
     ) { contentPadding ->
         Column(modifier = Modifier.padding(contentPadding).fillMaxSize()) {
             if (!vm.signedIn) {

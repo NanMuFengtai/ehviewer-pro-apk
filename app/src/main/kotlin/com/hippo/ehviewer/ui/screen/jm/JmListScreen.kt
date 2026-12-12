@@ -58,7 +58,6 @@ import com.hippo.ehviewer.ui.DrawerHandle
 import com.hippo.ehviewer.ui.Screen
 import com.hippo.ehviewer.ui.destinations.JmDetailScreenDestination
 import com.hippo.ehviewer.ui.main.SourceTabStrip
-import com.hippo.ehviewer.ui.main.switchContentSource
 import com.hippo.ehviewer.ui.screen.SearchBarScreen
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
@@ -110,14 +109,12 @@ fun AnimatedVisibilityScope.JmListScreen(
         title = stringResource(R.string.jm_site),
         searchFieldHint = stringResource(R.string.jm_search_hint),
         searchFieldState = searchFieldState,
-        topStrip = { SourceTabStrip(onSelect = ::switchContentSource) },
-        trailingIcon = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
-                    onClick = { vm.reload() },
-                ) {
-                    Icon(imageVector = Icons.Default.Refresh, contentDescription = null)
-                }
+        topStrip = { SourceTabStrip() },
+        // 折叠态不留按钮；刷新挪到展开态。
+        trailingIcon = {},
+        expandedTrailing = {
+            IconButton(onClick = { vm.reload() }) {
+                Icon(imageVector = Icons.Default.Refresh, contentDescription = "刷新")
             }
         },
     ) { contentPadding ->

@@ -47,6 +47,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.ehviewer.core.model.SiteKey
+import com.hippo.ehviewer.ui.screen.research.openUnifiedSearch
+import com.hippo.ehviewer.ui.destinations.SourceResearchScreenDestination
 import com.ehviewer.core.source.SourceGallery
 import com.ehviewer.core.source.htmanga.HtmangaEndpoints
 import com.hippo.ehviewer.Settings
@@ -55,7 +58,6 @@ import com.hippo.ehviewer.ui.DrawerHandle
 import com.hippo.ehviewer.ui.Screen
 import com.hippo.ehviewer.ui.destinations.HtmangaDetailScreenDestination
 import com.hippo.ehviewer.ui.main.SourceTabStrip
-import com.hippo.ehviewer.ui.main.switchContentSource
 import com.hippo.ehviewer.ui.screen.SearchBarScreen
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
@@ -95,8 +97,7 @@ fun AnimatedVisibilityScope.HtmangaListScreen(
             if (id.length in 4..10 && id.all { it.isDigit() }) {
                 navigator.navigate(HtmangaDetailScreenDestination(HtmangaDetailArgs(id)))
             } else {
-                searchFieldState.edit { replace(0, length, text) }
-                vm.search(text)
+                navigator.openUnifiedSearch(SiteKey.HTMANGA, text)
             }
         },
         expanded = searchBarExpanded,
@@ -108,15 +109,15 @@ fun AnimatedVisibilityScope.HtmangaListScreen(
         },
         searchFieldHint = "搜标题关键词，如 汉化",
         searchFieldState = searchFieldState,
-        topStrip = { SourceTabStrip(onSelect = ::switchContentSource) },
-        trailingIcon = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { vm.reload() }) {
-                    Icon(imageVector = Icons.Default.Refresh, contentDescription = "刷新")
-                }
-                IconButton(onClick = { domainDialog = true }) {
-                    Icon(imageVector = Icons.Default.Settings, contentDescription = "wnacg 域名")
-                }
+        topStrip = { SourceTabStrip() },
+        // 折叠态不留按钮；刷新和域名设置挪到展开态。
+        trailingIcon = {},
+        expandedTrailing = {
+            IconButton(onClick = { vm.reload() }) {
+                Icon(imageVector = Icons.Default.Refresh, contentDescription = "刷新")
+            }
+            IconButton(onClick = { domainDialog = true }) {
+                Icon(imageVector = Icons.Default.Settings, contentDescription = "wnacg 域名")
             }
         },
     ) { contentPadding ->

@@ -15,6 +15,12 @@
  */
 package com.hippo.ehviewer.ui
 
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.foundation.clickable
 import android.annotation.SuppressLint
 import android.app.assist.AssistContent
 import android.content.ContentResolver.SCHEME_CONTENT
@@ -172,6 +178,7 @@ import com.hippo.ehviewer.ui.destinations.NhentaiTagsScreenDestination
 import com.hippo.ehviewer.ui.destinations.PicacgListScreenDestination
 import com.hippo.ehviewer.ui.destinations.ProgressScreenDestination
 import com.hippo.ehviewer.ui.destinations.SettingsScreenDestination
+import com.hippo.ehviewer.ui.destinations.SourcePagerScreenDestination
 import com.hippo.ehviewer.ui.destinations.SignInScreenDestination
 import com.hippo.ehviewer.ui.destinations.SubscriptionScreenDestination
 import com.hippo.ehviewer.ui.destinations.ToplistScreenDestination
@@ -180,6 +187,7 @@ import com.hippo.ehviewer.ui.destinations.UnifiedFavoritesScreenDestination
 import com.hippo.ehviewer.ui.destinations.UnifiedHistoryScreenDestination
 import com.hippo.ehviewer.ui.destinations.WhatshotScreenDestination
 import com.hippo.ehviewer.ui.main.SiteAccent
+import com.hippo.ehviewer.ui.main.sourceLabelOf
 import com.hippo.ehviewer.ui.screen.asDst
 import com.hippo.ehviewer.ui.screen.asDstWith
 import com.hippo.ehviewer.ui.screen.hitomi.HITOMI_MODE_LATEST
@@ -423,6 +431,9 @@ class MainActivity : AppCompatActivity() {
         }
         setMD3Content {
             val navDrawerState = rememberDrawerState(DrawerValue.Closed)
+            // 各站自己的二级页面（订阅/热门/榜单/标签/分类/站内收藏）收进「更多」，
+            // 抽屉本身固定成不随源变化的一列，切站不用重新认位置。
+            var showMoreEntries by remember { mutableStateOf(false) }
             val sideSheetState = rememberDrawerState2(DrawerValue.Closed)
             val snackbarState = remember { SnackbarHostState() }
             val scope = rememberCoroutineScope()
@@ -729,39 +740,48 @@ class MainActivity : AppCompatActivity() {
                                                 }
                                             },
                                         )
-                                        // 直接按视觉站点渲染：不做交叉淡化，避免新旧两组列表半透明叠在一起发白
-                                        Column {
-                                            navItemsOf(visualSite, PicacgRepository.signedIn()).forEachIndexed { index, entry ->
-                                                NavigationDrawerItem(
-                                                    label = {
-                                                        Text(text = stringResource(id = entry.label))
-                                                    },
-                                                    selected = currentDestination == entry.direction,
-                                                    onClick = {
-                                                        if (isContentNav(entry.direction)) lastNavIndex[visualSite] = index
-                                                        navigator.navigate(entry.direction)
-                                                        closeDrawer()
-                                                    },
-                                                    modifier = Modifier.padding(horizontal = 12.dp),
-                                                    icon = {
-                                                        Icon(imageVector = entry.icon, contentDescription = null)
-                                                    },
-                                                    badge = if (entry.direction == DownloadsScreenDestination) {
-                                                        downloadBadge?.let { text ->
-                                                            {
-                                                                Text(
-                                                                    text = text,
-                                                                    style = MaterialTheme.typography.labelSmall,
-                                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                                )
-                                                            }
+                                        NavigationDrawerItem(
+                                            label = { Text(text = stringResource(id = R.string.more)) },
+                                            selected = false,
+                                            onClick = { showMoreEntries = true },
+                                            modifier = Modifier.padding(horizontal = 12.dp),
+                                            icon = { Icon(Icons.Default.MoreHoriz, contentDescription = null) },
+                                        )
+                                    }
+                                    if (showMoreEntries) {
+                                        // 各站二级入口汇总：一张固定的清单，不随当前源变。
+                                        AlertDialog(
+                                            onDismissRequest = { showMoreEntries = false },
+                                            confirmButton = {
+                                                TextButton(onClick = { showMoreEntries = false }) {
+                                                    Text(text = stringResource(id = R.string.done_close))
+                                                }
+                                            },
+                                            text = {
+                                                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                                                    Sites.all.forEach { site ->
+                                                        Text(
+                                                            text = sourceLabelOf(site),
+                                                            style = MaterialTheme.typography.labelLarge,
+                                                            color = MaterialTheme.colorScheme.primary,
+                                                            modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
+                                                        )
+                                                        navItemsOf(site, PicacgRepository.signedIn()).forEach { entry ->
+                                                            ListItem(
+                                                                headlineContent = { Text(text = stringResource(id = entry.label)) },
+                                                                leadingContent = { Icon(imageVector = entry.icon, contentDescription = null) },
+                                                                modifier = Modifier.clickable {
+                                                                    showMoreEntries = false
+                                                                    closeDrawer()
+                                                                    navigator.navigate(entry.direction)
+                                                                },
+                                                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                                            )
                                                         }
-                                                    } else {
-                                                        null
-                                                    },
-                                                )
-                                            }
-                                        }
+                                                    }
+                                                }
+                                            },
+                                        )
                                     }
                                     // 抽屉左下角两个纯图标：账号、设置。
                                     // 账号从搜索栏移到这里（用户 12-11：搜索条里挂头像太割裂，账号归账号）；
@@ -825,18 +845,12 @@ class MainActivity : AppCompatActivity() {
                                 CompositionLocalProvider(LocalSharedTransitionScope provides this) {
                                     // 换源会让 NavHost 带着新的 start 重建，所以「上次停在哪一页」必须
                                     // 参与 start 的计算，光在 onSwitch 里 navigate 一次会被重建冲掉。
+                                    // 起点固定成「六源连页」这一页：切源只在页内滑，不再重建导航图，
+                                    // 也就不会出现「切源后返回栈/抽屉项跟着换」的混乱。
                                     val start = when {
                                         needSignIn -> SignInScreenDestination
                                         !hasNetwork -> DownloadsScreenDestination
-                                        else -> {
-                                            val items = navItemsOf(site, PicacgRepository.signedIn())
-                                            val remembered = rememberedNavIndex(lastNavIndex, site, items)
-                                            if (remembered != null) {
-                                                items[remembered].direction
-                                            } else {
-                                                defaultDirectionOf(site, launchPage)
-                                            }
-                                        }
+                                        else -> SourcePagerScreenDestination
                                     }
                                     DestinationsNavHost(
                                         navGraph = NavGraphs.root,

@@ -81,12 +81,12 @@ import com.hippo.ehviewer.nhentai.NhentaiHistory
 import com.hippo.ehviewer.nhentai.NhentaiSession
 import com.hippo.ehviewer.ui.DrawerHandle
 import com.hippo.ehviewer.ui.Screen
+import com.hippo.ehviewer.ui.screen.research.openUnifiedSearch
 import com.hippo.ehviewer.ui.destinations.NhentaiDetailScreenDestination
 import com.hippo.ehviewer.ui.destinations.NhentaiListScreenDestination
 import com.hippo.ehviewer.ui.destinations.SourceResearchScreenDestination
 import com.hippo.ehviewer.ui.main.NavigationIcon
 import com.hippo.ehviewer.ui.main.SourceTabStrip
-import com.hippo.ehviewer.ui.main.switchContentSource
 import com.hippo.ehviewer.ui.screen.SearchBarScreen
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
@@ -168,41 +168,24 @@ fun AnimatedVisibilityScope.NhentaiListScreen(
     }
 
     SearchBarScreen(
-        onApplySearch = { query -> vm.search(query) },
+        onApplySearch = { query ->
+            // 搜索直接进「全部源」结果页（用户 12-12 的口径：点搜索就行，不用先挑站）
+            navigator.openUnifiedSearch(SiteKey.NHENTAI, query)
+        },
         expanded = searchBarExpanded,
         onExpandedChange = { searchBarExpanded = it },
         title = title,
         searchFieldHint = stringResource(R.string.nhentai_search_hint),
         searchFieldState = searchFieldState,
-        topStrip = { SourceTabStrip(onSelect = ::switchContentSource) },
-        trailingIcon = {
-            // 搜索态才有换源重搜：nhentai 的降级与不支持会在结果页里写明
-            if (vm.activeQuery.isNotBlank()) {
-                IconButton(
-                    onClick = {
-                        navigator.navigate(
-                            SourceResearchScreenDestination(
-                                source = SiteKey.NHENTAI,
-                                query = vm.activeQuery,
-                            ),
-                        )
-                    },
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.SwapHoriz,
-                        contentDescription = stringResource(R.string.search_all_sources),
-                    )
-                }
-            }
-            IconButton(
-                onClick = { vm.reload() },
-            ) {
-                Icon(imageVector = Icons.Default.Refresh, contentDescription = null)
+        topStrip = { SourceTabStrip() },
+        // 折叠态一个按钮都不留（用户 12-12 的要求）；刷新和日期筛选放进展开态。
+        trailingIcon = {},
+        expandedTrailing = {
+            IconButton(onClick = { vm.reload() }) {
+                Icon(imageVector = Icons.Default.Refresh, contentDescription = "刷新")
             }
             // 时间段筛选：nhentai 接口没有日期参数，靠 gallery id 与上传时间的对应关系在本地筛
-            IconButton(
-                onClick = { showDateFilter = true },
-            ) {
+            IconButton(onClick = { showDateFilter = true }) {
                 Icon(
                     imageVector = Icons.Default.DateRange,
                     contentDescription = stringResource(R.string.nhentai_date_filter),

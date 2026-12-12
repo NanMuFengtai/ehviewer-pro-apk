@@ -81,7 +81,6 @@ import com.hippo.ehviewer.ui.main.GalleryInfoGridItem
 import com.hippo.ehviewer.ui.main.GalleryInfoListItem
 import com.hippo.ehviewer.ui.main.GalleryList
 import com.hippo.ehviewer.ui.main.SourceTabStrip
-import com.hippo.ehviewer.ui.main.switchContentSource
 import com.hippo.ehviewer.ui.startDownload
 import com.hippo.ehviewer.ui.tools.awaitConfirmationOrCancel
 import com.hippo.ehviewer.ui.tools.awaitSelectItem
@@ -199,7 +198,7 @@ fun AnimatedVisibilityScope.FavouritesScreen(navigator: DestinationsNavigator, v
                 Icon(imageVector = Icons.Outlined.FolderSpecial, contentDescription = null)
             }
         },
-        topStrip = { SourceTabStrip(onSelect = ::switchContentSource) },
+        topStrip = { SourceTabStrip() },
     ) { contentPadding ->
         val listMode by Settings.listMode.collectAsState()
         val height by collectListThumbSizeAsState()

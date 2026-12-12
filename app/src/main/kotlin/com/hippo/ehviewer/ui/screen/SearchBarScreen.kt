@@ -226,7 +226,12 @@ fun SearchBarScreen(
                     // Placeholder, fill immutable SearchBar padding
                     Spacer(modifier = Modifier.height(SearchBarDefaults.InputFieldHeight + 16.dp))
                     if (topStrip != null) {
-                        topStrip()
+                        // 源标签条跟搜索条一起走：往下滑时搜索条上移收起，标签条不能钉在原地
+                        // （用户 12-12 报的 bug）。offset 用同一个 searchBarOffsetY，
+                        // 两者位移一致，看起来是一整块滑出去。
+                        Box(Modifier.offset { IntOffset(0, searchBarOffsetY()) }) {
+                            topStrip()
+                        }
                         Spacer(modifier = Modifier.height(6.dp))
                     }
                 }

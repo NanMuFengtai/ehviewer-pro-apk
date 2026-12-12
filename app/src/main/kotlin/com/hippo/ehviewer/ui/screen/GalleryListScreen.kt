@@ -28,7 +28,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Reorder
 import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -108,6 +107,7 @@ import com.hippo.ehviewer.client.parser.GalleryPageUrlParser
 import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.ui.DrawerHandle
 import com.hippo.ehviewer.ui.Screen
+import com.hippo.ehviewer.ui.screen.research.openUnifiedSearch
 import com.hippo.ehviewer.ui.awaitSelectDate
 import com.hippo.ehviewer.ui.destinations.ProgressScreenDestination
 import com.hippo.ehviewer.ui.destinations.SourceResearchScreenDestination
@@ -118,7 +118,6 @@ import com.hippo.ehviewer.ui.main.GalleryInfoListItem
 import com.hippo.ehviewer.ui.main.GalleryList
 import com.hippo.ehviewer.ui.main.SearchFilter
 import com.hippo.ehviewer.ui.main.SourceTabStrip
-import com.hippo.ehviewer.ui.main.switchContentSource
 import com.hippo.ehviewer.ui.tools.DialogState
 import com.hippo.ehviewer.ui.tools.awaitConfirmationOrCancel
 import com.hippo.ehviewer.ui.tools.awaitInputText
@@ -447,6 +446,16 @@ fun AnimatedVisibilityScope.GalleryListScreen(
     }
 
     fun onApplySearch(query: String) = launchIO {
+        // 用户 12-12：点搜索就该直接看到「全部源」的结果，不用先挑站。
+        // 但设了分类/语言/高级过滤时仍在 E 站内按条件搜——否则高级搜索就成摆设了。
+        val plainSearch = category == EhUtils.ALL_CATEGORY &&
+            languageFilter < 0 &&
+            advancedSearchOption == AdvancedSearchOption() &&
+            urlBuilder.mode != MODE_SUBSCRIPTION
+        if (plainSearch && query.isNotBlank()) {
+            withUIContext { navigator.openUnifiedSearch(SiteKey.EH, query) }
+            return@launchIO
+        }
         val builder = ListUrlBuilder()
         val oldMode = urlBuilder.mode
         // If it's MODE_SUBSCRIPTION, keep it
@@ -491,32 +500,16 @@ fun AnimatedVisibilityScope.GalleryListScreen(
         },
         localSearch = false,
         searchBarOffsetY = { searchBarOffsetY },
-        // 折叠态只留「有搜索词时可换源重搜」这一个上下文动作；账号和快速搜索都不在这条里。
-        trailingIcon = {
-            // 普通搜索态才提供换源重搜：把 E 站的搜索词拿到 N / H 再搜一遍
-            val swapQuery = urlBuilder.keyword?.takeIf {
-                urlBuilder.mode == MODE_NORMAL && it.isNotBlank()
-            }
-            if (swapQuery != null) {
-                IconButton(
-                    onClick = {
-                        navigator.navigate(SourceResearchScreenDestination(source = SiteKey.EH, query = swapQuery))
-                    },
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.SwapHoriz,
-                        contentDescription = stringResource(id = R.string.search_all_sources),
-                    )
-                }
-            }
-        },
+        // 折叠态一个按钮都不留（用户 12-12 的要求）：搜索已经直接进「全部源」结果页，
+        // 换源这件事在结果页里做，不需要在这里再放一个按钮。
+        trailingIcon = {},
         expandedTrailing = {
             val sheetState = LocalSideSheetState.current
             IconButton(onClick = { launch { sheetState.open() } }) {
                 Icon(imageVector = Icons.Outlined.Bookmarks, contentDescription = stringResource(id = R.string.quick_search))
             }
         },
-        topStrip = { SourceTabStrip(onSelect = ::switchContentSource) },
+        topStrip = { SourceTabStrip() },
         filter = {
             SearchFilter(
                 category = category,
