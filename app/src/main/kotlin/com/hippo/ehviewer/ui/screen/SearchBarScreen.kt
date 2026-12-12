@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
@@ -229,10 +230,18 @@ fun SearchBarScreen(
                         // 源标签条跟搜索条一起走：往下滑时搜索条上移收起，标签条不能钉在原地
                         // （用户 12-12 报的 bug）。offset 用同一个 searchBarOffsetY，
                         // 两者位移一致，看起来是一整块滑出去。
-                        Box(Modifier.offset { IntOffset(0, searchBarOffsetY()) }) {
+                        //
+                        // 这层必须有不透明底色：列表的 contentPadding 只是让条目能滚到顶栏后面，
+                        // 顶栏自己没底色时，滚动中卡片会从标签条和它上方的缝里透出来（10:41 截图）。
+                        Column(
+                            modifier = Modifier
+                                .offset { IntOffset(0, searchBarOffsetY()) }
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.background)
+                                .padding(top = 6.dp, bottom = 6.dp),
+                        ) {
                             topStrip()
                         }
-                        Spacer(modifier = Modifier.height(6.dp))
                     }
                 }
             },
