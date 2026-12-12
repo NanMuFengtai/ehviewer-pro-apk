@@ -81,7 +81,7 @@ fun AnimatedVisibilityScope.HtmangaListScreen(
     // 方向判据在快速甩动时会被回弹带偏（冒烟 S11 反复红），位置判据是确定的。
     val headerHidden by remember {
         derivedStateOf {
-            gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 120
+            gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 300
         }
     }
     // 下拉刷新的转圈只由「用户真拉过」驱动：绑 vm.loading 会在这家伙卡住时一直转，
