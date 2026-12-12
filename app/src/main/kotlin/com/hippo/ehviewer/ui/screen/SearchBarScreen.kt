@@ -34,6 +34,7 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ImageSearch
@@ -308,6 +309,15 @@ fun SearchBarScreen(
                     trailingIcon = {
                         if (expanded) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
+                                // 展开态的「去搜」：有些输入法不把回车交回来，留一个明确的执行入口
+                                if (searchFieldState.text.isNotEmpty()) {
+                                    IconButton(onClick = { onApplySearch() }) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Default.ArrowForward,
+                                            contentDescription = stringResource(id = R.string.search_go),
+                                        )
+                                    }
+                                }
                                 expandedTrailing()
                                 AnimatedContent(targetState = searchFieldState.text.isNotEmpty()) { hasText ->
                                     if (hasText) {

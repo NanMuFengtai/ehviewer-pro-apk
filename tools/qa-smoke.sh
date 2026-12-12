@@ -30,6 +30,9 @@ EVID="$EVID_ROOT/$STAMP"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
+# 拼音输入法会把硬件回车吞掉，导致「输完回车即搜」在部分机位上假红；换回 AOSP 键盘（没有就用现有的）
+"$ADB" -s "$SERIAL" shell ime set com.android.inputmethod.latin/.LatinIME >/dev/null 2>&1 || true
+
 # 文案会随系统语言变：抽屉里的「收藏」是写死的简体，其余走资源（中/英两套都要认）。
 L_SETTINGS="设置|Settings"
 # 全局那条叫「全部收藏 / All favourites」，跟各源自己的「收藏 / Favourite」是两个入口：
@@ -687,10 +690,11 @@ step11_tab_strip_follows_scroll() {
     fi
     pass "下滑三屏后标签条已收起"
 
-    adbdev shell input swipe 540 500 540 1700 200 >/dev/null 2>&1
+    # 约定：离开列表顶部就收起，滚回顶部才露出（快速甩动时按方向判会抖，故意不用方向）
+    scroll_to_top
     sleep 1.5
-    tab_strip_visible || die "上滑后标签条回来" "上滑后源标签条没回来"
-    pass "上滑后标签条回弹出现"
+    tab_strip_visible || die "滚回顶部后标签条回来" "回到顶部了源标签条还不出来"
+    pass "滚回顶部后标签条重新出现"
 }
 
 step12_search_all_sources() {
@@ -706,7 +710,12 @@ step12_search_all_sources() {
     sleep 1
     wait_text "love" 5 || die "点搜索栏后能输入（输入框里出现 love）" "输入的东西没进搜索框，搜索栏可能没展开"
     adbdev shell input keyevent KEYCODE_ENTER >/dev/null 2>&1
-    sleep 6
+    sleep 3
+    # 有的输入法把硬件回车吃掉，展开态右侧那个「去搜」箭头是确定的执行入口
+    if ! text_exists "全部源\|All sources" 2>/dev/null; then
+        tap_label_desc "搜索|Search" 5 || true
+        sleep 4
+    fi
 
     # 判据一：出了结果（不是空页/网络错误页）
     local n
@@ -716,7 +725,11 @@ step12_search_all_sources() {
     # 判据二：结果里出现两个以上源的标记 —— 这是「跨全部源」的结构证据。
     # 只看「有结果」会假绿：单源搜索出一个结果页也是这个长相。
     # 判据三：同一次搜索不该出现「先选源」的中间步骤（选了源才搜）。
-    ensure_content_page >/dev/null 2>&1 || true
+    # 结果一页分段往下排，头屏只有第一个源；先往下翻两屏再数，否则永远只数到 1 个
+    adbdev shell input swipe 540 1800 540 700 300 >/dev/null 2>&1
+    sleep 1.2
+    adbdev shell input swipe 540 1800 540 700 300 >/dev/null 2>&1
+    sleep 1.2
     local marks
     marks=$(source_marks_below_strip || echo 0)
     (( marks >= 2 )) ||

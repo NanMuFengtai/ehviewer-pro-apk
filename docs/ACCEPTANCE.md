@@ -3,8 +3,8 @@
 > 唯一口径。一行一条功能，标「已验 / 代码有未验 / 没做 / 受账号限制」。
 > 「已验」必须写清：谁验的 · 哪台机 · 证据在哪。
 > 机型代号：5554=质检独占、5556=渔夫、5558=仓库、5560=书虫、iOS=果匠 macOS runner。
-> 最后更新：2026-12-12 08:00（main `650ac98` / 1.0.79 / 10079；app 单测 473 条 0 失败；`spotlessCheck`、`lintRelease` 通过）
-> 出包门禁：`bash tools/qa-smoke.sh -s emulator-5560 --pkg com.nmft.hentaiworld.app --apk out/HentaiWorld-1.0.79-10079.apk` → **10 步全过**，证据 `out/qa-smoke/20261212-004338`（S05 已按「顶部源标签条」重写）。
+> 最后更新：2026-12-12 12:45（六站连页滑切 / 搜索合并 / 抽屉定版 / 顶栏跟随滚动；main 见仓库当日提交）
+> 出包门禁：`bash tools/qa-smoke.sh -s <serial> --keep-going`（13 步）。判据随新 IA 改：S05 点标签切源、S06 左右滑切源、S11 标签跟随滚动、S12 跨源搜索。
 > CI：`650ac98` 的 CI **success**，Release workflow **success**；iOS compile check 同 SHA 有一次 success（另一次失败为 runner 抖动，iOS 12-10 起停工）。
 > 发行：GitHub `v1.0.79` 为 Latest、非预览，附件 `HentaiWorld-1.0.79-10079.apk`。
 

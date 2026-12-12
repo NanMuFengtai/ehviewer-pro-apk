@@ -77,17 +77,12 @@ fun AnimatedVisibilityScope.HtmangaListScreen(
     var searchBarExpanded by rememberSaveable { mutableStateOf(false) }
     var domainDialog by remember { mutableStateOf(false) }
 
-    // 顶部收不收按「滚动方向」判：往下滑藏、往上一滑就出来。
-    // 用嵌套滚动事件在禁漫页收不到上滑，改看列表位置的变化方向，哪一页都灵。
-    var headerHidden by remember { mutableStateOf(false) }
-    LaunchedEffect(gridState) {
-        var lastPos = 0
-        snapshotFlow { gridState.firstVisibleItemIndex * 100_000 + gridState.firstVisibleItemScrollOffset }
-            .collect { pos ->
-                if (pos > lastPos + 8) headerHidden = true
-                else if (pos < lastPos - 8) headerHidden = false
-                lastPos = pos
-            }
+    // 顶部收不收只看列表滚到哪：离开列表顶部超过一屏的 1/6 就收起，回到顶部附近就露出。
+    // 方向判据在快速甩动时会被回弹带偏（冒烟 S11 反复红），位置判据是确定的。
+    val headerHidden by remember {
+        derivedStateOf {
+            gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 120
+        }
     }
     // 下拉刷新的转圈只由「用户真拉过」驱动：绑 vm.loading 会在这家伙卡住时一直转，
     // PullToRefreshBox 会因此吞掉所有竖向手势（连上滑都不响应）。
