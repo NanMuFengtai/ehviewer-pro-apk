@@ -435,7 +435,7 @@ save_logcat() {
 # ---------- 失败口径 ----------
 STEP_NO=0
 STEP_NAME=""
-STEP_TOTAL=13
+STEP_TOTAL=14
 
 begin() { STEP_NO="$1"; STEP_NAME="$2"; echo; echo "[$STEP_NO/$STEP_TOTAL] $STEP_NAME"; }
 pass() { echo "  ✅ $1"; }
@@ -762,12 +762,41 @@ step13_reinstall_keeps_data() {
     pass "覆盖安装成功，eh.db 保留（${before} → ${after} 字节）"
 }
 
+step14_top_gap_after_collapse() {
+    begin 14 "顶栏收起后顶部不许留空白带（用户 12-12 截图：hitomi 顶部一大块空白）"
+    ensure_content_page >/dev/null 2>&1 || true
+    scroll_to_top
+
+    # 手指上滑三屏：顶栏应当收起，同时内容上移补位
+    local i
+    for i in 1 2 3; do
+        adbdev shell input swipe 540 1600 540 500 200 >/dev/null 2>&1
+        sleep 0.8
+    done
+    sleep 1.2
+    dump_ui || die "能读到列表" "读不到界面"
+
+    # 网格/列表第一个可见内容的顶边
+    local first_y
+    first_y=$(grep 'text="[^"]' "$TMP/ui.lines" |
+        sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\2/p' |
+        sort -n | head -1)
+    [[ -n "$first_y" ]] || die "列表里有内容" "读不到任何内容节点"
+    local gap=$((first_y - 63))
+    shot "step14-gap"
+    if (( gap > 8 )); then
+        die "顶栏收起后第一行内容紧接状态栏（空隙 ≤8px）" \
+            "第一个内容 y=${first_y}，状态栏底 63，空隙 ${gap}px（截图 step14-gap.png）"
+    fi
+    pass "顶栏收起后空隙 ${gap}px（第一个内容 y=${first_y}）"
+}
+
 # ---------- 主流程 ----------
 
 STEPS=(step1_cold_start step2_drawer_settings_back step3_settings_update_back step4_settings_about_back
     step5_tap_source_tab step6_swipe_source step7_detail_and_back step8_unified_downloads
     step9_unified_history step10_unified_favorites step11_tab_strip_follows_scroll
-    step12_search_all_sources step13_reinstall_keeps_data)
+    step12_search_all_sources step13_reinstall_keeps_data step14_top_gap_after_collapse)
 
 step_name() { declare -f "$1" | sed -n 's/^ *begin [0-9]* "\([^"]*\)".*/\1/p' | head -1; }
 step_num() { declare -f "$1" | sed -n 's/^ *begin \([0-9]*\) .*/\1/p' | head -1; }
