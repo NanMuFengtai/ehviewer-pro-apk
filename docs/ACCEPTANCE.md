@@ -3,9 +3,10 @@
 > 唯一口径。一行一条功能，标「已验 / 代码有未验 / 没做 / 受账号限制」。
 > 「已验」必须写清：谁验的 · 哪台机 · 证据在哪。
 > 机型代号：5554=质检独占、5556=渔夫、5558=仓库、5560=书虫、iOS=果匠 macOS runner。
-> 最后更新：2026-12-09 上午（main `80dce30` / 180669 / 1.15.605-SNAPSHOT；914 条测试：app 398 / core:common 301 / core:data 215）
-> CI 状态：`80dce30` 的 CI 被并发取消（不算过），`632473e` 的 CI **failure 834s** —— `:app:lintRelease` 红在 `AutoSyncNotifier.kt:75 MissingPermission`（`runCatching` 挡不住 lint，要显式判 `POST_NOTIFICATIONS`）。Sync E2E / iOS 门禁都是 success。`Sync E2E`（48071674031）job 级 success，`PASS 22 / FAIL 0 / SKIP 4`（S13 跟 `SEED_GID_BASE` 走，已 PASS）。**Sync E2E 首次 job 级真绿**（run 48051690368，145s，`PASS 21 / FAIL 0 / SKIP 5`；seed 实测 `written=5 probe=(e2e-990001|1|10|-2|false)`）。gidBase 对齐 900001 后（d5acf98）`PASS 22 / FAIL 0 / SKIP 4`，S13 转 PASS。
-> iOS 编译门禁（9ea2b7d）：**success**。
+> 最后更新：2026-12-12 08:00（main `650ac98` / 1.0.79 / 10079；app 单测 473 条 0 失败；`spotlessCheck`、`lintRelease` 通过）
+> 出包门禁：`bash tools/qa-smoke.sh -s emulator-5560 --pkg com.nmft.hentaiworld.app --apk out/HentaiWorld-1.0.79-10079.apk` → **10 步全过**，证据 `out/qa-smoke/20261212-004338`（S05 已按「顶部源标签条」重写）。
+> CI：`650ac98` 的 CI **success**，Release workflow **success**；iOS compile check 同 SHA 有一次 success（另一次失败为 runner 抖动，iOS 12-10 起停工）。
+> 发行：GitHub `v1.0.79` 为 Latest、非预览，附件 `HentaiWorld-1.0.79-10079.apk`。
 
 状态说明：
 - ✅ **已验**：有设备/实拍证据，能指出文件
