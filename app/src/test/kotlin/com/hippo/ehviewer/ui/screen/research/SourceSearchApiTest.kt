@@ -47,8 +47,7 @@ class SourceSearchApiTest {
     fun oneSourceFailureKeepsOtherResults() = runBlocking {
         val handlers = ResearchSource.entries.associateWith { source -> echoHandler(source) }.toMutableMap()
         handlers[ResearchSource.NHENTAI] = object : SourceSearchHandler {
-            override suspend fun fetch(mapping: MappedQuery, page: Int, nextUrl: String?): SourceSearchPage =
-                throw IOException("nhentai 挂了")
+            override suspend fun fetch(mapping: MappedQuery, page: Int, nextUrl: String?): SourceSearchPage = throw IOException("nhentai 挂了")
         }
 
         val outcomes = api(handlers).searchAll("猫", ResearchSource.EH)
@@ -66,8 +65,7 @@ class SourceSearchApiTest {
     fun allSourcesFailingDoesNotThrow() = runBlocking {
         val handlers = ResearchSource.entries.associateWith { source ->
             object : SourceSearchHandler {
-                override suspend fun fetch(mapping: MappedQuery, page: Int, nextUrl: String?): SourceSearchPage =
-                    throw IOException("$source 挂了")
+                override suspend fun fetch(mapping: MappedQuery, page: Int, nextUrl: String?): SourceSearchPage = throw IOException("$source 挂了")
             }
         }
 
@@ -131,8 +129,7 @@ class SourceSearchApiTest {
     fun outcomeItemsFallBackToEmptyWhenFailed() = runBlocking {
         val handlers = mapOf(
             ResearchSource.HITOMI to object : SourceSearchHandler {
-                override suspend fun fetch(mapping: MappedQuery, page: Int, nextUrl: String?): SourceSearchPage =
-                    throw IOException("挂了")
+                override suspend fun fetch(mapping: MappedQuery, page: Int, nextUrl: String?): SourceSearchPage = throw IOException("挂了")
             },
         )
 
@@ -149,8 +146,7 @@ class SourceSearchApiTest {
     ) = SourceSearchApi(handlers, ehParallelism = ehParallelism, retryDelayMs = retryDelayMs)
 
     private fun echoHandler(source: ResearchSource, id: String = "1"): SourceSearchHandler = object : SourceSearchHandler {
-        override suspend fun fetch(mapping: MappedQuery, page: Int, nextUrl: String?): SourceSearchPage =
-            SourceSearchPage(source, listOf(item(source, id)), hasMore = false)
+        override suspend fun fetch(mapping: MappedQuery, page: Int, nextUrl: String?): SourceSearchPage = SourceSearchPage(source, listOf(item(source, id)), hasMore = false)
     }
 
     private fun item(source: ResearchSource, id: String) = ResearchItem(

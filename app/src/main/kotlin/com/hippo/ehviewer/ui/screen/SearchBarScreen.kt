@@ -46,6 +46,7 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SearchBar
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.SearchBarDefaults.InputField
 import androidx.compose.material3.Text
@@ -124,6 +125,9 @@ fun SearchBarScreen(
     /** 搜索条下方常驻的一行（源标签条）。传了就计入顶部占位高度，列表不会被压住。 */
     topStrip: (@Composable () -> Unit)? = null,
     filter: @Composable (() -> Unit)? = null,
+    /** 传了就支持下拉刷新（搜索条右上角不再放刷新按钮，用户 12-12 的要求）。 */
+    onRefresh: (() -> Unit)? = null,
+    isRefreshing: Boolean = false,
     floatingActionButton: @Composable () -> Unit = {},
     content: @Composable (PaddingValues) -> Unit,
 ) {
@@ -246,7 +250,20 @@ fun SearchBarScreen(
                 }
             },
             floatingActionButton = floatingActionButton,
-            content = content,
+            content = { padding ->
+                if (onRefresh == null) {
+                    content(padding)
+                } else {
+                    // 下拉刷新包在这里：六个列表页共用一份，页面里不用各写一遍
+                    PullToRefreshBox(
+                        isRefreshing = isRefreshing,
+                        onRefresh = onRefresh,
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        content(padding)
+                    }
+                }
+            },
         )
         // https://issuetracker.google.com/337191298
         // Workaround for can't exit SearchBar due to refocus in non-touch mode

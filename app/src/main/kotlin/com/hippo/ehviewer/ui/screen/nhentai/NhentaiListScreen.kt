@@ -183,6 +183,8 @@ fun AnimatedVisibilityScope.NhentaiListScreen(
         searchFieldHint = stringResource(R.string.nhentai_search_hint),
         searchFieldState = searchFieldState,
         searchBarOffsetY = { searchBarScrollHide.offsetY },
+        onRefresh = { vm.reload() },
+        isRefreshing = vm.loading && vm.items.isNotEmpty(),
         topStrip = { SourceTabStrip() },
         // 折叠态一个按钮都不留（用户 12-12 的要求）；刷新和日期筛选放进展开态。
         trailingIcon = {},

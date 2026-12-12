@@ -115,6 +115,8 @@ fun AnimatedVisibilityScope.JmListScreen(
         searchFieldHint = stringResource(R.string.jm_search_hint),
         searchFieldState = searchFieldState,
         searchBarOffsetY = { searchBarScrollHide.offsetY },
+        onRefresh = { vm.reload() },
+        isRefreshing = vm.loading && vm.items.isNotEmpty(),
         topStrip = { SourceTabStrip() },
         // 折叠态不留按钮；刷新挪到展开态。
         trailingIcon = {},

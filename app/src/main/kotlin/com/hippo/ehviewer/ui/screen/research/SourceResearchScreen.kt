@@ -248,11 +248,6 @@ private fun SourceResearchChips(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = "⇄",
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
         FilterChip(
             selected = allSelected,
             onClick = onSelectAll,

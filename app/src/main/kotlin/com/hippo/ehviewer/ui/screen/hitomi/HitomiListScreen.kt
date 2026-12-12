@@ -123,6 +123,8 @@ fun AnimatedVisibilityScope.HitomiListScreen(
         searchFieldHint = "搜标签，如 female:big breasts",
         searchFieldState = searchFieldState,
         searchBarOffsetY = { searchBarScrollHide.offsetY },
+        onRefresh = { vm.reload() },
+        isRefreshing = vm.loading && vm.items.isNotEmpty(),
         topStrip = { SourceTabStrip() },
         // 折叠态不留按钮；刷新和域名设置挪到展开态。
         trailingIcon = {},

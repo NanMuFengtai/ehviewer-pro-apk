@@ -122,6 +122,8 @@ fun AnimatedVisibilityScope.PicacgListScreen(
         searchFieldHint = "搜标题或标签",
         searchFieldState = searchFieldState,
         searchBarOffsetY = { searchBarScrollHide.offsetY },
+        onRefresh = { vm.reload() },
+        isRefreshing = vm.loading && vm.items.isNotEmpty(),
         topStrip = { SourceTabStrip() },
     ) { contentPadding ->
         searchBarScrollHide.updateTopPadding(

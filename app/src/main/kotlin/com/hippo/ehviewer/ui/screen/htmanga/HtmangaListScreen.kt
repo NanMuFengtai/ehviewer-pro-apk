@@ -115,6 +115,8 @@ fun AnimatedVisibilityScope.HtmangaListScreen(
         searchFieldHint = "搜标题关键词，如 汉化",
         searchFieldState = searchFieldState,
         searchBarOffsetY = { searchBarScrollHide.offsetY },
+        onRefresh = { vm.reload() },
+        isRefreshing = vm.loading && vm.items.isNotEmpty(),
         topStrip = { SourceTabStrip() },
         // 折叠态不留按钮；刷新和域名设置挪到展开态。
         trailingIcon = {},
