@@ -101,6 +101,25 @@ object SyncTestConnection {
                 "先在服务端把它建好，或者换一个已存在的路径——这个地址直接同步会失败"
     }
 
+    /**
+     * 网络失败原文 → 给人看的一句话。
+     *
+     * 最常踩的是 Android 明文策略：正式包 `cleartextTrafficPermitted=false`，
+     * 用户照着向导里的示例填 `http://192.168.1.10:8080/dav`，拿到的是
+     * 「CLEARTEXT communication to … not permitted by network security policy」。
+     * 那是**安全策略在生效**，不是网络断了、也不是用户名密码错；原文照抄出去
+     * 只会让人去查 Wi-Fi 和路由器（1.0.108 实测就这么显示的）。
+     */
+    internal fun networkFailureText(raw: String?): String {
+        val text = raw.orEmpty()
+        return if (text.contains("cleartext", ignoreCase = true)) {
+            "这个地址是 http，正式版只允许 https（安全策略禁止明文流量）。" +
+                "请在服务端启用 https，或把地址换成 https://…"
+        } else {
+            "网络不通：$text"
+        }
+    }
+
     private sealed interface Probe
     private data class Success(val serverKind: String, val rootExists: Boolean) : Probe
     private data class Failure(val reason: String) : Probe
@@ -126,7 +145,7 @@ object SyncTestConnection {
                     DavException.Kind.UNAUTHORIZED -> "认证失败（HTTP ${e.status}）：检查用户名密码"
                     DavException.Kind.RATE_LIMITED -> "服务端限流（HTTP ${e.status}），稍后再试"
                     DavException.Kind.SERVER -> "服务端错误（HTTP ${e.status}）"
-                    DavException.Kind.NETWORK -> "网络不通：${e.message}"
+                    DavException.Kind.NETWORK -> networkFailureText(e.message)
                     else -> "连接失败：${e.message}"
                 },
             )

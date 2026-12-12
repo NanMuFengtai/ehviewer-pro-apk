@@ -1,6 +1,7 @@
 package com.hippo.ehviewer.sync
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -55,6 +56,29 @@ class SyncTestConnectionMessageTest {
         assertTrue("原因要透出来：$msg", msg.contains("父目录不存在"))
         // 这条不能说「检查目录权限」——权限没问题，是目录不存在
         assertTrue("不该指向权限：$msg", !msg.contains("检查目录权限"))
+    }
+
+    @Test
+    fun cleartextPolicyMessageBecomesActionable() {
+        // 1.0.108 真机原文（正式包连 http WebDAV）
+        val raw = "网络请求失败（PROPFIND）：CLEARTEXT communication to 10.0.2.2 " +
+            "not permitted by network security policy"
+        val msg = SyncTestConnection.networkFailureText(raw)
+
+        assertTrue("要指出是 http：$msg", msg.contains("http"))
+        assertTrue("要给下一步（换 https）：$msg", msg.contains("https"))
+        // 不能把平台原文甩给用户：他只会去查网络
+        assertFalse("不该出现平台原文：$msg", msg.contains("CLEARTEXT"))
+        assertFalse("不该说成网络不通：$msg", msg.contains("网络不通"))
+    }
+
+    @Test
+    fun otherNetworkFailureKeepsTheReason() {
+        val msg = SyncTestConnection.networkFailureText("Failed to connect to /10.0.2.2:18080")
+        assertTrue(msg, msg.startsWith("网络不通："))
+        assertTrue(msg, msg.contains("10.0.2.2:18080"))
+        // 空原因也要有话说，不能只剩一个冒号
+        assertTrue(SyncTestConnection.networkFailureText(null).startsWith("网络不通："))
     }
 
     @Test
