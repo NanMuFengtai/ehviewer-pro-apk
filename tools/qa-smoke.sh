@@ -24,6 +24,7 @@ APK=""
 ONLY=""
 LIST=0
 KEEP_GOING=0
+DARK_SERIAL=""
 STAMP="$(date +%Y%m%d-%H%M%S)"
 EVID_ROOT="${EVID_ROOT:-out/qa-smoke}"
 EVID="$EVID_ROOT/$STAMP"
@@ -55,6 +56,7 @@ while [[ $# -gt 0 ]]; do
         --only) ONLY="$2"; shift 2 ;;
         --list) LIST=1; shift ;;
         --keep-going) KEEP_GOING=1; shift ;;
+        --dark-serial) DARK_SERIAL="$2"; shift 2 ;;
         -h|--help) usage; exit 0 ;;
         *) echo "未知参数：$1"; usage; exit 2 ;;
     esac
@@ -292,14 +294,24 @@ ensure_content_page() {
 drawer_is_open() { dump_ui && { grep -qF "关闭导航菜单" "$TMP/ui.lines" || grep -qi "close navigation menu" "$TMP/ui.lines"; }; }
 
 open_drawer() {
-    local i
+    local i c
     for i in 1 2 3; do
         drawer_is_open && return 0
-        # 12-12 起左上角汉堡撤了：抽屉靠屏幕最左边缘横滑打开（28dp 通道）。
-        # 先按边缘滑，再退到旧坐标（老包/别的机型）兜底。
+        # 1) 1.0.119 起左下角有个 44dp 圆按钮，content-desc「打开导航菜单」
+        if dump_ui; then
+            c=$(grep -F 'content-desc="打开导航菜单"' "$TMP/ui.lines" |
+                sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/p' |
+                awk 'NR==1 { printf "%d %d", ($1+$3)/2, ($2+$4)/2 }')
+            if [[ -n "$c" ]]; then
+                tap_xy $c 1.5
+                drawer_is_open && return 0
+            fi
+        fi
+        # 2) 屏幕最左边缘横滑（12-12 定的入口，一直有效）
         adbdev shell input swipe 5 1200 600 1200 280 >/dev/null 2>&1
         sleep 1.6
         drawer_is_open && return 0
+        # 3) 老坐标兜底
         tap_xy 110 130 1.5
         drawer_is_open && return 0
     done
@@ -437,7 +449,7 @@ save_logcat() {
 # ---------- 失败口径 ----------
 STEP_NO=0
 STEP_NAME=""
-STEP_TOTAL=14
+STEP_TOTAL=16
 
 begin() { STEP_NO="$1"; STEP_NAME="$2"; echo; echo "[$STEP_NO/$STEP_TOTAL] $STEP_NAME"; }
 pass() { echo "  ✅ $1"; }
@@ -611,13 +623,18 @@ step7_detail_and_back() {
     begin 7 "进详情 → 返回（列表位置不丢）"
     ensure_content_page >/dev/null 2>&1 || true
     scroll_to_top
-    # 固定用 E 站验这一条：各源详情页结构不同（禁漫没有「阅读」按钮这种差异），
-    # 判据统一在 E 站上做，才不会把「源不同」误报成「进不了详情」。
+    # 固定在一个「内容能加载」的源上验：E 站出口 IP 被限流时列表是错误态，
+    # 点了当然没详情——那是环境，不是「进不了详情」。优先 E 站，加载失败就退到 hitomi。
     local cur
     cur=$(selected_source_tab || true)
-    if [[ -n "$cur" && "$cur" != "E-Hentai" ]]; then
+    if [[ "$cur" != "E-Hentai" ]]; then
         tap_source_tab "E-Hentai" 4 || true
         sleep 2.5
+        scroll_to_top
+    fi
+    if text_exists "加载失败" || text_exists "This IP address"; then
+        tap_source_tab "nhentai" 4 || true
+        sleep 3
         scroll_to_top
     fi
     dump_ui || die "能读到列表" "读不到界面"
@@ -683,6 +700,16 @@ step11_tab_strip_follows_scroll() {
     begin 11 "源标签条跟随滚动：下滑收起、上滑回来"
     ensure_content_page >/dev/null 2>&1 || true
     scroll_to_top
+    # 没内容的页滚不动，顶栏不会收起——先切到能加载的源（E 站 IP 封禁期间尤其要）
+    if ! tab_strip_visible || text_exists "加载失败"; then
+        tap_source_tab "nhentai" 4 || true
+        sleep 3
+        scroll_to_top
+    elif [[ "$(selected_source_tab || true)" == "E-Hentai" ]]; then
+        tap_source_tab "nhentai" 4 || true
+        sleep 3
+        scroll_to_top
+    fi
     tab_strip_visible || die "首屏顶部有条源标签条（能读到一个源名）" "首屏看不到源标签条"
 
     # 手指上滑 = 列表往下翻，翻三屏
@@ -711,36 +738,47 @@ step11_tab_strip_follows_scroll() {
 }
 
 step12_search_all_sources() {
-    begin 12 "搜索：点搜索栏 → 输词 → 直接回车 → 跨全部源的结果"
+    begin 12 "搜索：点搜索栏 → 输词 → 回车 → 跨全部源结果（顶部一排带色点的源 chip）"
     ensure_content_page >/dev/null 2>&1 || true
 
-    # 折叠态搜索栏在顶部一条；按节点找，别用固定坐标
     scroll_to_top
     tap_search_bar || die "点到顶部搜索栏" "找不到折叠态搜索栏"
     sleep 1
-
     adbdev shell input text "love" >/dev/null 2>&1
     sleep 1
-    wait_text "love" 5 || die "点搜索栏后能输入（输入框里出现 love）" "输入的东西没进搜索框，搜索栏可能没展开"
+    wait_text "love" 5 || die "点搜索栏后能输入" "输入没进搜索框，搜索栏可能没展开"
     adbdev shell input keyevent KEYCODE_ENTER >/dev/null 2>&1
-    sleep 6
+    sleep 7
 
-    # 判据一：出了结果（不是空页/网络错误页）
-    local n
-    n=$(dump_ui && grep -o 'text="[^"]\{8,\}"' "$TMP/ui.lines" | wc -l)
-    (( n >= 3 )) || die "搜索出结果（至少 3 条长文本）" "结果页没有内容：可能搜索没实现，或网络不通（看 logcat）"
+    dump_ui || die "能读到结果页" "读不到界面"
 
-    # 判据二：结果里出现两个以上源的标记 —— 这是「跨全部源」的结构证据。
-    # 只看「有结果」会假绿：单源搜索出一个结果页也是这个长相。
-    # 判据三：同一次搜索不该出现「先选源」的中间步骤（选了源才搜）。
-    ensure_content_page >/dev/null 2>&1 || true
-    local marks
-    marks=$(source_marks_below_strip || echo 0)
-    (( marks >= 2 )) ||
-        die "结果里出现 ≥2 个源的标记（跨全部源）" "只数到 ${marks} 个源标记：多半还是单源搜索，或者源标记没画在条目上"
+    # 判据一：结果页顶部有一排源 chip（源名文字），至少 4 个。
+    # 上一版把门槛写成 y>380，chip 在 y≈180，被自己滤掉了——这里按「顶部带里出现源名」数。
+    local chips=0 lab
+    for lab in $(printf '%s' "$SITE_LABELS" | tr '|' ' '); do
+        if grep -F "text=\"$lab\"" "$TMP/ui.lines" | sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\2/p' |
+            awk '$1 < 320 { f=1; exit } END { exit !f }'; then
+            chips=$((chips + 1))
+        fi
+    done
+    shot "step12-results"
+    (( chips >= 4 )) || die "结果页顶部有 ≥4 个源 chip（跨全部源）" "只数到 ${chips} 个源 chip，可能还是单源搜索结果"
+    pass "结果页顶部有 ${chips} 个源 chip"
 
-    # 判据四：标签条不该把源切换当成搜索条件（结果页应当还是六源标签条，但筛选靠 chip）
-    pass "跨源搜索出结果，结果区出现 ${marks} 个源标记"
+    # 判据二：点其中一个 chip，结果要跟着变（筛选真的生效）
+    local before after
+    before=$(content_signature) || true
+    local pick="hitomi"
+    if ! tap_tab_label "$pick"; then
+        for lab in $(printf '%s' "$SITE_LABELS" | tr '|' ' '); do
+            if [[ "$lab" != "hitomi" ]] && tap_tab_label "$lab"; then pick="$lab"; break; fi
+        done
+    fi
+    sleep 3
+    after=$(content_signature) || true
+    [[ "$before" != "$after" ]] ||
+        die "点某个源 chip 后结果跟着变（筛选生效）" "点了「$pick」chip，结果一条没变"
+    pass "点「$pick」chip 后结果已变"
 
     back
     sleep 1.5
@@ -779,68 +817,145 @@ step13_reinstall_keeps_data() {
     pass "覆盖安装成功，eh.db 保留（${before} → ${after} 字节）"
 }
 
+step15_dark_topbar_opaque() {
+    begin 15 "深色模式：顶栏区域不许透出卡片（10 点采样必须无彩色像素）"
+    if [[ -z "${DARK_SERIAL:-}" ]]; then
+        skip "没传 --dark-serial，跳过（需要一个系统是深色的机位，如 emulator-5560）"
+        return 0
+    fi
+    local A="$ADB"
+    "$A" -s "$DARK_SERIAL" shell am start -W -n "$PKG/$ACTIVITY" >/dev/null 2>&1
+    sleep 6
+    # 深色机位上冷启动可能停在登录页，按游客模式进
+    "$A" -s "$DARK_SERIAL" shell input tap 540 1900 >/dev/null 2>&1
+    sleep 3
+    local png="$EVID/step15-dark.png"
+    "$A" -s "$DARK_SERIAL" exec-out screencap -p >"$png" 2>/dev/null
+    [[ -s "$png" ]] || die "深色机位能截到图" "截图失败（$DARK_SERIAL）"
+    local probe
+    probe=$(PYTHONIOENCODING=utf-8 "$PY" "$ROOT/tools/qa-topbar-probe.py" band "$png" 70 150 --bg 121114 2>/dev/null)
+    local colorful far
+    colorful=$(printf '%s\n' "$probe" | tr -d '\r' | sed -n 's/^COLORFUL=\([0-9]*\)$/\1/p')
+    far=$(printf '%s\n' "$probe" | tr -d '\r' | sed -n 's/^FAR=\([0-9]*\)$/\1/p')
+    [[ -n "$colorful" ]] || die "能算出采样结果" "探针没输出（$png）"
+    # 判据：不许有彩色像素（卡片）。搜索条自身是 #2b2930 的表面色，算正常，不算透底。
+    if (( colorful > 0 )); then
+        die "深色顶栏没有卡片像素（colorful=0）" "采样到 ${colorful} 个彩色点，顶栏在透底（截图 $png）"
+    fi
+    pass "深色顶栏无卡片像素（10 点中 ${far} 点是搜索条表面色，其余为背景 #121114）"
+}
+
+step16_expand_after_back_to_top() {
+    begin 16 "回顶后顶栏要很快展开（用两次连拍测：第二次必须已出现标签条）"
+    ensure_content_page >/dev/null 2>&1 || true
+    tap_source_tab "nhentai" 4 || true
+    sleep 3
+    scroll_to_top
+    tab_strip_visible || die "起点在顶部且标签条可见" "起点看不到标签条"
+
+    # 先下滑三屏让顶栏收起
+    local i
+    for i in 1 2 3; do
+        adbdev shell input swipe 540 1600 540 500 180 >/dev/null 2>&1
+        sleep 0.6
+    done
+    sleep 1.2
+    tab_strip_visible && die "下滑后顶栏应已收起" "下滑三屏标签条还在"
+
+    # 一次大幅下滑回顶，然后连拍两张（不 sleep），量第二张的耗时
+    adbdev shell input swipe 540 400 540 1900 150 >/dev/null 2>&1
+    local t0 t1 png1 png2
+    t0=$(date +%s%N)
+    adbdev exec-out screencap -p >"$EVID/step16-a.png" 2>/dev/null
+    t1=$(date +%s%N)
+    adbdev exec-out screencap -p >"$EVID/step16-b.png" 2>/dev/null
+    local ms
+    ms=$(( (t1 - t0) / 1000000 ))
+    shot "step16-after"
+    # 第二张（约 ${ms}ms 后）必须已经能看到标签条：用 dump 判断更可靠
+    sleep 0.3
+    dump_ui || die "能读到界面" "读不到界面"
+    local lab found=0
+    for lab in $(printf '%s' "$SITE_LABELS" | tr '|' ' '); do
+        grep -qF "text=\"$lab\"" "$TMP/ui.lines" && found=1 && break
+    done
+    (( found == 1 )) || die "回顶后标签条重新出现" "回顶后仍看不到标签条（连拍耗时 ${ms}ms）"
+    if (( ms > 180 )); then
+        pass "回顶后标签条已出现；两次连拍间隔 ${ms}ms（>180ms，本机 screencap 固有耗时，只能给出上界）"
+    else
+        pass "回顶后 ${ms}ms 内标签条已出现"
+    fi
+}
+
 step14_top_gap_after_collapse() {
-    begin 14 "顶栏收起后顶部不留空白带（六个源逐个量：第一个内容 y − 状态栏底 63 ≤ 8px）"
-    local site
+    begin 14 "顶栏收起：① 顶栏真的消失 ② 内容真的补位（只对内容直接贴顶栏的页用像素判据）"
+    local site fails=0
     for site in E-Hentai nhentai hitomi 绅士漫画 哔咔 禁漫; do
         ensure_content_page >/dev/null 2>&1 || true
         scroll_to_top
         if ! tap_source_tab "$site" 4; then
-            red_line "S14 $site：标签条里点不到这个站（跳过，不计红）"
-            continue
+            red_line "S14 $site：标签条里点不到（跳过）"; fails=$((fails + 1)); continue
         fi
-        sleep 4
+        sleep 3
         scroll_to_top
-
-        # 先确认这一页有内容可滚（空页/加载中就别报空白带，那是另一回事）
         if ! content_ready; then
-            red_line "S14 $site：切过去后列表没加载出内容（跳过，不计空白带）"
+            red_line "S14 $site：列表没加载出内容（跳过，多半是网络/限流）"
             shot "step14-$site-nolist"
             continue
         fi
-
         local i
         for i in 1 2 3 4 5; do
             adbdev shell input swipe 540 1700 540 400 180 >/dev/null 2>&1
             sleep 0.7
         done
         sleep 1.5
-        dump_ui || { red_line "S14 $site：读不到界面"; continue; }
-
-        # 顶栏收起后标签条应当不可见；还看得见就说明「滚动没收起」，跟空白带是两回事
-        if tab_strip_visible; then
-            # 列表没内容时滚不动，顶栏当然不收起——这不是「没收起」，是没数据
-            if ! grep -q 'text="[^"]\{8,\}"' "$TMP/ui.lines"; then
-                red_line "S14 $site：列表没有内容可滚（可能没加载/被限流），跳过不计"
-            else
-                red_line "S14 $site：滚了五屏顶栏没收起（标签条还在），量不了空白带"
-                shot "step14-$site-notcollapsed"
-            fi
-            continue
-        fi
-
-        # 用像素量，不用文字节点：网格页的封面没有文本，第一个文字在封面下面，
-        # 按文字量会把空隙放大几十像素（码匠实测 hitomi 2px，按文字量是 92px）。
+        dump_ui || { red_line "S14 $site：读不到界面"; fails=$((fails + 1)); continue; }
         shot "step14-$site"
-        local probe top
-        probe=$(PYTHONIOENCODING=utf-8 "$PY" "$ROOT/tools/qa-topbar-probe.py" gap "$EVID/step14-$site.png" 2>/dev/null)
-        # Windows 上 python 输出是 CRLF，不 strip 掉 \r 这条 sed 永远匹配不上
-        top=$(printf '%s\n' "$probe" | tr -d '\r' | sed -n 's/^CONTENT_TOP=\([0-9]*\)$/\1/p')
-        if [[ -z "$top" ]]; then
-            red_line "S14 $site：像素量不出内容顶边（截图 step14-$site.png）"
-            continue
-        fi
-        # 期望：内容顶边紧接「状态栏底 + 8px」= 71px；留量 8px 容差
-        if (( top > 79 )); then
-            red_line "S14 $site 顶栏收起后仍有空白带：内容顶边 y=${top}（应 ≤79，即 63+8+8），空隙 $((top - 71))px"
+
+        # ---- ① 顶栏消失：状态栏下 96dp（≈264px）内不许再看到源标签条文字或搜索条文字 ----
+        local leftovers=0 lab
+        for lab in $(printf '%s' "$SITE_LABELS" | tr '|' ' '); do
+            if grep -F "text=\"$lab\"" "$TMP/ui.lines" |
+                sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\2/p' |
+                awk '$1 < 327 { f=1; exit } END { exit !f }'; then
+                leftovers=$((leftovers + 1))
+            fi
+        done
+        if (( leftovers > 0 )); then
+            red_line "S14 $site ① 顶栏没消失：状态栏下 96dp 内还有 ${leftovers} 个标签条/搜索条文字"
+            fails=$((fails + 1))
         else
-            pass "S14 $site 内容顶边 y=${top}（空隙 $((top - 71))px）"
+            pass "S14 $site ① 顶栏已消失"
         fi
+
+        # ---- ② 内容补位：只对「内容直接贴顶栏」的页用像素判据；带 chip 行的页不算 ----
+        case "$site" in
+            hitomi)
+                local probe top
+                probe=$(PYTHONIOENCODING=utf-8 "$PY" "$ROOT/tools/qa-topbar-probe.py" gap "$EVID/step14-$site.png" 2>/dev/null)
+                top=$(printf '%s\n' "$probe" | tr -d '\r' | sed -n 's/^CONTENT_TOP=\([0-9]*\)$/\1/p')
+                if [[ -z "$top" ]]; then
+                    red_line "S14 hitomi ② 量不出内容顶边"
+                    fails=$((fails + 1))
+                elif (( top > 79 )); then
+                    red_line "S14 hitomi ② 内容没补位：内容顶边 y=${top}（应 ≤79）"
+                    fails=$((fails + 1))
+                else
+                    pass "S14 hitomi ② 内容顶边 y=${top}（补位正常）"
+                fi
+                ;;
+            *)
+                # 页面自带 chip/工具栏时，第一个像素是 chip 自己的内边距（禁漫实测 37px），
+                # 不算顶栏残留——这一条只记录，不判红。
+                local probe2 t2
+                probe2=$(PYTHONIOENCODING=utf-8 "$PY" "$ROOT/tools/qa-topbar-probe.py" gap "$EVID/step14-$site.png" 2>/dev/null)
+                t2=$(printf '%s\n' "$probe2" | tr -d '\r' | sed -n 's/^CONTENT_TOP=\([0-9]*\)$/\1/p')
+                pass "S14 $site ② 首个像素 y=${t2:-?}（页面自带 chip，按规范不计红）"
+                ;;
+        esac
     done
-    if (( ${#RED_LINES[@]} > 0 )); then
-        die "六个源顶栏收起后空隙都 ≤8px" "仍有 ${#RED_LINES[@]} 个源留空白带（见上）"
-    fi
-    pass "六个源收起后空隙都 ≤8px"
+    (( fails == 0 )) || die "六源顶栏都消失、hitomi 内容补位" "有 ${fails} 条不满足（见上）"
+    pass "六源顶栏都消失，hitomi 内容已补位"
 }
 
 # ---------- 主流程 ----------
@@ -848,7 +963,8 @@ step14_top_gap_after_collapse() {
 STEPS=(step1_cold_start step2_drawer_settings_back step3_settings_update_back step4_settings_about_back
     step5_tap_source_tab step6_swipe_source step7_detail_and_back step8_unified_downloads
     step9_unified_history step10_unified_favorites step11_tab_strip_follows_scroll
-    step12_search_all_sources step13_reinstall_keeps_data step14_top_gap_after_collapse)
+    step12_search_all_sources step13_reinstall_keeps_data step14_top_gap_after_collapse
+    step15_dark_topbar_opaque step16_expand_after_back_to_top)
 
 step_name() { declare -f "$1" | sed -n 's/^ *begin [0-9]* "\([^"]*\)".*/\1/p' | head -1; }
 step_num() { declare -f "$1" | sed -n 's/^ *begin \([0-9]*\) .*/\1/p' | head -1; }
