@@ -73,6 +73,8 @@ import com.hippo.ehviewer.ui.destinations.JmLoginScreenDestination
 import com.hippo.ehviewer.ui.destinations.ReaderScreenDestination
 import com.hippo.ehviewer.ui.main.NavigationIcon
 import com.hippo.ehviewer.ui.reader.ReaderScreenArgs
+import com.hippo.ehviewer.ui.screen.detail.DetailContentPadding
+import com.hippo.ehviewer.ui.screen.detail.DetailTopBar
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
@@ -124,15 +126,9 @@ fun AnimatedVisibilityScope.JmDetailScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = album?.name ?: stringResource(R.string.jm_site),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                navigationIcon = { NavigationIcon() },
+            DetailTopBar(
+                title = album?.name ?: stringResource(R.string.jm_site),
+                onBack = { navigator.popBackStack() },
             )
         },
     ) { paddingValues ->
@@ -265,7 +261,7 @@ private fun JmDetailContent(
         listOf(JmApi.Chapter(id = "${album.albumId}", name = "", sort = 1))
     }
     LazyColumn(
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+        contentPadding = DetailContentPadding,
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
