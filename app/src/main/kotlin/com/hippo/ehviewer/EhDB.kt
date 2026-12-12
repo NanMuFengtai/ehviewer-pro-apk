@@ -19,7 +19,9 @@ import android.database.sqlite.SQLiteDatabase
 import android.os.Looper
 import androidx.room.execSQL
 import androidx.room.immediateTransaction
+import androidx.room.useReaderConnection
 import androidx.room.useWriterConnection
+import androidx.sqlite.SQLiteStatement
 import arrow.fx.coroutines.resource
 import arrow.fx.coroutines.resourceScope
 import com.ehviewer.core.data.model.asEntity
@@ -54,6 +56,10 @@ import com.ehviewer.core.util.logcat
 import com.hippo.ehviewer.download.DownloadManager
 import com.hippo.ehviewer.history.EH_HISTORY_SQL
 import com.hippo.ehviewer.history.UnifiedHistoryRow
+import com.hippo.ehviewer.search.DOWNLOADED_GIDS_SQL
+import com.hippo.ehviewer.search.LOCAL_FAVORITE_GIDS_SQL
+import com.hippo.ehviewer.search.countsAsDownloaded
+import com.hippo.ehviewer.search.inPlaceholders
 import com.hippo.ehviewer.util.AppLog
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -63,6 +69,21 @@ import kotlinx.coroutines.withContext
 import okio.Path
 import okio.Path.Companion.toPath
 import splitties.init.appCtx
+
+/** 批量查询一次最多带多少个 gid：SQLite 老版本一条语句最多 999 个参数，留出余量。 */
+private const val GID_QUERY_CHUNK = 500
+
+/** 批量查询的一行：gid，必要时带下载状态（收藏表没有这列，给 0）。 */
+private data class GidRow(val gid: Long, val state: Int)
+
+/**
+ * 读可空文本列。
+ *
+ * androidx.sqlite 的 `getText` **不接受 NULL**（会抛 `NullPointerException: getString(...) must not be null`），
+ * 和 Android 老 Cursor 的 `getString` 行为不一样——LEFT JOIN 出来的 `TITLE` / `TOKEN` / `GID_TEXT`
+ * 完全可能是 NULL，必须先用 `isNull` 挡一下。
+ */
+private fun SQLiteStatement.textOrNull(index: Int): String? = if (isNull(index)) null else getText(index)
 
 object EhDB {
     private const val DB_NAME = "eh.db"
@@ -577,6 +598,63 @@ object EhDB {
     fun historyLazyList(site: String) = db.historyDao().joinListLazy(site)
 
     /**
+     * 批量查「这些 gid 里哪些在本机收藏里」。只读，给跨源搜索结果的标记用。
+     *
+     * 为什么按站点分批查而不是一次全表扫：搜索结果一页就几十条，分批 `IN` 走的是
+     * `(SITE, GID)` 复合主键的索引；全表扫在收藏上千条时反而更慢。
+     * 返回的是**命中集合**，调用方拿不到的就是没收藏。
+     */
+    suspend fun localFavoriteGids(site: String, gids: List<Long>): Set<Long> = withContext(Dispatchers.IO) {
+        if (gids.isEmpty()) return@withContext emptySet()
+        gids.chunked(GID_QUERY_CHUNK).flatMapTo(mutableSetOf()) { chunk ->
+            queryGidRows(LOCAL_FAVORITE_GIDS_SQL, site, chunk, readState = false).mapTo(mutableSetOf()) { it.gid }
+        }
+    }
+
+    /**
+     * 批量查「这些 gid 里哪些已经下载过」。
+     *
+     * 下载失败会留下 `STATE_INVALID` 的记录，那种不算「已下载」（点进去是空的）；
+     * 判定口径在 [countsAsDownloaded]，和下载页显示的状态用同一个常量。
+     */
+    suspend fun downloadedGids(site: String, gids: List<Long>): Set<Long> = withContext(Dispatchers.IO) {
+        if (gids.isEmpty()) return@withContext emptySet()
+        gids.chunked(GID_QUERY_CHUNK).flatMapTo(mutableSetOf()) { chunk ->
+            queryGidRows(DOWNLOADED_GIDS_SQL, site, chunk, readState = true)
+                .filter { countsAsDownloaded(it.state) }
+                .mapTo(mutableSetOf()) { it.gid }
+        }
+    }
+
+    /**
+     * 跑一条 `SELECT GID[, STATE] ... WHERE SITE = ? AND GID IN (?,?,…)`。
+     *
+     * 用 KMP 的 `useReaderConnection`，不走 `db.query`——本项目 Room 是
+     * `setDriver(AndroidSQLiteDriver())` 建的，`db.query(sql, args)` 在真机上会抛
+     * "Cannot return a SupportSQLiteOpenHelper since no ... Factory was configured"。
+     * 没有 STATE 列的那条（收藏）返回 state = 0，调用方不用管。
+     */
+    private suspend fun queryGidRows(
+        sqlPrefix: String,
+        site: String,
+        gids: List<Long>,
+        readState: Boolean,
+    ): List<GidRow> {
+        val sql = sqlPrefix + inPlaceholders(gids.size) + ")"
+        return db.useReaderConnection { tx ->
+            tx.usePrepared(sql) { stmt ->
+                stmt.bindText(1, site)
+                gids.forEachIndexed { index, gid -> stmt.bindLong(index + 2, gid) }
+                buildList {
+                    while (stmt.step()) {
+                        add(GidRow(gid = stmt.getLong(0), state = if (readState) stmt.getLong(1).toInt() else 0))
+                    }
+                }
+            }
+        }
+    }
+
+    /**
      * 统一历史（只读聚合）用的一次性查询：`HISTORY + GALLERIES + PROGRESS` 一次 JOIN 取回。
      *
      * 为什么不走 DAO：要的列跨三张表，Room 的 `@Relation` 只支持单列关联，多站点同 gid
@@ -586,31 +664,30 @@ object EhDB {
      * 只读，不改表结构；合并页分页靠 [limit]，调用方按 `offset + limit` 要。
      */
     suspend fun unifiedHistoryRows(limit: Int): List<UnifiedHistoryRow> = withContext(Dispatchers.IO) {
-        db.query(EH_HISTORY_SQL, arrayOf<Any>(limit)).use { cursor ->
-            val site = cursor.getColumnIndexOrThrow("SITE")
-            val gid = cursor.getColumnIndexOrThrow("GID")
-            val time = cursor.getColumnIndexOrThrow("TIME")
-            val page = cursor.getColumnIndexOrThrow("PAGE")
-            val pages = cursor.getColumnIndexOrThrow("PAGES")
-            val title = cursor.getColumnIndexOrThrow("TITLE")
-            val token = cursor.getColumnIndexOrThrow("TOKEN")
-            val thumb = cursor.getColumnIndexOrThrow("THUMB")
-            val gidText = cursor.getColumnIndexOrThrow("GID_TEXT")
-            buildList(cursor.count) {
-                while (cursor.moveToNext()) {
-                    add(
-                        UnifiedHistoryRow(
-                            site = cursor.getString(site) ?: SiteKey.EH,
-                            gid = cursor.getLong(gid),
-                            time = cursor.getLong(time),
-                            page = cursor.getInt(page),
-                            pages = cursor.getInt(pages),
-                            title = cursor.getString(title),
-                            token = cursor.getString(token),
-                            thumb = cursor.getString(thumb),
-                            gidText = cursor.getString(gidText),
-                        ),
-                    )
+        // 注意：这里必须走 KMP 的 SQLiteConnection（useReaderConnection），
+        // 不能用 `db.query(sql, args)` —— 那个重载要 SupportSQLiteOpenHelper，
+        // 而本项目的 Room 是 setDriver(AndroidSQLiteDriver()) 建的，真机上会抛
+        // "Cannot return a SupportSQLiteOpenHelper since no ... Factory was configured"。
+        db.useReaderConnection { tx ->
+            tx.usePrepared(EH_HISTORY_SQL) { stmt ->
+                stmt.bindLong(1, limit.toLong())
+                buildList {
+                    while (stmt.step()) {
+                        add(
+                            UnifiedHistoryRow(
+                                // 读列是 0 基（androidx.sqlite 的口径），绑参数才是 1 基——这里别搞反
+                                site = stmt.textOrNull(0) ?: SiteKey.EH,
+                                gid = stmt.getLong(1),
+                                time = stmt.getLong(2),
+                                page = stmt.getLong(3).toInt(),
+                                pages = stmt.getLong(4).toInt(),
+                                title = stmt.textOrNull(5),
+                                token = stmt.textOrNull(6),
+                                thumb = stmt.textOrNull(7),
+                                gidText = stmt.textOrNull(8),
+                            ),
+                        )
+                    }
                 }
             }
         }
