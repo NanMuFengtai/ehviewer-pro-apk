@@ -83,6 +83,8 @@ import com.hippo.ehviewer.ui.destinations.NhentaiListScreenDestination
 import com.hippo.ehviewer.ui.destinations.ReaderScreenDestination
 import com.hippo.ehviewer.ui.main.NavigationIcon
 import com.hippo.ehviewer.ui.reader.ReaderScreenArgs
+import com.hippo.ehviewer.ui.screen.detail.DetailContentPadding
+import com.hippo.ehviewer.ui.screen.detail.DetailTopBar
 import com.hippo.ehviewer.ui.screen.related.NhentaiRelatedRow
 import com.hippo.ehviewer.util.AppLog
 import com.ramcosta.composedestinations.annotation.Destination
@@ -126,15 +128,9 @@ fun AnimatedVisibilityScope.NhentaiDetailScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = detail?.displayTitle ?: stringResource(R.string.source_nhentai),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                navigationIcon = { NavigationIcon() },
+            DetailTopBar(
+                title = detail?.displayTitle ?: stringResource(R.string.source_nhentai),
+                onBack = { navigator.popBackStack() },
             )
         },
     ) { paddingValues ->
@@ -223,7 +219,7 @@ private fun NhentaiDetailGrid(
 ) {
     LazyVerticalGrid(
         columns = GridCells.Fixed(3),
-        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 24.dp),
+        contentPadding = DetailContentPadding,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier.fillMaxSize(),

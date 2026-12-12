@@ -59,6 +59,8 @@ import com.hippo.ehviewer.ui.destinations.PicacgDetailScreenDestination
 import com.hippo.ehviewer.ui.destinations.ReaderScreenDestination
 import com.hippo.ehviewer.ui.main.NavigationIcon
 import com.hippo.ehviewer.ui.reader.ReaderScreenArgs
+import com.hippo.ehviewer.ui.screen.detail.DetailStyle
+import com.hippo.ehviewer.ui.screen.detail.DetailTopBar
 import com.hippo.ehviewer.ui.startDownload
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
@@ -125,17 +127,13 @@ fun AnimatedVisibilityScope.PicacgDetailScreen(
     Scaffold(
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
-            TopAppBar(
-                title = { Text(text = "哔咔", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                navigationIcon = { NavigationIcon() },
-                actions = {
-                    TextButton(onClick = { favMenuOpen = true }) {
-                        Text(
-                            text = if (vm.localFavorited || vm.networkFavorited == true) "已收藏" else "收藏",
-                        )
-                    }
-                },
-            )
+            DetailTopBar(title = "哔咔", onBack = { navigator.popBackStack() }) {
+                TextButton(onClick = { favMenuOpen = true }) {
+                    Text(
+                        text = if (vm.localFavorited || vm.networkFavorited == true) "已收藏" else "收藏",
+                    )
+                }
+            }
         },
     ) { paddingValues ->
         val detail = vm.detail
@@ -308,15 +306,15 @@ private fun PicacgDetailContent(
 
     LazyColumn(modifier = Modifier.fillMaxSize()) {
         item {
-            Row(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = DetailStyle.horizontal, vertical = DetailStyle.top)) {
                 PicacgImage(
                     image = gallery.cover,
                     modifier = Modifier
-                        .width(140.dp)
+                        .width(DetailStyle.coverWidth)
                         .aspectRatio(0.72f)
                         .clip(MaterialTheme.shapes.medium),
                 )
-                Spacer(Modifier.width(14.dp))
+                Spacer(Modifier.width(DetailStyle.coverGap))
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Text(text = gallery.title, style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(6.dp))
@@ -362,6 +360,10 @@ private fun PicacgDetailContent(
                     latestChapter = latestChapter,
                     progressOf = progressOf,
                 )
+                // 一本一任务：整本（所有话）交给下载器，每话落一个子目录
+                OutlinedButton(onClick = onDownload, modifier = Modifier.weight(1f)) {
+                    Text(text = "下载本子")
+                }
                 Button(
                     onClick = {
                         if (resume != null) {
@@ -380,10 +382,6 @@ private fun PicacgDetailContent(
                             else -> "开始阅读"
                         },
                     )
-                }
-                // 一本一任务：整本（所有话）交给下载器，每话落一个子目录
-                OutlinedButton(onClick = onDownload, modifier = Modifier.weight(1f)) {
-                    Text(text = "下载本子")
                 }
             }
             Spacer(Modifier.height(12.dp))

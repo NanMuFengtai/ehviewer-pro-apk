@@ -22,6 +22,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -41,6 +42,9 @@ import com.hippo.ehviewer.ui.LocalSnackBarHostState
 import com.hippo.ehviewer.ui.Screen
 import com.hippo.ehviewer.ui.destinations.ReaderScreenDestination
 import com.hippo.ehviewer.ui.reader.ReaderScreenArgs
+import com.hippo.ehviewer.ui.screen.detail.DetailStyle
+import com.hippo.ehviewer.ui.screen.detail.DetailTopBar
+import com.hippo.ehviewer.ui.screen.detail.detailContentPadding
 import com.hippo.ehviewer.ui.startDownload
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
@@ -61,42 +65,48 @@ fun AnimatedVisibilityScope.HtmangaDetailScreen(
     val detail = vm.detail
     val error = vm.error
 
-    when {
-        detail == null && vm.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator()
-        }
-        detail == null && error != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = error,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                )
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    text = "重试",
-                    modifier = Modifier
-                        .clip(MaterialTheme.shapes.small)
-                        .clickable { vm.reload() }
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    color = MaterialTheme.colorScheme.primary,
+    Scaffold(
+        topBar = { DetailTopBar(title = detail?.gallery?.title ?: "绅士漫画", onBack = { navigator.popBackStack() }) },
+    ) { padding ->
+        Box(modifier = Modifier.padding(padding).fillMaxSize()) {
+            when {
+                detail == null && vm.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+                detail == null && error != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = error,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            text = "重试",
+                            modifier = Modifier
+                                .clip(MaterialTheme.shapes.small)
+                                .clickable { vm.reload() }
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+                detail != null -> HtmangaDetailContent(
+                    detail = detail,
+                    onRead = { page ->
+                        navigator.navigate(ReaderScreenDestination(ReaderScreenArgs.Htmanga(args.id, page)))
+                    },
+                    onDownload = {
+                        val entity = sourceGalleryEntity(SiteKey.HTMANGA, detail.gallery, detail.pages.size)
+                        if (entity == null) {
+                            scope.launch { snackbar.showSnackbar("这本的 id 不是数字，暂时不能下载") }
+                        } else {
+                            launchUI { startDownload(false, entity) }
+                        }
+                    },
                 )
             }
         }
-        detail != null -> HtmangaDetailContent(
-            detail = detail,
-            onRead = { page ->
-                navigator.navigate(ReaderScreenDestination(ReaderScreenArgs.Htmanga(args.id, page)))
-            },
-            onDownload = {
-                val entity = sourceGalleryEntity(SiteKey.HTMANGA, detail.gallery, detail.pages.size)
-                if (entity == null) {
-                    scope.launch { snackbar.showSnackbar("这本的 id 不是数字，暂时不能下载") }
-                } else {
-                    launchUI { startDownload(false, entity) }
-                }
-            },
-        )
     }
 }
 
@@ -111,17 +121,17 @@ private fun HtmangaDetailContent(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
+            .detailContentPadding(),
     ) {
         Row(verticalAlignment = Alignment.Top) {
             HtmangaCover(
                 image = gallery.cover,
                 modifier = Modifier
-                    .width(140.dp)
+                    .width(DetailStyle.coverWidth)
                     .aspectRatio(0.72f)
                     .clip(RoundedCornerShape(12.dp)),
             )
-            Spacer(Modifier.width(16.dp))
+            Spacer(Modifier.width(DetailStyle.coverGap))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = gallery.title,

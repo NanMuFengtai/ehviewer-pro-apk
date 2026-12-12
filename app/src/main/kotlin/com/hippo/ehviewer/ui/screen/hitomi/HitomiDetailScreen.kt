@@ -24,6 +24,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -51,6 +52,9 @@ import com.hippo.ehviewer.ui.destinations.HitomiDetailScreenDestination
 import com.hippo.ehviewer.ui.destinations.HitomiListScreenDestination
 import com.hippo.ehviewer.ui.destinations.ReaderScreenDestination
 import com.hippo.ehviewer.ui.reader.ReaderScreenArgs
+import com.hippo.ehviewer.ui.screen.detail.DetailContentPadding
+import com.hippo.ehviewer.ui.screen.detail.DetailStyle
+import com.hippo.ehviewer.ui.screen.detail.DetailTopBar
 import com.hippo.ehviewer.ui.startDownload
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
@@ -79,53 +83,59 @@ fun AnimatedVisibilityScope.HitomiDetailScreen(
     val pageCount = detail?.pages?.size ?: 0
     val startPage = savedPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
 
-    when {
-        detail == null && vm.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator()
-        }
-        detail == null && error != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = error,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                )
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    text = "重试",
-                    modifier = Modifier
-                        .clip(MaterialTheme.shapes.small)
-                        .clickable { vm.reload() }
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    color = MaterialTheme.colorScheme.primary,
+    Scaffold(
+        topBar = { DetailTopBar(title = detail?.gallery?.title ?: "hitomi", onBack = { navigator.popBackStack() }) },
+    ) { padding ->
+        Box(modifier = Modifier.padding(padding).fillMaxSize()) {
+            when {
+                detail == null && vm.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+                detail == null && error != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = error,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            text = "重试",
+                            modifier = Modifier
+                                .clip(MaterialTheme.shapes.small)
+                                .clickable { vm.reload() }
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+                detail != null -> HitomiDetailContent(
+                    detail = detail,
+                    related = vm.related,
+                    onOpenGallery = { id -> navigator.navigate(HitomiDetailScreenDestination(HitomiDetailArgs(id))) },
+                    onTag = { tag -> navigateTag(navigator, tag) },
+                    onRead = { page ->
+                        if (detail.gallery.hasVideo) {
+                            scope.launch { snackbar.showSnackbar("视频画廊，本批不支持播放") }
+                        } else {
+                            navigator.navigate(ReaderScreenDestination(ReaderScreenArgs.Hitomi(args.id, page)))
+                        }
+                    },
+                    onUnsupported = { what ->
+                        scope.launch { snackbar.showSnackbar(what) }
+                    },
+                    onDownload = {
+                        val entity = sourceGalleryEntity(SiteKey.HITOMI, detail.gallery, detail.pages.size)
+                        if (entity == null) {
+                            scope.launch { snackbar.showSnackbar("这本的 id 不是数字，暂时不能下载") }
+                        } else {
+                            launchUI { startDownload(false, entity) }
+                        }
+                    },
+                    startPage = startPage,
                 )
             }
         }
-        detail != null -> HitomiDetailContent(
-            detail = detail,
-            related = vm.related,
-            onOpenGallery = { id -> navigator.navigate(HitomiDetailScreenDestination(HitomiDetailArgs(id))) },
-            onTag = { tag -> navigateTag(navigator, tag) },
-            onRead = { page ->
-                if (detail.gallery.hasVideo) {
-                    scope.launch { snackbar.showSnackbar("视频画廊，本批不支持播放") }
-                } else {
-                    navigator.navigate(ReaderScreenDestination(ReaderScreenArgs.Hitomi(args.id, page)))
-                }
-            },
-            onUnsupported = { what ->
-                scope.launch { snackbar.showSnackbar(what) }
-            },
-            onDownload = {
-                val entity = sourceGalleryEntity(SiteKey.HITOMI, detail.gallery, detail.pages.size)
-                if (entity == null) {
-                    scope.launch { snackbar.showSnackbar("这本的 id 不是数字，暂时不能下载") }
-                } else {
-                    launchUI { startDownload(false, entity) }
-                }
-            },
-            startPage = startPage,
-        )
     }
 }
 
@@ -154,8 +164,8 @@ private fun HitomiDetailContent(
 ) {
     val gallery = detail.gallery
     LazyColumn(
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = DetailContentPadding,
+        verticalArrangement = Arrangement.spacedBy(DetailStyle.blockGap),
         modifier = Modifier.fillMaxSize(),
     ) {
         item(key = "header") {
