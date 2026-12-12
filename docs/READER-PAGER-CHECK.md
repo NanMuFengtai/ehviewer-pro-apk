@@ -5,9 +5,11 @@
 
 ## 0. 验证对象与前提
 
-- 被测包：`app-x86_64-debug.apk`，`versionName 1.0.83-SNAPSHOT`。来源是
-  `D:\dev\EhViewerPro-mainwork` 工作区里的**未提交**连页改动（`SourcePager.kt` 等，文件最后改动 09:22），
-  用它 09:36 构建出来的 debug 包。提交后的版本需要再跑一遍第 2 节。
+- 被测包两版：
+  1. `1.0.83-SNAPSHOT`：`D:\dev\EhViewerPro-mainwork` 里**未提交**的连页改动（09:22 最后改动，09:36 构建）——
+     第 1、2 节的四条路径和两个问题都是在它上面验的。
+  2. `1.0.88-SNAPSHOT`：码匠提交 `2a068ac`（连页主改动）+ `cad7312` + `e400140`（顶栏底色）之后，
+     我在自己的 worktree 上重编的 debug 包，用来复核修复和返回栈（见 3.2 与 3.5）。
 - 机位：自建 AVD `pager`（`emulator-5562`，guests 模式，1080×2400/420dpi）。
   5560 上另有自动化在跑（09:44 把我的进程 force-stop 过），没在上面验，免得互相踩。
 - 网络：模拟器 `-http-proxy http://127.0.0.1:7890`。E 站、nhentai、hitomi 可访；
@@ -66,16 +68,23 @@ VM 挂在 NavBackStackEntry 上（各 ListScreen 的 `viewModel {}`），pager �
 修法（一行）：pager 直接用 `Sites.all`，或标签条传 `SOURCE_PAGER_ORDER`——
 两处顺序必须同源，别再各写一份。
 
-### 3.2 标签条回显时压在列表卡片上（没有底色）
+### 3.2 标签条回显时压在列表卡片上（没有底色）——`e400140` 修了一半
 
-上滑让搜索条和标签条回显时，标签条是浮层、没有不透明背景，列表卡片会从标签之间透出来：
+初版（1.0.83）上滑让搜索条和标签条回显时，标签条是浮层、没有不透明背景，列表卡片会从标签之间透出来：
 `12-tabstrip-overlap-bug.jpg`、`12b-tabstrip-overlap-bug2.jpg`（E-Hentai 胶囊直接压在
 「[Yamakami Tadashi] OOT FemLink」标题上）。
 
-原因是 `SearchBarScreen` 里 `topStrip` 只是 `Box(offset = searchBarOffsetY)` 跟着位移，
-Scaffold 预留的顶部空间只算了搜索条高度，没有给标签条一个同高度的占位或底色。
-建议：给标签条那一行（或整个 topBar Column）加 `background(MaterialTheme.colorScheme.surface)`
-+ 顶部占位高度，收起时一起位移。
+码匠 `e400140` 给标签条那一层加了 `background(background)` + 上下 6dp 内边距，标签条本体已经
+不透了。但**搜索条底边到标签条顶边那条 ~16dp 的缝仍然透明**：1.0.88 实测滚动后
+卡片标题会从那一条缝里露出来，见 `16-tabstrip-gap-1088.jpg`（「牛牧ジュリ は 特異現象である」
+那行字压在搜索条和 E-Hentai 胶囊之间）。
+
+根因没变：`SearchBarScreen` 里 `Spacer(InputFieldHeight + 16.dp)` 和标签条是两块，
+只有标签条加了底色；搜索条本身浮在 `TopCenter`，中间那段占位是透明的。
+
+建议：把「占位 Spacer + 标签条」放进同一个带 `background(surface)` 的 Column，
+让这个 Column 一起 `offset { IntOffset(0, searchBarOffsetY()) }`；状态栏那条 scrim 留在外面不动。
+这样搜索条、缝、标签条是一整块不透明的，收起时一起滑走。
 
 ### 3.3 附带观察（不算 bug，供参考）
 
@@ -84,6 +93,18 @@ Scaffold 预留的顶部空间只算了搜索条高度，没有给标签条一�
 - 哔咔、禁漫 guest 下没登录，只验到列表/详情入口，阅读链路没走完。
 - 5562 首启时 System UI 报过 ANR（宿主同时在跑 4 个模拟器 + 各自构建），是环境卡，
   不是 app 崩，等它缓过来后所有路径都正常。
+
+### 3.4 搜索栏还没接到全源结果页（路径 1 暂时只能从「换源」进）
+
+`2a068ac` 里已经有 `UnifiedSearchEntry.kt` 的 `openUnifiedSearch(origin, query)`，
+但全仓搜不到调用点——六个列表页的搜索条提交还是各自搜本页。所以本轮的「跨源结果 → 详情 →
+阅读器」是从阅读器快捷条「换源」进的全源页验的；等搜索条接上后再补一遍从搜索框直接进的路径。
+
+### 3.5 1.0.88 复核（返回栈）
+
+`2a068ac` 动过五个列表页 + MainActivity，所以返回栈在 1.0.88 上重测：
+列表 → 详情 → 阅读器 → 返回 → 详情 → 返回 → 列表，`dumpsys` 每次都是 `MainActivity` resumed，
+标签条仍在，没有退回 Launcher。判定：红线没被这轮改动带坏。
 
 ## 4. 复现（换机器时）
 
