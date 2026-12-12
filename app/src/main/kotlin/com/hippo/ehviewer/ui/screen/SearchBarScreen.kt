@@ -80,6 +80,7 @@ import com.hippo.ehviewer.ui.LocalNavDrawerState
 import com.hippo.ehviewer.ui.destinations.ImageSearchScreenDestination
 import com.hippo.ehviewer.ui.theme.scrim
 import com.hippo.ehviewer.ui.tools.DialogState
+import com.hippo.ehviewer.ui.tools.RefreshableContent
 import com.hippo.ehviewer.ui.tools.awaitConfirmationOrCancel
 import com.hippo.ehviewer.ui.tools.rememberCompositionActiveState
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
@@ -124,6 +125,12 @@ fun SearchBarScreen(
     topStrip: (@Composable () -> Unit)? = null,
     filter: @Composable (() -> Unit)? = null,
     floatingActionButton: @Composable () -> Unit = {},
+    /**
+     * 下拉刷新：传了就包一层 [RefreshableContent]，不传就是普通列表。
+     * 搜索条右上角的刷新按钮已经撤掉，刷新只能靠下拉。
+     */
+    isRefreshing: Boolean = false,
+    onRefresh: (() -> Unit)? = null,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     var mSuggestionList by remember { mutableStateOf(emptyList<Suggestion>()) }
@@ -232,7 +239,21 @@ fun SearchBarScreen(
                 }
             },
             floatingActionButton = floatingActionButton,
-            content = content,
+            content = { padding ->
+                if (onRefresh == null) {
+                    content(padding)
+                } else {
+                    // 必须 fillMaxSize：PullToRefreshBox 的 nestedScroll 挂在它自己的 Box 上，
+                    // 不给尺寸的话，某些布局（Scaffold content 直接放）下拖拽不会传到它这里
+                    RefreshableContent(
+                        isLoading = isRefreshing,
+                        onRefresh = onRefresh,
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        content(padding)
+                    }
+                }
+            },
         )
         // https://issuetracker.google.com/337191298
         // Workaround for can't exit SearchBar due to refocus in non-touch mode

@@ -6,21 +6,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.ehviewer.core.source.QueryMode
-import com.ehviewer.core.source.SourceGallery
-import com.ehviewer.core.source.SourceQuery
 import com.ehviewer.core.source.search.QueryMapping
 import com.ehviewer.core.util.withIOContext
-import com.hippo.ehviewer.client.EhEngine
-import com.hippo.ehviewer.client.data.ListUrlBuilder
-import com.hippo.ehviewer.client.data.ListUrlBuilder.Companion.MODE_NORMAL
-import com.hippo.ehviewer.hitomi.HitomiRepository
-import com.hippo.ehviewer.hitomi.hitomiErrorText
-import com.hippo.ehviewer.htmanga.HtmangaRepository
-import com.hippo.ehviewer.htmanga.htmangaErrorText
-import com.hippo.ehviewer.nhentai.NhentaiApi
-import com.hippo.ehviewer.picacg.PicacgRepository
-import com.hippo.ehviewer.picacg.picacgErrorText
 import com.hippo.ehviewer.util.AppLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -30,8 +17,6 @@ private const val TAG = "SourceResearch"
 
 /** 换源连点去抖：E 站搜索有限流，切来切去不能每次都打一发。 */
 private const val SWITCH_DEBOUNCE_MS = 500L
-
-private const val PAGE_SIZE = 25
 
 /**
  * 统一后的列表卡片。三个源的数据模型差得远，这里只留 UI 真正要画的东西，
@@ -194,7 +179,7 @@ class SourceResearchViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                state.error = errorText(source, e)
+                state.error = sourceErrorText(source, e)
                 AppLog.w(TAG, "$source fetch failed", e)
             } finally {
                 state.loading = false
@@ -202,128 +187,13 @@ class SourceResearchViewModel(
         }
     }
 
+    /** 取一页交给 [SourceSearchApi]：换源页和「搜全部」页共用同一份单源取数代码。 */
     private suspend fun fetch(source: ResearchSource, state: SourceListState, reset: Boolean) {
         val mapping = state.mapping ?: return
-        when (source) {
-            ResearchSource.EH -> fetchEh(state, mapping, reset)
-            ResearchSource.NHENTAI -> fetchNhentai(state, mapping, reset)
-            ResearchSource.HITOMI -> fetchHitomi(state, mapping, reset)
-            ResearchSource.HTMANGA -> fetchHtmanga(state, mapping, reset)
-            // 哔咔走同一个 Source 契约（PicacgRepository.source()），不另写解析
-            ResearchSource.PICACG -> fetchPicacg(state, mapping, reset)
-        }
-    }
-
-    private suspend fun fetchEh(state: SourceListState, mapping: MappedQuery, reset: Boolean) {
-        val url = if (reset) {
-            ListUrlBuilder(MODE_NORMAL, keyword = mapping.text).build()
-        } else {
-            state.nextPageUrl() ?: return
-        }
-        val result = EhEngine.getGalleryList(url)
-        val items = result.galleryInfoList.map { info ->
-            ResearchItem(
-                source = ResearchSource.EH,
-                id = info.gid.toString(),
-                title = info.title ?: info.titleJpn.orEmpty(),
-                pages = info.pages,
-                language = info.simpleLanguage,
-                payload = info,
-            )
-        }
-        state.apply(reset = reset, next = items, more = result.next != null, url = result.next)
-        AppLog.i(TAG, "eh page ${state.page} loaded ${items.size} more=${result.next != null}")
-    }
-
-    private suspend fun fetchNhentai(state: SourceListState, mapping: MappedQuery, reset: Boolean) {
-        // 统一用 0 基页号，nhentai 接口是 1 基
-        val index = if (reset) 0 else state.page + 1
-        val apiPage = index + 1
-        val paged = NhentaiApi.search(mapping.text, apiPage)
-        val items = paged.result.map { item ->
-            ResearchItem(
-                source = ResearchSource.NHENTAI,
-                id = item.id.toString(),
-                title = item.title,
-                pages = item.num_pages,
-                language = null,
-                payload = item,
-            )
-        }
-        state.apply(reset = reset, next = items, more = apiPage < paged.num_pages)
-        AppLog.i(TAG, "nhentai page $apiPage loaded ${items.size} of ${paged.num_pages}")
-    }
-
-    private suspend fun fetchHitomi(state: SourceListState, mapping: MappedQuery, reset: Boolean) {
-        val next = if (reset) 0 else state.page + 1
-        val page = HitomiRepository.source().list(
-            SourceQuery(mode = QueryMode.SEARCH, text = mapping.text, page = next, pageSize = PAGE_SIZE),
-        )
-        val items = page.galleries.map { gallery: SourceGallery ->
-            ResearchItem(
-                source = ResearchSource.HITOMI,
-                id = gallery.id,
-                title = gallery.title,
-                pages = gallery.pageCount,
-                language = gallery.language,
-                payload = gallery,
-            )
-        }
-        state.apply(reset = reset, next = items, more = page.hasMore)
-        AppLog.i(TAG, "hitomi page $next loaded ${items.size} more=${page.hasMore}")
-    }
-
-    /**
-     * 绅士漫画（HTML 源）：关键词搜索 + 分页，没有章节。
-     * 它的封面不需要 Referer，卡片直接走 URL。
-     */
-    private suspend fun fetchHtmanga(state: SourceListState, mapping: MappedQuery, reset: Boolean) {
-        val next = if (reset) 0 else state.page + 1
-        val page = HtmangaRepository.list(
-            SourceQuery(mode = QueryMode.SEARCH, text = mapping.text, page = next, pageSize = PAGE_SIZE),
-        )
-        val items = page.galleries.map { gallery ->
-            ResearchItem(
-                source = ResearchSource.HTMANGA,
-                id = gallery.id,
-                title = gallery.title,
-                pages = gallery.pageCount,
-                language = gallery.language,
-                payload = gallery,
-            )
-        }
-        state.apply(reset = reset, next = items, more = page.hasMore)
-        AppLog.i(TAG, "htmanga page $next loaded ${items.size} more=${page.hasMore}")
-    }
-
-    /**
-     * 哔咔：接口搜索只有关键词，页表/封面和哔咔列表页完全同源（[PicacgRepository.source]）。
-     * 没登录时 source 会抛 Unauthorized，文案由 [picacgErrorText] 给「去登录」那句。
-     */
-    private suspend fun fetchPicacg(state: SourceListState, mapping: MappedQuery, reset: Boolean) {
-        val next = if (reset) 0 else state.page + 1
-        val page = PicacgRepository.source().list(
-            SourceQuery(mode = QueryMode.SEARCH, text = mapping.text, page = next, pageSize = PAGE_SIZE),
-        )
-        val items = page.galleries.map { gallery ->
-            ResearchItem(
-                source = ResearchSource.PICACG,
-                id = gallery.id,
-                title = gallery.title,
-                pages = gallery.pageCount,
-                language = gallery.language,
-                payload = gallery,
-            )
-        }
-        state.apply(reset = reset, next = items, more = page.hasMore)
-        AppLog.i(TAG, "picacg page $next loaded ${items.size} more=${page.hasMore}")
-    }
-
-    private fun errorText(source: ResearchSource, error: Throwable): String = when (source) {
-        ResearchSource.EH -> error.message?.takeIf { it.isNotBlank() } ?: "E-Hentai 搜索失败"
-        ResearchSource.NHENTAI -> error.message?.takeIf { it.isNotBlank() } ?: "nhentai 搜索失败"
-        ResearchSource.HITOMI -> hitomiErrorText(error)
-        ResearchSource.HTMANGA -> htmangaErrorText(error)
-        ResearchSource.PICACG -> picacgErrorText(error)
+        val nextPage = if (reset) 0 else state.page + 1
+        val nextUrl = if (reset) null else state.nextPageUrl()
+        val result = SourceSearchApi.default.fetchPage(source, mapping, nextPage, nextUrl)
+        state.apply(reset = reset, next = result.items, more = result.hasMore, url = result.nextUrl)
+        AppLog.i(TAG, "$source page $nextPage loaded ${result.items.size} more=${result.hasMore}")
     }
 }

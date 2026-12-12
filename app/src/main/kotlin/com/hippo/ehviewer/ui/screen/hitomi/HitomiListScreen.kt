@@ -139,14 +139,13 @@ fun AnimatedVisibilityScope.HitomiListScreen(
                         )
                     }
                 }
-                IconButton(onClick = { vm.reload() }) {
-                    Icon(imageVector = Icons.Default.Refresh, contentDescription = "刷新")
-                }
                 IconButton(onClick = { domainDialog = true }) {
                     Icon(imageVector = Icons.Default.Settings, contentDescription = "hitomi 域名")
                 }
             }
         },
+        isRefreshing = vm.loading,
+        onRefresh = { vm.reload() },
     ) { contentPadding ->
         Column(modifier = Modifier.padding(contentPadding).fillMaxSize()) {
             if (args.mode == HITOMI_MODE_POPULAR && vm.appliedQuery.isBlank()) {

@@ -116,6 +116,8 @@ fun AnimatedVisibilityScope.PicacgListScreen(
         searchFieldHint = "搜标题或标签",
         searchFieldState = searchFieldState,
         topStrip = { SourceTabStrip(onSelect = ::switchContentSource) },
+        isRefreshing = vm.loading,
+        onRefresh = { vm.reload() },
     ) { contentPadding ->
         Column(modifier = Modifier.padding(contentPadding).fillMaxSize()) {
             if (!vm.signedIn) {

@@ -194,11 +194,6 @@ fun AnimatedVisibilityScope.NhentaiListScreen(
                     )
                 }
             }
-            IconButton(
-                onClick = { vm.reload() },
-            ) {
-                Icon(imageVector = Icons.Default.Refresh, contentDescription = null)
-            }
             // 时间段筛选：nhentai 接口没有日期参数，靠 gallery id 与上传时间的对应关系在本地筛
             IconButton(
                 onClick = { showDateFilter = true },
@@ -234,6 +229,8 @@ fun AnimatedVisibilityScope.NhentaiListScreen(
                 }
             }
         },
+        isRefreshing = vm.loading,
+        onRefresh = { vm.reload() },
     ) { contentPadding ->
         Box(modifier = Modifier.padding(contentPadding).fillMaxSize()) {
             val error = vm.error

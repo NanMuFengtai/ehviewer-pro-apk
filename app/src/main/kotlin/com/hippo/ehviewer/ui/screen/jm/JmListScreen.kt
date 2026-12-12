@@ -111,15 +111,8 @@ fun AnimatedVisibilityScope.JmListScreen(
         searchFieldHint = stringResource(R.string.jm_search_hint),
         searchFieldState = searchFieldState,
         topStrip = { SourceTabStrip(onSelect = ::switchContentSource) },
-        trailingIcon = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
-                    onClick = { vm.reload() },
-                ) {
-                    Icon(imageVector = Icons.Default.Refresh, contentDescription = null)
-                }
-            }
-        },
+        isRefreshing = vm.loading,
+        onRefresh = { vm.reload() },
     ) { contentPadding ->
         Column(modifier = Modifier.padding(contentPadding).fillMaxSize()) {
             LazyRow(

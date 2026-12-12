@@ -111,14 +111,13 @@ fun AnimatedVisibilityScope.HtmangaListScreen(
         topStrip = { SourceTabStrip(onSelect = ::switchContentSource) },
         trailingIcon = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { vm.reload() }) {
-                    Icon(imageVector = Icons.Default.Refresh, contentDescription = "刷新")
-                }
                 IconButton(onClick = { domainDialog = true }) {
                     Icon(imageVector = Icons.Default.Settings, contentDescription = "wnacg 域名")
                 }
             }
         },
+        isRefreshing = vm.loading,
+        onRefresh = { vm.reload() },
     ) { contentPadding ->
         Column(modifier = Modifier.padding(contentPadding).fillMaxSize()) {
             if (vm.appliedQuery.isBlank()) {
