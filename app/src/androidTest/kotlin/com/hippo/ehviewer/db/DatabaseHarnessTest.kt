@@ -224,6 +224,13 @@ class DatabaseHarnessTest {
     @Test
     fun seedDownloads() = runBlocking<Unit> {
         val count = arg("count")?.toIntOrNull() ?: 100
+        // 给「指定这一本」留个口子：验搜索结果上的「已下载」标记时，用它给一个真实的 gid 造行
+        val singleGid = arg("gid")?.toLongOrNull()
+        if (singleGid != null) {
+            seedOneDownload(singleGid, arg("site") ?: SiteKey.EH, arg("title") ?: "指定下载 $singleGid")
+            Log.i(tag, "SEED one download gid=$singleGid site=${arg("site") ?: SiteKey.EH}")
+            return@runBlocking
+        }
         val sites = (arg("sites") ?: arg("site") ?: SiteKey.EH).split(',').map { it.trim() }.filter { it.isNotEmpty() }
         val labels = (arg("labels") ?: arg("label") ?: "默认").split(',').map { it.trim() }.filter { it.isNotEmpty() }
         // 下载表的 LABEL 列有外键指向 DownloadLabel，标签必须先存在，否则整条 insert 被拒
@@ -270,6 +277,42 @@ class DatabaseHarnessTest {
             )
         }
         Log.i("DB-HARNESS", "SEED downloads=$count sites=$sites labels=$labels")
+    }
+
+    /** 给一个指定 (site, gid) 造一条「已下载」记录（只写库，盘上没有文件）。 */
+    private suspend fun seedOneDownload(gid: Long, site: String, title: String) {
+        val existing = EhDB.getAllDownloadLabelList().map { it.label }.toSet()
+        if ("默认" !in existing) EhDB.addDownloadLabel(DownloadLabel(label = "默认", position = 0))
+        val gallery = GalleryEntity(
+            gid = gid,
+            token = "one$gid",
+            title = title,
+            titleJpn = null,
+            thumbKey = null,
+            category = 1,
+            posted = null,
+            uploader = null,
+            rating = 4.0f,
+            simpleTags = null,
+            pages = 12,
+            simpleLanguage = null,
+            favoriteSlot = -2,
+            site = site,
+        )
+        EhDB.putGalleryInfo(gallery)
+        EhDB.putDownloadInfo(
+            DownloadInfo(
+                galleryInfo = gallery,
+                dirname = "one-$gid",
+                downloadInfo = DownloadEntity(
+                    gid = gid,
+                    state = DownloadInfo.STATE_FINISH,
+                    time = System.currentTimeMillis(),
+                    label = "默认",
+                    site = site,
+                ),
+            ),
+        )
     }
 
     /** 六个源各灌一本本地收藏（gid 995000+i），给「全部收藏」合并页的回归用。 */

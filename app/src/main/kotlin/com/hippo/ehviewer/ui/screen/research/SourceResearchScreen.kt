@@ -20,7 +20,10 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -34,12 +37,16 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -49,12 +56,14 @@ import com.ehviewer.core.model.SiteKey
 import com.ehviewer.core.source.SourceGallery
 import com.hippo.ehviewer.nhentai.NhentaiApi
 import com.hippo.ehviewer.nhentai.NhentaiCdn
+import com.hippo.ehviewer.search.GalleryKey
+import com.hippo.ehviewer.search.LocalMirror
+import com.hippo.ehviewer.search.LocalMirrorState
 import com.hippo.ehviewer.ui.DrawerHandle
 import com.hippo.ehviewer.ui.Screen
-import com.hippo.ehviewer.ui.screen.jm.JmDetailArgs
-import com.hippo.ehviewer.ui.destinations.JmDetailScreenDestination
 import com.hippo.ehviewer.ui.destinations.HitomiDetailScreenDestination
 import com.hippo.ehviewer.ui.destinations.HtmangaDetailScreenDestination
+import com.hippo.ehviewer.ui.destinations.JmDetailScreenDestination
 import com.hippo.ehviewer.ui.destinations.NhentaiDetailScreenDestination
 import com.hippo.ehviewer.ui.destinations.PicacgDetailScreenDestination
 import com.hippo.ehviewer.ui.main.NavigationIcon
@@ -63,6 +72,7 @@ import com.hippo.ehviewer.ui.screen.asDst
 import com.hippo.ehviewer.ui.screen.hitomi.HitomiCover
 import com.hippo.ehviewer.ui.screen.hitomi.HitomiDetailArgs
 import com.hippo.ehviewer.ui.screen.htmanga.HtmangaDetailArgs
+import com.hippo.ehviewer.ui.screen.jm.JmDetailArgs
 import com.hippo.ehviewer.ui.screen.nhentai.NhentaiDetailArgs
 import com.hippo.ehviewer.ui.screen.picacg.PicacgImage
 import com.ramcosta.composedestinations.annotation.Destination
@@ -153,6 +163,12 @@ fun AnimatedVisibilityScope.SourceResearchScreen(
                 return@Column
             }
 
+            // 单源视图也要画那两个标记：和「全部源」用同一套查询，只是 key 只来自当前这一源
+            val marks = rememberLocalMarks(
+                buildList { state.items.forEach { item -> LocalMirror.keyOf(state.source.siteKey, item.id)?.let(::add) } },
+            )
+            fun markOf(id: String): LocalMirrorState = LocalMirror.keyOf(state.source.siteKey, id)?.let { marks[it] } ?: LocalMirrorState()
+
             val mapping = state.mapping
             val unsupported = mapping?.unsupported
             mapping?.notices?.forEach { notice ->
@@ -226,7 +242,7 @@ fun AnimatedVisibilityScope.SourceResearchScreen(
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     items(state.items, key = { it.key }) { item ->
-                        ResearchCard(item) { open(navigator, item) }
+                        ResearchCard(item, markOf(item.id)) { open(navigator, item) }
                     }
                     if (state.loading) {
                         item(span = { GridItemSpan(maxLineSpan) }) {
@@ -280,6 +296,22 @@ private fun AllSourcesGrid(
     onOpen: (ResearchItem) -> Unit,
     onOpenJm: (Long) -> Unit,
 ) {
+    // 这一页所有结果（含禁漫那段）的本地状态一次查完：卡片角上要画「已收藏 / 已下载」。
+    // key 用 LocalMirror.keyOf 统一口径——哔咔的 24 位 ObjectId 会自动转成库里的 gid。
+    val marks = rememberLocalMarks(
+        buildList {
+            ResearchSource.entries.forEach { source ->
+                vm.stateOf(source).items.forEach { item ->
+                    LocalMirror.keyOf(source.siteKey, item.id)?.let(::add)
+                }
+            }
+            vm.jm.items.forEach { album ->
+                LocalMirror.keyOf(SiteKey.JM, album.albumId.toString())?.let(::add)
+            }
+        },
+    )
+    fun markOf(site: String, id: String): LocalMirrorState = LocalMirror.keyOf(site, id)?.let { marks[it] } ?: LocalMirrorState()
+
     LazyVerticalGrid(
         columns = GridCells.Fixed(3),
         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
@@ -293,7 +325,7 @@ private fun AllSourcesGrid(
                 SourceSectionHeader(source = source, state = state, onRetry = { vm.reload(source) })
             }
             items(state.items, key = { it.key }) { item ->
-                ResearchCard(item) { onOpen(item) }
+                ResearchCard(item, markOf(source.siteKey, item.id)) { onOpen(item) }
             }
             if (state.loading) {
                 item(span = { GridItemSpan(maxLineSpan) }, key = "loading-${source.name}") {
@@ -339,7 +371,7 @@ private fun AllSourcesGrid(
             }
         }
         items(jm.items, key = { "jm-${it.albumId}" }) { item ->
-            JmResearchCard(item) { onOpenJm(item.albumId) }
+            JmResearchCard(item, markOf(SiteKey.JM, item.albumId.toString())) { onOpenJm(item.albumId) }
         }
         if (jm.loading) {
             item(span = { GridItemSpan(maxLineSpan) }, key = "loading-jm") {
@@ -353,7 +385,11 @@ private fun AllSourcesGrid(
 
 /** 禁漫在聚合结果里的卡片：封面走禁漫自己的候选域名，跟它列表页一致。 */
 @Composable
-private fun JmResearchCard(item: com.hippo.ehviewer.jm.JmApi.AlbumItem, onClick: () -> Unit) {
+private fun JmResearchCard(
+    item: com.hippo.ehviewer.jm.JmApi.AlbumItem,
+    mark: LocalMirrorState,
+    onClick: () -> Unit,
+) {
     Column(modifier = Modifier.clip(MaterialTheme.shapes.medium).clickable(onClick = onClick)) {
         Box(
             modifier = Modifier
@@ -368,6 +404,7 @@ private fun JmResearchCard(item: com.hippo.ehviewer.jm.JmApi.AlbumItem, onClick:
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
             )
+            LocalMarkRow(mark, modifier = Modifier.align(Alignment.TopEnd))
         }
         Spacer(Modifier.height(4.dp))
         Text(
@@ -383,6 +420,76 @@ private fun JmResearchCard(item: com.hippo.ehviewer.jm.JmApi.AlbumItem, onClick:
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+/**
+ * 订阅这一页所有结果的本地状态，返回 `GalleryKey → 状态`。
+ *
+ * 数据源是 [LocalMirror.observe]：它挂了收藏变更（`FavouriteStatusRouter`）与下载变更
+ * （`DownloadManager.notifyFlow`），用户在详情页点了收藏、或者起了下载，回到列表时
+ * 标记会自己变，不需要重进页面。
+ *
+ * [keys] 变了（加载出新的一页、换了搜索词）就重启一次订阅；key 一样就不重订。
+ */
+@Composable
+private fun rememberLocalMarks(keys: List<GalleryKey>): Map<GalleryKey, LocalMirrorState> {
+    var marks by remember { mutableStateOf(emptyMap<GalleryKey, LocalMirrorState>()) }
+    LaunchedEffect(keys) {
+        if (keys.isEmpty()) {
+            marks = emptyMap()
+            return@LaunchedEffect
+        }
+        LocalMirror.observe(keys).collect { marks = it }
+    }
+    return marks
+}
+
+/**
+ * 卡片右上角的两个小标：已收藏（心）/ 已下载（箭头）。
+ *
+ * 刻意做小、半透明底：搜索结果是拿来扫的，标记只在「你已经有了这本」时出现，
+ * 没有标记就是最常见的情况，不能让它抢封面和标题的注意力。
+ * contentDescription 写死中文，方便冒烟脚本用 uiautomator 认。
+ */
+@Composable
+private fun LocalMarkRow(mark: LocalMirrorState, modifier: Modifier = Modifier) {
+    if (!mark.marked) return
+    Row(modifier = modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        if (mark.favorited) {
+            LocalMarkBadge(contentDescription = "已收藏") {
+                Icon(
+                    imageVector = Icons.Default.Favorite,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(11.dp),
+                )
+            }
+        }
+        if (mark.downloaded) {
+            LocalMarkBadge(contentDescription = "已下载") {
+                Icon(
+                    imageVector = Icons.Default.Download,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(11.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LocalMarkBadge(contentDescription: String, icon: @Composable () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(18.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f))
+            .semantics { this.contentDescription = contentDescription },
+        contentAlignment = Alignment.Center,
+    ) {
+        icon()
     }
 }
 
@@ -442,7 +549,7 @@ private fun open(navigator: DestinationsNavigator, item: ResearchItem) {
 }
 
 @Composable
-private fun ResearchCard(item: ResearchItem, onClick: () -> Unit) {
+private fun ResearchCard(item: ResearchItem, mark: LocalMirrorState, onClick: () -> Unit) {
     Column(modifier = Modifier.clip(MaterialTheme.shapes.medium).clickable(onClick = onClick)) {
         Box(
             modifier = Modifier
@@ -499,6 +606,7 @@ private fun ResearchCard(item: ResearchItem, onClick: () -> Unit) {
                 label = item.source.label,
                 modifier = Modifier.align(Alignment.TopStart).padding(4.dp),
             )
+            LocalMarkRow(mark, modifier = Modifier.align(Alignment.TopEnd))
         }
         Spacer(Modifier.height(4.dp))
         Text(
