@@ -760,13 +760,18 @@ class MainActivity : AppCompatActivity() {
                                             text = {
                                                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                                                     Sites.all.forEach { site ->
+                                                        // 只有「主页」没有二级页的站（绅士漫画）整组不出现，别留一个空标题
+                                                        val entries = navItemsOf(site, PicacgRepository.signedIn()).drop(1)
+                                                        if (entries.isEmpty()) return@forEach
                                                         Text(
                                                             text = sourceLabelOf(site),
                                                             style = MaterialTheme.typography.labelLarge,
                                                             color = MaterialTheme.colorScheme.primary,
                                                             modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
                                                         )
-                                                        navItemsOf(site, PicacgRepository.signedIn()).forEach { entry ->
+                                                        // 每站的「首页/主页」就是顶部标签条切过去的那一页，这里不再列一遍
+                                                        // （用户 12-12：很多东西本来就是主页，分开摆没意义）
+                                                        entries.forEach { entry ->
                                                             ListItem(
                                                                 headlineContent = { Text(text = stringResource(id = entry.label)) },
                                                                 leadingContent = { Icon(imageVector = entry.icon, contentDescription = null) },
@@ -822,7 +827,10 @@ class MainActivity : AppCompatActivity() {
                             }
                         },
                         drawerState = navDrawerState,
-                        gesturesEnabled = drawerEnabled && sideSheetState.isClosed || navDrawerState.isOpen,
+                        // 只在抽屉开着时允许手势（用来划回去）。关着时必须关掉：
+                        // 否则抽屉的横向拖拽会把「右滑回上一站」整个吃掉，
+                        // pager 收不到，表现就是回不到左边的源（12-12 巡检红的那条）。
+                        gesturesEnabled = navDrawerState.isOpen || (drawerEnabled && sideSheetState.isClosed && false),
                     ) {
                         val radius by remember {
                             snapshotFlow {
