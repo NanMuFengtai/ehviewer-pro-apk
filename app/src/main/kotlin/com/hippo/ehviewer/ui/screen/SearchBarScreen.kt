@@ -61,10 +61,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.coerceAtMost
 import androidx.compose.ui.unit.dp
@@ -83,7 +88,6 @@ import com.hippo.ehviewer.ui.LocalNavDrawerState
 import com.hippo.ehviewer.ui.destinations.ImageSearchScreenDestination
 import com.hippo.ehviewer.ui.main.LocalSourcePagerHostPadding
 import com.hippo.ehviewer.ui.main.LocalSourcePagerHostScroll
-import com.hippo.ehviewer.ui.theme.scrim
 import com.hippo.ehviewer.ui.tools.DialogState
 import com.hippo.ehviewer.ui.tools.awaitConfirmationOrCancel
 import com.hippo.ehviewer.ui.tools.rememberCompositionActiveState
@@ -245,30 +249,51 @@ fun SearchBarScreen(
         return
     }
 
+    // 顶栏是列流里的一块，不是浮层：它的高度自己随收起动画一起收缩，列表接在它下面。
+    // 以前高度固定、只把内容 offset 上去，收起后顶上就留下一条空白带（用户 12-12 16:0x 截图）；
+    // 状态栏那条还用 Color.scrim()（深色 0.5 alpha），卡片的字就从那条缝里透出来。
+    val density = LocalDensity.current
+    val searchSlotHeight = SearchBarDefaults.InputFieldHeight + 16.dp
+    val searchSlotPx = with(density) { searchSlotHeight.roundToPx() }
+    // 收起量（px，向上为正）。搜索条和标签条整块按这个量往上滑，顶栏高度同步减少这么多。
+    val collapsePx = (-headerOffset).coerceAtLeast(0)
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         Scaffold(
             topBar = {
-                Column {
-                    val scrim = MaterialTheme.colorScheme.background.scrim()
-                    Box(Modifier.windowInsetsTopHeight(WindowInsets.statusBars).fillMaxWidth().background(scrim))
-
-                    // Placeholder, fill immutable SearchBar padding
-                    Spacer(modifier = Modifier.height(SearchBarDefaults.InputFieldHeight + 16.dp))
-                    if (topStrip != null) {
-                        // 源标签条跟搜索条一起走：往下滑时搜索条上移收起，标签条不能钉在原地
-                        // （用户 12-12 报的 bug）。offset 用同一个 searchBarOffsetY，
-                        // 两者位移一致，看起来是一整块滑出去。
-                        //
-                        // 这层必须有不透明底色：列表的 contentPadding 只是让条目能滚到顶栏后面，
-                        // 顶栏自己没底色时，滚动中卡片会从标签条和它上方的缝里透出来（10:41 截图）。
-                        Column(
-                            modifier = Modifier
-                                .offset { IntOffset(0, headerOffset) }
-                                .fillMaxWidth()
-                                .background(MaterialTheme.colorScheme.background)
-                                .padding(top = 6.dp, bottom = 6.dp),
-                        ) {
-                            topStrip()
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        // 状态栏区 + 搜索条占位 + 标签条整块一个不透明底色，
+                        // 滚动时下面的卡片不可能再从任何一条缝里透出来。
+                        .background(MaterialTheme.colorScheme.background),
+                ) {
+                    Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars))
+                    // 关键：内容按「无限高」测量拿到真实高度（标签条的高度不用猜、也不会被父约束压扁），
+                    // 然后只报告收缩后的高度并整体上移 collapsePx——高度是真的在变，
+                    // 列表的 contentPadding 跟着变，收起后内容能补位，不留空白带。
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clipToBounds()
+                            .layout { measurable, constraints ->
+                                val content = measurable.measure(
+                                    constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity),
+                                )
+                                val shift = collapsePx.coerceIn(0, content.height)
+                                layout(content.width, content.height - shift) {
+                                    content.place(0, -shift)
+                                }
+                            },
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            // Placeholder, fill immutable SearchBar padding
+                            Spacer(modifier = Modifier.height(searchSlotHeight))
+                            if (topStrip != null) {
+                                Column(modifier = Modifier.padding(top = 6.dp, bottom = 6.dp)) {
+                                    topStrip()
+                                }
+                            }
                         }
                     }
                 }
@@ -294,7 +319,12 @@ fun SearchBarScreen(
         Box(Modifier.size(1.dp).focusable())
         val activeState = rememberCompositionActiveState()
         SearchBar(
-            modifier = Modifier.align(Alignment.TopCenter).thenIf(!expanded) { offset { IntOffset(0, headerOffset) } }
+            modifier = Modifier.align(Alignment.TopCenter).thenIf(!expanded) {
+                // 收起时搜索条跟顶栏一起滑出去；同步淡出，免得滑过状态栏那一条时盖住时钟
+                offset { IntOffset(0, -collapsePx) }.graphicsLayer {
+                    alpha = 1f - (collapsePx.toFloat() / searchSlotPx).coerceIn(0f, 1f)
+                }
+            }
                 .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal)),
             inputField = {
                 InputField(
