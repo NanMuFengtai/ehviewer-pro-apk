@@ -148,7 +148,7 @@ class SourceSearchApiTest {
         ehParallelism: Int = 3,
     ) = SourceSearchApi(handlers, ehParallelism = ehParallelism, retryDelayMs = retryDelayMs)
 
-    private fun echoHandler(source: ResearchSource, id: String = "1") = object : SourceSearchHandler {
+    private fun echoHandler(source: ResearchSource, id: String = "1"): SourceSearchHandler = object : SourceSearchHandler {
         override suspend fun fetch(mapping: MappedQuery, page: Int, nextUrl: String?): SourceSearchPage =
             SourceSearchPage(source, listOf(item(source, id)), hasMore = false)
     }
