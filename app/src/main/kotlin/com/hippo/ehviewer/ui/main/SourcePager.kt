@@ -22,6 +22,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -128,6 +136,8 @@ fun SourcePager(
             onExpandedChange = {},
             title = "HentaiWorld",
             searchFieldHint = "搜索全部源",
+            // 左上角不再放汉堡：用户 12-12 下午明确说「别放左上角」，抽屉改走左边缘
+            showMenuButton = false,
             searchBarOffsetY = { if (headerHidden) -600 else 0 },
             topStrip = { SourceTabStrip() },
         ) { padding ->
@@ -158,9 +168,25 @@ fun SourcePager(
                     }
                 }
 
+                val drawerState = LocalNavDrawerState.current
+
+                // 左边缘的把手：点一下也能开抽屉（不是所有人都知道从左边缘划）。
+                // 只是 4dp 宽的小条，贴在屏幕最左侧中间，不占内容位置。
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(start = 2.dp)
+                        .width(4.dp)
+                        .height(44.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f))
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                            scope.launch { drawerState.open() }
+                        },
+                )
+
                 // 左边缘 28dp 专门留给抽屉：pager 会把横向拖动抢走，
                 // 不单独开一条通道的话，从左边划永远是换站、抽屉滑不出来（用户 12-12 下午）。
-                val drawerState = LocalNavDrawerState.current
                 Box(
                     modifier = Modifier
                         .align(Alignment.CenterStart)

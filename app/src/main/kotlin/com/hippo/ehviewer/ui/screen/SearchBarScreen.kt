@@ -128,6 +128,8 @@ fun SearchBarScreen(
     /** 搜索条下方常驻的一行（源标签条）。传了就计入顶部占位高度，列表不会被压住。 */
     topStrip: (@Composable () -> Unit)? = null,
     filter: @Composable (() -> Unit)? = null,
+    /** 折叠态左侧要不要汉堡。连页宿主关掉它，抽屉改由左边缘滑动/把手打开（用户：别放左上角）。 */
+    showMenuButton: Boolean = true,
     /** 传了就支持下拉刷新（搜索条右上角不再放刷新按钮，用户 12-12 的要求）。 */
     onRefresh: (() -> Unit)? = null,
     isRefreshing: Boolean = false,
@@ -315,9 +317,11 @@ fun SearchBarScreen(
                                 Icon(Icons.AutoMirrored.Default.ArrowBack, contentDescription = null)
                             }
                         } else {
-                            val drawerState = LocalNavDrawerState.current
-                            IconButton(onClick = { scope.launch { drawerState.open() } }) {
-                                Icon(Icons.Default.Menu, contentDescription = null)
+                            if (showMenuButton) {
+                                val drawerState = LocalNavDrawerState.current
+                                IconButton(onClick = { scope.launch { drawerState.open() } }) {
+                                    Icon(Icons.Default.Menu, contentDescription = null)
+                                }
                             }
                         }
                     },

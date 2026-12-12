@@ -50,14 +50,18 @@ fun SourceTabStrip(
     modifier: Modifier = Modifier,
     onSelect: ((Int) -> Unit)? = null,
     current: Int? = null,
-    sourceKeys: IntArray = Sites.all,
+    sourceKeys: IntArray? = null,
 ) {
     // 连页模式下以 pager 当前页为准；没有 pager（非连页的页面）才退回设置里的源
     val pager = LocalSourcePager.current
     val site by Settings.contentSource.collectAsState()
     val active = current ?: pager?.currentSite ?: site
+    // 顺序必须跟 pager 的页序一致：标签上从左到右就是手指滑动的顺序。
+    // 之前这里固定用 Sites.all（E/N/禁/漫/绅士/哔），pager 却是 E/N/H/绅士/哔/禁，
+    // 于是「点禁漫」和「滑到禁漫」落在不同页、从绅士往左滑会跳站（用户 12-12 下午报的）。
+    val keys = sourceKeys ?: if (pager != null) SOURCE_PAGER_ORDER else Sites.all
     val listState = rememberLazyListState()
-    val index = sourceKeys.indexOf(active).coerceAtLeast(0)
+    val index = keys.indexOf(active).coerceAtLeast(0)
     LaunchedEffect(active) {
         // 留一个前项做上下文，别让选中的贴在最左边
         runCatching { listState.animateScrollToItem((index - 1).coerceAtLeast(0)) }
@@ -69,8 +73,8 @@ fun SourceTabStrip(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        items(sourceKeys.size) { i ->
-            val key = sourceKeys[i]
+        items(keys.size) { i ->
+            val key = keys[i]
             SourceTab(
                 label = sourceLabelOf(key),
                 accent = SiteAccent.of(key),
