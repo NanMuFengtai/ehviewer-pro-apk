@@ -24,9 +24,11 @@
 bash tools/qa-smoke.sh -s <serial> --apk out/HentaiWorld-<版本>.apk
 ```
 
-- 清单与判据：`docs/QA-SMOKE.md`，**10 步全绿**才算过；失败会把截图与 logcat 留在 `out/qa-smoke/<时间戳>/`
-- 判据跟着 IA 走：抽屉结构、合并页、齿轮入口一变，脚本必须同步改——不改就是**假绿**
+- 清单与判据：`docs/QA-SMOKE.md`，**13 步全绿**才算过；失败会把截图与 logcat 留在 `out/qa-smoke/<时间戳>/`
+- 判据跟着交互走：抽屉结构、源标签条、合并页、搜索流程一变，脚本必须同步改——不改就是**假绿**
 - 门禁别用 `connectedAndroidTest`：它会扫所有在线模拟器，会把别人的机位搞成 offline（12-11 晚发生过一次）
+- 想一次看「哪些功能还没落地」，用 `--keep-going`：红了继续跑，最后打一张红清单
+- 每轮开局先 `tools/qa-db-snapshot.sh restore baseline`，报告带「实验前提」一行
 
 ---
 
